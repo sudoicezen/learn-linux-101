@@ -1,0 +1,405 @@
+# learn-linux-101 — Module 1. The format is explained in modules/README.md.
+id = "01-introduction"
+number = 1
+title = "Introduction: your way around, users, permissions, network and firewall"
+time = "1–2 hours"
+intro = '''
+You have two Linux machines: "server" and "client". In this module you'll learn to move around on the command
+line, make user accounts, decide who may open which files, look at and change network settings, install
+software, and switch on a firewall. At the end something breaks, and you fix it.
+
+How it works: this window shows one exercise at a time. Do it in the OTHER terminal, the one logged in to the
+VM (./lab-ssh.sh server). This window looks at the VM every few seconds and ticks each part off by itself.
+
+Typing tip: Tab completes names (type /et then Tab), and the Up arrow brings back your last commands.
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: move around and handle files, make users and groups, read and set permissions (including a shared
+folder), change network settings safely, install software, and run a basic firewall — and you've tracked down a
+real permissions problem. Module 2 goes deeper into files and text: finding things, grep, pipes and editors.
+'''
+
+[[exercise]]
+id = "around"
+title = "Find your way around"
+where = "server"
+intro = '''
+The terminal is a conversation: you type a command, press Enter, and Linux answers. Most commands are short
+English-ish words. Linux keeps everything in ONE tree of folders that starts at / (called "root"); your own
+files live in your HOME folder, /home/lab, which has a shortcut: ~
+'''
+steps = '''
+  1. whoami                 who am I logged in as?
+  2. hostname               which machine is this?
+  3. pwd                    "print working directory": where am I?
+  4. ls                     list what's here.   ls -l  shows details,  ls -la  also shows hidden files (.name)
+  5. cd /etc   then  ls     /etc holds the system's settings.  cat /etc/os-release  shows which Linux this is.
+  6. cd ~                   back home (or just: cd)
+  7. mkdir practice         make a folder, then  cd practice
+  8. echo "my first file" > notes.txt     write a line into a new file (> means "into this file")
+  9. cat notes.txt          show it
+ 10. mkdir archive   then   cp notes.txt archive/notes-backup.txt      a copy, in the new folder
+ 11. ls -l archive          see it there
+
+Lost? man ls shows the manual for ls (q to leave it). Most commands also explain themselves with --help.
+'''
+hint = "Watch the folder you're in (pwd). notes.txt must be in /home/lab/practice, the copy in /home/lab/practice/archive."
+solution = '''
+cd ~
+mkdir practice
+cd practice
+echo "my first file" > notes.txt
+mkdir archive
+cp notes.txt archive/notes-backup.txt
+'''
+done = "Everything on Linux is a file in that one tree — settings in /etc, your things in /home, programs in /usr."
+[[exercise.check]]
+vm = "server"
+run = "grep -qi first /home/lab/practice/notes.txt"
+says = "~/practice/notes.txt says 'my first file'"
+[[exercise.check]]
+vm = "server"
+run = "test -s /home/lab/practice/archive/notes-backup.txt"
+says = "a copy in ~/practice/archive/notes-backup.txt"
+
+[[exercise]]
+id = "users"
+title = "Make user accounts"
+where = "server"
+intro = '''
+Every person (and many programs) has an ACCOUNT: a name, a number (UID), a home folder and a password. Making
+accounts changes the system, so it needs admin rights: you put sudo in front of the command and Linux checks
+that you're allowed (the lab user is). sudo asks for your password the first time: {password}
+'''
+steps = '''
+  1. sudo adduser maria     answer the questions: password {password} (twice); the rest can stay empty (Enter)
+  2. sudo adduser sam       the same
+  3. id maria               her user number, and the groups she's in
+  4. ls /home               every account got its own home folder
+  5. su - maria             become maria (her password). Then:  whoami   pwd   and  exit  to come back.
+  6. grep maria /etc/passwd     the accounts list is a plain text file (passwords are in /etc/shadow, root only)
+'''
+hint = "adduser asks for the password twice and then for optional details — just press Enter through those."
+solution = '''
+sudo adduser maria
+sudo adduser sam
+'''
+done = "Accounts are lines in /etc/passwd; their hashed passwords are in /etc/shadow, which only root can read."
+[[exercise.check]]
+vm = "server"
+run = "id maria && test -d /home/maria && passwd -S maria | awk '{exit $2 != \"P\"}'"
+says = "maria exists, with a home folder and a password"
+[[exercise.check]]
+vm = "server"
+run = "id sam && test -d /home/sam && passwd -S sam | awk '{exit $2 != \"P\"}'"
+says = "sam exists, with a home folder and a password"
+
+[[exercise]]
+id = "groups"
+title = "Groups, and who may use sudo"
+where = "server"
+intro = '''
+A GROUP is a named set of users. Instead of giving 10 people access to something one by one, you give it to a
+group and put the people in it. Being in the special group "sudo" is what allows someone to use sudo.
+'''
+steps = '''
+  1. sudo groupadd team                 a new group
+  2. sudo usermod -aG team maria        -aG = Add to Group (without -a she'd be REMOVED from her other groups!)
+  3. sudo usermod -aG team sam
+  4. sudo usermod -aG sudo maria        maria becomes an admin; sam doesn't
+  5. id maria   and   id sam            check: both are in team, only maria in sudo
+  6. getent group team                  the group and its members (from /etc/group)
+
+Note: a user who's logged in only gets new groups at their next login.
+'''
+hint = "Forgetting the -a in usermod -aG is the classic mistake — check with id maria that she's in team AND sudo."
+solution = '''
+sudo groupadd team
+sudo usermod -aG team maria
+sudo usermod -aG team sam
+sudo usermod -aG sudo maria
+'''
+[[exercise.check]]
+vm = "server"
+run = "id -nG maria | tr ' ' '\\n' | grep -qx team && id -nG sam | tr ' ' '\\n' | grep -qx team"
+says = "maria and sam are in the group team"
+[[exercise.check]]
+vm = "server"
+run = "id -nG maria | tr ' ' '\\n' | grep -qx sudo && ! id -nG sam | tr ' ' '\\n' | grep -qx sudo"
+says = "maria may use sudo, sam may not"
+
+[[exercise]]
+id = "perms"
+title = "Read, write, run: file permissions"
+where = "server"
+intro = '''
+ls -l shows something like  -rw-r--r-- 1 lab lab 14 notes.txt . The first part is the PERMISSIONS, in three
+sets of three: what the OWNER may do, what the file's GROUP may do, and what everyone OTHER may do.
+r = read, w = write (change), x = execute (run it; for a folder: go into it). As numbers: r=4, w=2, x=1, added
+up per set — so rw-r--r-- is 644, and rw------- is 600 (only the owner).
+'''
+steps = '''
+  1. cd ~/practice   and   ls -l          read the permissions of notes.txt
+  2. echo "my bank PIN is 1234" > secret.txt
+  3. chmod 600 secret.txt                 only you may read or change it.  ls -l  to see: -rw-------
+  4. su - sam   then   cat /home/lab/practice/secret.txt    → Permission denied. Good!  (exit to come back)
+  5. Make a tiny program:
+        echo 'echo "Hello from my first script"' > hello.sh
+        ./hello.sh                        → Permission denied: it isn't allowed to RUN yet
+        chmod +x hello.sh                 add x (execute)
+        ./hello.sh                        → it runs
+'''
+hint = "Is sam blocked by the file, or by your home folder? ls -ld /home/lab shows its permissions too. Either way, secret.txt must be 600."
+solution = '''
+cd ~/practice
+echo "my bank PIN is 1234" > secret.txt
+chmod 600 secret.txt
+echo 'echo "Hello from my first script"' > hello.sh
+chmod +x hello.sh
+./hello.sh
+'''
+[[exercise.check]]
+vm = "server"
+run = "test \"$(stat -c %a /home/lab/practice/secret.txt)\" = 600"
+says = "secret.txt is 600 (only you)"
+[[exercise.check]]
+vm = "server"
+run = "test -x /home/lab/practice/hello.sh && grep -q echo /home/lab/practice/hello.sh"
+says = "hello.sh may be run"
+
+[[exercise]]
+id = "shared"
+title = "A shared folder for the team"
+where = "server"
+intro = '''
+Folders that several people use usually live outside anyone's home — /srv is the place for things the server
+offers. The folder belongs to the group team, and the group gets full rights. One extra trick: the "setgid" bit
+(the 2 in 2770) makes every new file inside belong to the group team too, so teammates can always open each
+other's files.
+'''
+steps = '''
+  1. sudo mkdir /srv/team
+  2. sudo chown root:team /srv/team       owner root, group team
+  3. sudo chmod 2770 /srv/team            owner and group: everything (7), others: nothing (0), plus setgid (2)
+  4. ls -ld /srv/team                     drwxrws--- : the s is setgid
+  5. su - maria
+        echo "Agenda for Monday" > /srv/team/plan.txt
+        chmod 664 /srv/team/plan.txt      the group may change it too
+        ls -l /srv/team                   its group is team — thanks to setgid
+        exit
+  6. su - sam
+        echo "- coffee" >> /srv/team/plan.txt      (>> adds to the end of a file)
+        cat /srv/team/plan.txt
+        exit
+  7. Try as lab:  ls /srv/team   → Permission denied. lab isn't in team, so it can't even look in.
+'''
+hint = "If maria or sam gets 'Permission denied', they may have been logged in before you added them to team — exit and su - again."
+solution = '''
+sudo mkdir /srv/team
+sudo chown root:team /srv/team
+sudo chmod 2770 /srv/team
+sudo -u maria bash -c 'echo "Agenda for Monday" > /srv/team/plan.txt; chmod 664 /srv/team/plan.txt'
+sudo -u sam bash -c 'echo "- coffee" >> /srv/team/plan.txt'
+'''
+[[exercise.check]]
+vm = "server"
+run = "test \"$(stat -c '%G %a' /srv/team)\" = 'team 2770'"
+says = "/srv/team: group team, 2770"
+[[exercise.check]]
+vm = "server"
+run = "test \"$(stat -c '%U %G' /srv/team/plan.txt)\" = 'maria team' && grep -q coffee /srv/team/plan.txt"
+says = "plan.txt is maria's, group team, and sam has added to it"
+
+[[exercise]]
+id = "network"
+title = "Network settings"
+where = "server, then client"
+intro = '''
+Every machine on a network has an ADDRESS (IP address, like {server_ip}), a NAME (hostname), and DNS servers it
+asks to turn names like ubuntu.com into addresses. On Ubuntu, network settings live in small text files in
+/etc/netplan/. The safe way to change them is  sudo netplan try : if the change cuts you off, it undoes itself
+after two minutes.
+'''
+steps = '''
+On the server:
+  1. ip -br a                 its network cards and addresses. Note the card's name next to {server_ip} (e.g. enp1s0)
+  2. ip route                 where traffic goes ("default via ..." is the way out to the internet)
+  3. resolvectl dns           which DNS servers it asks now
+  4. ping -c 3 client         can it reach the other machine?
+  5. Rename it:  sudo hostnamectl set-hostname web01
+     sudo will now grumble "unable to resolve host web01": the name isn't in /etc/hosts yet. Fix that:
+     sudo nano /etc/hosts     add the line   127.0.1.1 web01   (Ctrl+O Enter to save, Ctrl+X to leave)
+  6. Use two public DNS servers. sudo nano /etc/netplan/60-dns.yaml  and type (spaces, not tabs; use YOUR card name):
+        network:
+          version: 2
+          ethernets:
+            enp1s0:
+              nameservers:
+                addresses: [1.1.1.1, 9.9.9.9]
+     sudo chmod 600 /etc/netplan/60-dns.yaml     (netplan wants its files private — remember chmod?)
+     sudo netplan try        → Enter to keep it.   Then:  resolvectl dns   shows 1.1.1.1
+On the client (./lab-ssh.sh client):
+  7. sudo nano /etc/hosts     add   {server_ip} web01     so the client knows the server's new name
+  8. ping -c 3 web01
+'''
+hint = "YAML (the netplan file) is picky: indent with spaces, two per level, exactly like the example. sudo netplan try tells you the line it doesn't like."
+solution = '''
+# server
+sudo hostnamectl set-hostname web01
+echo "127.0.1.1 web01" | sudo tee -a /etc/hosts
+printf 'network:\n  version: 2\n  ethernets:\n    enp1s0:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' | sudo tee /etc/netplan/60-dns.yaml
+sudo chmod 600 /etc/netplan/60-dns.yaml
+sudo netplan apply
+# client
+echo "{server_ip} web01" | sudo tee -a /etc/hosts
+'''
+[[exercise.check]]
+vm = "server"
+run = "test \"$(hostname)\" = web01 && grep -qw web01 /etc/hosts"
+says = "the server is called web01 (and knows its own name)"
+[[exercise.check]]
+vm = "server"
+run = "resolvectl dns | grep -q 1.1.1.1 && test \"$(stat -c %a /etc/netplan/60-dns.yaml)\" = 600"
+says = "it uses 1.1.1.1 for DNS, from a private netplan file"
+[[exercise.check]]
+vm = "client"
+run = "getent hosts web01 | grep -q '{server_ip}'"
+says = "the client finds web01"
+
+[[exercise]]
+id = "software"
+title = "Install software"
+where = "server, then client"
+intro = '''
+Software on Ubuntu comes in PACKAGES from Ubuntu's online repositories, installed with apt. apt update fetches
+the latest list of what's available; apt install installs (with everything it needs). You'll install a web
+server, nginx — the firewall exercise needs something to protect.
+'''
+steps = '''
+On the server:
+  1. sudo apt update
+  2. apt search htop          find packages (q / scroll if it's long)
+  3. sudo apt install tree nginx        answer Y
+  4. tree ~/practice          tree draws a folder and what's in it
+  5. systemctl status nginx   it's running ("active (running)"; q to leave)
+On the client:
+  6. curl http://web01        the server's welcome page, as HTML. The web server works.
+'''
+hint = "If apt says 'Could not get lock', another apt is busy (automatic updates on a new machine) — wait a minute and try again."
+solution = '''
+sudo apt update
+sudo apt install -y tree nginx
+'''
+[[exercise.check]]
+vm = "server"
+run = "dpkg -s tree nginx >/dev/null 2>&1 && systemctl is-active --quiet nginx"
+says = "tree and nginx are installed, nginx is running"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://web01 | grep -qi nginx"
+says = "the client can open the server's web page"
+
+[[exercise]]
+id = "firewall"
+title = "A basic firewall"
+where = "server, then client"
+intro = '''
+A FIREWALL decides which network connections may come in. The usual rule: block everything coming in, then
+open only what's needed. Ubuntu's simple firewall is ufw. ⚠ The order matters: ALLOW SSH BEFORE switching it
+on — otherwise you lock yourself out of the server you're logged in to. (If that happens anyway: virt-manager
+shows the VM's screen, where you can log in as lab and run  sudo ufw allow OpenSSH .)
+'''
+steps = '''
+On the server:
+  1. sudo ufw status          inactive: everything may come in
+  2. sudo ufw allow OpenSSH   keep SSH open  ← first!
+  3. sudo ufw enable          switch it on (y). You're still logged in — good.
+  4. sudo ufw status verbose  "Default: deny (incoming)", and SSH allowed
+On the client:
+  5. curl --max-time 5 http://web01     → it times out now: the firewall blocks the web server
+On the server — open the web server, but ONLY to the client:
+  6. sudo ufw allow from {client_ip} to any port 80 proto tcp
+  7. sudo ufw status numbered
+On the client:
+  8. curl http://web01        works again
+'''
+hint = "ufw rules are read top to bottom. sudo ufw status numbered lists them; sudo ufw delete N removes rule N."
+solution = '''
+sudo ufw allow OpenSSH
+sudo ufw --force enable
+sudo ufw allow from {client_ip} to any port 80 proto tcp
+'''
+[[exercise.check]]
+vm = "server"
+run = "ufw status | grep -q 'Status: active' && ufw status | grep -qi openssh"
+says = "the firewall is on, SSH is allowed"
+[[exercise.check]]
+vm = "server"
+run = "ufw status | grep -E '^80/tcp|80/tcp' | grep -q '{client_ip}'"
+says = "port 80 is open to the client only"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://web01 | grep -qi nginx"
+says = "the client reaches the web page through the firewall"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "Monday morning: \"we can't get into the team folder!\""
+where = "server"
+intro = '''
+Maria and Sam both say they can't open /srv/team any more — "Permission denied". Nobody admits to changing
+anything. Find out what's wrong and fix it, so both can read and write there again, as in the shared-folder
+exercise. (Something on the server was changed when you pressed Enter.)
+'''
+steps = '''
+Where to start:
+  • Try it the way they do:  su - sam   then   ls /srv/team
+  • ls -ld /srv/team     — compare with what you set up: owner, group, the permissions
+  • id sam               — is he still in the group the folder belongs to?
+'''
+hint = "Look at the GROUP column of ls -ld /srv/team. Who's in that group? (getent group NAME)"
+solution = '''
+ls -ld /srv/team                      # the group was changed to root
+sudo chgrp team /srv/team
+sudo chmod 2770 /srv/team
+'''
+done = "That's real admin work: reproduce the problem, compare with how it should be, fix the smallest thing. Here the folder's group had been changed to root."
+[exercise.break]
+server = "chgrp root /srv/team"
+[exercise.undo]
+server = "chgrp team /srv/team && chmod 2770 /srv/team"
+[[exercise.check]]
+vm = "server"
+run = "sudo -u sam test -w /srv/team && sudo -u maria test -r /srv/team/plan.txt && test \"$(stat -c '%G' /srv/team)\" = team"
+says = "maria and sam can use /srv/team again"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 2, or getting back on track.
+[catchup]
+server = '''
+set -e
+id maria >/dev/null 2>&1 || useradd -m -s /bin/bash maria
+id sam >/dev/null 2>&1 || useradd -m -s /bin/bash sam
+echo "maria:{password}" | chpasswd; echo "sam:{password}" | chpasswd
+getent group team >/dev/null || groupadd team
+usermod -aG team maria; usermod -aG team sam; usermod -aG sudo maria
+mkdir -p /home/lab/practice/archive
+echo "my first file" > /home/lab/practice/notes.txt
+cp /home/lab/practice/notes.txt /home/lab/practice/archive/notes-backup.txt
+echo "my bank PIN is 1234" > /home/lab/practice/secret.txt; chmod 600 /home/lab/practice/secret.txt
+echo 'echo "Hello from my first script"' > /home/lab/practice/hello.sh; chmod +x /home/lab/practice/hello.sh
+chown -R lab:lab /home/lab/practice
+mkdir -p /srv/team; chown root:team /srv/team; chmod 2770 /srv/team
+echo "Agenda for Monday" > /srv/team/plan.txt; echo "- coffee" >> /srv/team/plan.txt
+chown maria:team /srv/team/plan.txt; chmod 664 /srv/team/plan.txt
+hostnamectl set-hostname web01; grep -qw web01 /etc/hosts || echo "127.0.1.1 web01" >> /etc/hosts
+nic=$(ip -o -4 addr show | awk '/{server_ip}/{print $2; exit}')
+printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' "$nic" > /etc/netplan/60-dns.yaml
+chmod 600 /etc/netplan/60-dns.yaml; netplan apply
+DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tree nginx
+ufw allow OpenSSH; ufw allow from {client_ip} to any port 80 proto tcp; ufw --force enable
+'''
+client = '''
+grep -qw web01 /etc/hosts || echo "{server_ip} web01" >> /etc/hosts
+'''

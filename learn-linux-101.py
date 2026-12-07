@@ -35,7 +35,7 @@ try:
 except ModuleNotFoundError:  # Python < 3.11
     sys.exit("learn-linux-101 needs Python 3.11 or newer (for its module files).")
 
-VERSION = "2026.12.07.1"
+VERSION = "2026.12.07.2"
 HERE = Path(__file__).resolve().parent
 MODULE_DIRS = [HERE / "modules", Path.home() / ".local/share/learn-linux-101/modules"]
 CONFIG = Path.home() / ".config/learn-linux-101/config.json"
@@ -261,13 +261,13 @@ def storage_options() -> list[dict]:
 # ---------------------------------------------------------------------------------------------------------------
 def user_data(vm: str) -> str:
     hosts = "\n".join(f"      {ip_of(n)} {n}" for n in VMS)
-    pk = ["curl", "ca-certificates", "nano", "less", "man-db"]
     return "\n".join([
         "#cloud-config", f"hostname: {vm}", "manage_etc_hosts: false", "users:", "  - name: lab",
         "    sudo: ALL=(ALL) NOPASSWD:ALL", "    shell: /bin/bash", "    lock_passwd: false",
         "    ssh_authorized_keys:", "      - %%PUBKEY%%", "ssh_pwauth: true", "chpasswd:", "  expire: false",
-        "  users:", "    - {name: lab, password: '%%PW%%', type: text}", "package_update: true", "packages:",
-        *[f"  - {p}" for p in pk], "write_files:", "  - path: /etc/hosts.lab", "    content: |", hosts,
+        "  users:", "    - {name: lab, password: '%%PW%%', type: text}",
+        # nothing to install: the cloud image has what module 1 needs, so the VMs are ready in a minute or two
+        "package_update: false", "write_files:", "  - path: /etc/hosts.lab", "    content: |", hosts,
         "  - path: /etc/learn-linux-101", "    content: |", f"      {vm}  # a learn-linux-101 practice VM",
         "runcmd:", "  - cat /etc/hosts.lab >> /etc/hosts", "  - rm -f /etc/hosts.lab", ""])
 
@@ -334,7 +334,7 @@ build_vm() {   # name, mac byte
     rm -f "/tmp/ll101-$n.yaml"
 }
 ''' + builds + r'''
-echo ">>> Waiting for the first boot: each VM installs a few packages (5-10 minutes; progress below)..."
+echo ">>> Waiting for the first boot (a minute or two; progress below)..."
 SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
 for n in $VMS; do
     ip=$(ip_of "$n"); t0=$SECONDS; last=0; up=""

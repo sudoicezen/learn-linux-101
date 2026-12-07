@@ -54,13 +54,13 @@ computer, and never holds anything real).
 | # | Module | Time |
 |---|---|---|
 | 1 | **Introduction** — your way around, users and groups, file permissions and a shared folder, network settings, installing software, a basic firewall. 💥 *"We can't get into the team folder!"* | 1–2 h |
-| 2 | Files & text — find, grep, pipes, editors, archives, links | coming |
+| 2 | **Files & text** — find files, grep, pipes, nano and vim, links, archives and a restore test. 💥 *"The website is down!"* | 1–2 h |
 | 3 | Users & security — sudo, password rules, SSH keys, safer SSH | coming |
 | 4 | Software & services — packages, systemd, logs | coming |
-| 5 | Storage — disks, partitions, filesystems, fstab, LVM, swap | coming |
+| 5 | Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, datasets, snapshots) and Btrfs | coming |
 | 6 | Networking, deeper — routes, ports, DNS, troubleshooting | coming |
 | 7 | Processes & scheduling — ps/top, signals, cron and timers | coming |
-| 8 | Shell scripting — write and schedule a real backup script | coming |
+| 8 | Backups & scripting — the 3-2-1 rule, rsync, restic or borg to the other machine, ZFS send/receive, a scheduled backup script, and restore tests | coming |
 | 9 | Running a web server — nginx, HTTPS, logs, fixing 403s and 502s | coming |
 | 10 | Capstone — a server with several problems at once | coming |
 

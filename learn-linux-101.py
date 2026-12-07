@@ -35,7 +35,7 @@ try:
 except ModuleNotFoundError:  # Python < 3.11
     sys.exit("learn-linux-101 needs Python 3.11 or newer (for its module files).")
 
-VERSION = "2026.12.07.2"
+VERSION = "2026.12.07.3"
 HERE = Path(__file__).resolve().parent
 MODULE_DIRS = [HERE / "modules", Path.home() / ".local/share/learn-linux-101/modules"]
 CONFIG = Path.home() / ".config/learn-linux-101/config.json"

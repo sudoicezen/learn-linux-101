@@ -29,13 +29,18 @@ Sister project of backupmanager (its practice-lab engine was copied from there, 
 
 1. ✅ Introduction — terminal, users, groups/sudo, permissions, shared folder (setgid), network (hostname,
    /etc/hosts, DNS via netplan try), apt (nginx), ufw basics. 💥 team folder's group changed.
-2. Files & text — find, grep, pipes, editors, archives, links
+2. ✅ Files & text — find, less/head/tail, grep, pipes (nginx access log), nano/vim, links, tar + restore test.
+   💥 nginx's sites-available/default renamed → broken sites-enabled symlink.
 3. Users & security — sudo/sudoers, password rules, SSH keys, safer SSH
 4. Software & services — packages/repos, systemd, journalctl
-5. Storage — disks, partitions, filesystems, fstab, LVM, swap (each VM has a 2 GB spare disk, serial `spare`)
+5. Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, mirror, datasets, snapshots, scrub,
+   replacing a failed disk) and Btrfs. Each VM has ONE 2 GB spare disk (serial `spare`) today; ZFS mirrors need
+   more: add small extra disks to lab-up.sh before writing this module. The owner chose to fold ZFS in here
+   rather than give it its own module; it may run past 2 hours.
 6. Networking, deeper — routes, ports, ss, DNS, troubleshooting
 7. Processes & scheduling — ps/top, signals, cron, timers
-8. Shell scripting — write and schedule a real backup script
+8. Backups & scripting — 3-2-1 rule, rsync, restic/borg to the client VM, ZFS send/receive, a scheduled backup
+   script, restore tests (builds on module 2's tar exercise and module 5's ZFS; cf. backupmanager).
 9. Web server — nginx, self-signed HTTPS, logs, fixing 403/502
 10. Capstone — several problems at once
 

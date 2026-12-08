@@ -6,10 +6,11 @@ jobs:
   tests:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install pytest
+      - run: pip install textual pytest
+      - run: python tools/build.py --check
       - run: python -m py_compile learn-linux-101.py
-      - run: python -m pytest -q tests
+      - run: python -m pytest -q -p no:cacheprovider tests

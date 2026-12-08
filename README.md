@@ -1,25 +1,25 @@
 # learn-linux-101
 
-Learn Linux by doing. Two small practice machines run on your computer; each module walks you through real
+Learn Linux by doing. Two small practice machines run on your computer; each lab module walks you through real
 tasks on them, **checks your work by itself**, and ends with a machine that's been **broken on purpose** for
 you to fix — the part most tutorials skip.
 
-- **Hands-on:** you type real commands on a real Ubuntu server. Nothing is simulated.
-- **Self-checking:** a guide window looks at the machines every few seconds and ticks each step off.
+- **Hands-on:** you type real commands on a real Linux server. Nothing is simulated.
+- **Self-checking:** the lesson looks at the machines every few seconds and ticks each step off.
 - **Break-fix:** every module ends with a problem to track down, like an admin's Monday morning.
-- **Safe:** everything happens in throw-away VMs on a private network only your computer can reach.
-  Break anything you like; rebuild in minutes.
-- **Modular:** each module is one plain file and builds on the one before. Skipping ahead? A catch-up step
-  sets the machines up as if you'd done the earlier modules.
+- **Safe:** everything happens in throw-away VMs on a private network only your computer can reach. Save points
+  let you go back; a broken VM is rebuilt in minutes.
+- **Modular:** each module is one file you install and remove on its own from the app. New modules appear as
+  they're written. A catch-up step sets the machines up as if you'd done the earlier modules.
 
 ## What you need
 
-- Linux with KVM (most PCs; virtualization switched on in the BIOS/UEFI), Python 3.11+
+- Linux with KVM (most PCs; virtualization switched on in the BIOS/UEFI) and Python 3.11+
 - About 10 GB of disk space and 3 GB of free memory
 - The virtualization tools:
 
 ```bash
-sudo apt install qemu-kvm libvirt-daemon-system virtinst qemu-utils curl openssh-client
+sudo apt install qemu-kvm libvirt-daemon-system virtinst qemu-utils curl openssh-client virt-viewer
 sudo usermod -aG libvirt $USER      # then log out and back in
 ```
 
@@ -31,23 +31,53 @@ cd learn-linux-101
 ./learn-linux-101.py
 ```
 
-The menu asks where the VMs' disks should go — a folder, a **ZFS pool** (a zvol per disk) or a **Btrfs**
-subvolume; it asks every time, nothing is picked for you — then builds the lab (a ~600 MB download, once) and
-starts module 1.
+The first start installs [Textual](https://textual.textualize.io/) (the library the app's screens are built
+with) into `~/.config/learn-linux-101/venv` — just for this app, nothing system-wide.
 
-You work in one terminal logged in to a VM (`./lab-ssh.sh server`); the guide runs in another and moves on as
-you finish each step. Type `h` for a hint, `s` for a solution, `q` to stop — your progress is kept.
+Then, from the home page:
 
-| Command | |
+1. **🧩 Modules** — install module 1 (and any others you want).
+2. **🏗 Lab Setup** — pick where the VMs' disks go (a folder, a **ZFS pool** or a **Btrfs** subvolume — it asks
+   every time, nothing is picked for you) and build the lab: 10–20 minutes the first time.
+3. **▶ Continue learning** — the lesson opens where you left off.
+
+## The app
+
+| Page | |
 |---|---|
-| `./learn-linux-101.py` | the menu |
-| `./learn-linux-101.py start [N]` | do module N (default: the next one) |
-| `./learn-linux-101.py modules` | the modules and your progress |
-| `./learn-linux-101.py ssh server` | log in to a VM (`server` or `client`) |
-| `./learn-linux-101.py up` / `down` | start the VMs / remove them and their disks |
+| 🏠 **Home** | what's next, the state of the lab, shortcuts |
+| ▶ **Lesson** | the exercise you're on, its checks ticking off live, hint / solution, 💥 break-fix, terminals into the VMs |
+| 📈 **Progress** | every module: exercises done, where you left off, when you last worked on it; start one over |
+| 🧩 **Modules** | install, update and remove modules (checked against the catalog's SHA-256); your progress is kept |
+| 🖥 **Lab VMs** | start, shut down, force off, reboot, log in, see the screen, 📸 save points to go back to, memory & CPUs, 🧱 rebuild one VM |
+| 🏗 **Lab Setup** | where the VMs go, which system they run, memory; build / start / remove the lab |
+| 💿 **OS Images** | the system images, downloaded once into a cache, checked against the publisher's checksum, resumable |
+| ⬆ **Updates** | a newer version from GitHub (or `git pull` in a clone) |
+
+Keys: **m** menu · **h** home · **l** lesson · **p** progress · **v** lab VMs · **F1** help · **q** quit.
+
+Only the lab's own VMs (`ll-server`, `ll-client`) are ever touched — never other VMs on your computer.
 
 One password for everything in the lab: `learnlinux` (on purpose: the lab is reachable only from your
 computer, and never holds anything real).
+
+### Without the app
+
+The lab is plain bash scripts in the lab folder (`~/learn-linux-101-lab` unless you chose another):
+`./lab-up.sh`, `./lab-down.sh [server|client] [--all]`, `./lab-ssh.sh server|client`. Or:
+`./learn-linux-101.py up | down | ssh server`.
+
+## OS images
+
+The VMs are made from official cloud images, kept in a cache (`/var/lib/libvirt/images/ll101-images` — libvirt
+must be able to read it) so they're downloaded once:
+
+| System | |
+|---|---|
+| Ubuntu 24.04 LTS | what the modules are written for |
+| Ubuntu 26.04 LTS | the newest LTS |
+| Debian 13 | Ubuntu's parent |
+| Rocky Linux 9, AlmaLinux 9 | the Red Hat family: dnf, firewalld, SELinux |
 
 ## Modules
 
@@ -68,10 +98,29 @@ Want to write a module? The format is in [modules/README.md](modules/README.md).
 
 ## How it's built
 
-`learn-linux-101.py` is one file with no dependencies beyond Python. It writes the lab's scripts —
-`lab-up.sh`, `lab-down.sh`, `lab-ssh.sh` — into a folder you choose; they're plain bash you can read and run
-without it. The VMs are Ubuntu 24.04 cloud images, set up with cloud-init. Modules are TOML files in
-`modules/`. Tests run every module's checks against a real Ubuntu in CI.
+`learn-linux-101.py` is one file (one-file install, updates itself by swapping that file), built from the
+pieces in `src/` by `tools/build.py` — the same layout as its sister project
+[backupmanager](https://github.com/sudoicezen/backupmanager). Modules are TOML files in `modules/`, listed with
+their SHA-256 in `modules/index.json` (also written by the build). Tests (`python -m pytest tests`) cover the
+module files, the lab scripts, the image cache, installing and removing modules, and every page of the app;
+CI runs Module 1's checks against a real Ubuntu.
+
+## Changelog
+
+### 2026.12.07.4
+- learn-linux-101 is now an app (Textual) with a home page and a menu, like backupmanager.
+- 🧩 Modules are installed and removed one by one from a catalog on GitHub (checked against its SHA-256);
+  removing one keeps your progress.
+- ▶ The lesson runs inside the app: live checks, hints, solutions, the break-fix, catch-up, terminals into the VMs.
+- 📈 A progress page: how far you are in every module and where you left off.
+- 🖥 Lab VMs: start, stop, reboot, log in, the VM's screen, save points (snapshots; ZFS snapshots on a ZFS lab),
+  memory & CPUs, rebuild one VM.
+- 💿 OS images are cached and checked: Ubuntu 24.04 and 26.04, Debian 13, Rocky Linux 9, AlmaLinux 9.
+- ⬆ Updates from inside the app.
+- Progress moved to `~/.config/learn-linux-101/progress.json` (read from the old place once).
+
+### 2026.12.07.3
+- Module 2: Files & text.
 
 ## License
 

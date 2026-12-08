@@ -1,29 +1,47 @@
 # learn-linux-101 — notes for Claude
 
-Learn Linux by doing: two throw-away Ubuntu 24.04 VMs (`server`, `client`) built with libvirt/KVM; modules
-walk the learner through real tasks, check the VMs over SSH every few seconds, and end with a 💥 break-fix.
-Sister project of backupmanager (its practice-lab engine was copied from there, then simplified).
+Learn Linux by doing: two throw-away VMs (`server`, `client`) built with libvirt/KVM; lab modules walk the
+learner through real tasks, check the VMs over SSH every few seconds, and end with a 💥 break-fix.
+A Textual app laid out like its sister project **backupmanager** (whose practice-lab engine it started from).
 
-## Layout
+## Layout and build — read this first
 
-- `learn-linux-101.py` — the whole program, one file, Python 3.11+ stdlib only (tomllib). Writes the lab's
-  plain bash scripts (`lab-up.sh`, `lab-down.sh`, `lab-ssh.sh`, `network.xml`, `user-data-*.yaml`) into a lab
-  folder; runs the guide (`cmd_start`); catch-up (`catch_up`); progress in `<lab>/progress.json`, settings in
-  `~/.config/learn-linux-101/config.json`.
-- `modules/NN-name.toml` — one module per file; format in `modules/README.md`. Placeholders `{server_ip}`,
-  `{client_ip}`, `{password}` are filled by `fill()`. Checks are bash run as root on a VM (exit 0 = done).
-- Network `ll101` 192.168.124.0/24: server .10, client .20. VMs are named `ll-server`, `ll-client`.
-  One lab password: `learnlinux`. The disk location (folder / ZFS zvol / Btrfs subvolume) is asked every time —
-  no default.
-- Placeholders in the VM user-data are `%%PUBKEY%%` / `%%PW%%` (NOT `@@…@@`: those are replaced in lab-up.sh
-  itself — a clash here once broke every VM login).
+- `learn-linux-101.py` is shipped as ONE file (one-file install, self-update swaps it). It's BUILT from `src/`:
+  pieces listed in order in `src/PARTS` — `src/lib/` (engine, dialogs, help), `src/app/` (methods of
+  `LearnLinuxApp`, one file per page — they start indented), `src/main.py`. One namespace, no imports between
+  pieces.
+- `python3 tools/build.py` → rebuild `learn-linux-101.py` from `src/` AND `modules/index.json` (the module catalog,
+  SHA-256 per file) from `modules/*.toml`. `--check` (CI) fails if either is stale. `--split` after editing the big
+  file. **Always commit src/, the built file and index.json together.**
+- New piece: add the file and a line in `src/PARTS` (file, TAB, its first line with letters in it).
+- App conventions: button id `x-y` → method `do_x_y`; Enter on table `t-id` → `menu_t_id`; showing page
+  `view-x` → `refresh_x`. Pages are in `compose()` in `src/app/00_app_core.py`; titles/menu/help in
+  `src/lib/08_help.py` (`PAGES`, `MENU`, `HELP`). Dialogs: `FormModal`, `MenuModal`, `TextModal`, `AgreeModal`
+  (typed "I agree" before anything that deletes). Helpers: `self.ask`, `self.ask_agree`, `self.result`,
+  `self.show_text`, `self.run_in_terminal` (suspends the app; for sudo / lab-up.sh), `self.ssh_into`.
+  Background work: `@work(thread=True, …)` + `self.call_from_thread`.
+- Data: settings `~/.config/learn-linux-101/config.json`; progress `…/progress.json` (done, modules, touched =
+  where they left off, current, broken); catalog cache `…/catalog.json`; installed modules
+  `~/.local/share/learn-linux-101/modules/`; lab folder (scripts + SSH key) `~/learn-linux-101-lab`; image cache
+  `/var/lib/libvirt/images/ll101-images` (made once with sudo, owned by the user, must be readable by libvirt).
+- Lab: network `ll101` 192.168.124.0/24, server .10, client .20, VMs `ll-server`/`ll-client`, password
+  `learnlinux`. Disk location (folder / ZFS zvol / Btrfs subvolume) is asked every time — no default.
+  `lab-up.sh` copies the image from the cache to `base-<image>.img` next to the disks (refreshing the cache never
+  breaks VMs). `lab-down.sh server` removes one VM (rebuild). Save points: libvirt snapshots (qcow2) or ZFS
+  snapshots via sudo (zvol). VM management touches ONLY the lab's own VMs.
+- Placeholders in VM user-data are `%%PUBKEY%%` / `%%PW%%` (NOT `@@…@@`: those are replaced in lab-up.sh itself).
+- Modules: `modules/NN-name.toml`, format in `modules/README.md`. `{server_ip}`, `{client_ip}`, `{password}` are
+  filled by `fill()`. Checks are bash run as root on a VM (exit 0 = done). Optional `systems`, `requires`, `about`.
+  `LL101_MODULES=modules ./learn-linux-101.py` uses the repo's modules instead of the installed ones.
 
 ## Tests and CI
 
-- `python -m pytest -q tests` — module format, every command is valid bash, generated scripts, the guide
-  walking a module with fake VMs, and Module 1's user/permission checks run for real (as root / passwordless
-  sudo; in CI on an Ubuntu runner).
-- GitHub Actions runs them on every push.
+- `python -m pytest -q tests` (needs `textual pytest`; `LL101_OFFLINE=1` is set by conftest — no network):
+  `test_modules.py` (format, valid bash, Module 1's checks for real — only with CI=1 / LL101_REAL_LINUX=1, it
+  changes real users), `test_engine.py` (lab scripts for every store and image, checksum parsing, image
+  download/resume/verify with fakes, install/update/remove, progress, build/split), `test_app.py` (every page
+  and every button with fake VMs; working through Module 1 in the lesson page; removing a module keeps progress).
+- GitHub Actions: build --check, compile, tests.
 
 ## Modules — each 1–2 hours, each builds on the one before
 
@@ -50,12 +68,15 @@ be started directly. Test new checks against real Linux where possible.
 
 ## Not yet verified on real VMs
 
-Building the VMs, and Module 1's network (netplan on `enp1s0`) and firewall exercises — the first real run is
-the owner's. Expect fixes there.
+Building the VMs, Module 1's network (netplan on `enp1s0`) and firewall exercises, Module 2's checks, save
+points, rebuild, and the non-Ubuntu images booting with the lab's cloud-init — the first real run is the
+owner's. Expect fixes there.
 
 ## Rules (same as backupmanager)
 
 - No personal information (names, usernames, home paths, hostnames, domains) in code, docs or commits.
-- Never embed secrets. Destructive actions: warn and confirm. Plain, beginner-friendly language.
-- Changes: bump `VERSION` in `learn-linux-101.py` (`YYYY.MM.DD.N`), run the tests, commit, push, check CI.
+- Never embed secrets. Destructive actions: warn and confirm (typed "I agree" for deletions). Plain,
+  beginner-friendly language.
+- Changes: bump `APP_VERSION` in `src/lib/00_header_bootstrap.py` (`YYYY.MM.DD.N`), add a README changelog entry,
+  `python3 tools/build.py`, run the tests, commit, push, check CI.
 - Don't call it "Linux+" (CompTIA trademark).

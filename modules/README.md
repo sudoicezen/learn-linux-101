@@ -1,7 +1,18 @@
 # Writing a module
 
-A module is one TOML file in this folder, named `NN-short-name.toml`. learn-linux-101 picks it up by itself.
-Modules are numbered and build on each other: module N may assume everything modules 1…N-1 set up.
+A module is one TOML file in this folder, named `NN-short-name.toml`. Modules are numbered and build on each
+other: module N may assume everything modules 1…N-1 set up.
+
+Learners install and remove modules one by one in the app (🧩 Modules). The list they choose from is
+`index.json` in this folder — the catalog, with each file's SHA-256 — which `python3 tools/build.py` writes from
+the .toml files. So after adding or changing a module: run the build, run the tests, commit both. Installed
+modules live in `~/.local/share/learn-linux-101/modules/`.
+
+While writing one, point the app at this folder instead of the installed modules:
+
+```bash
+LL101_MODULES=modules ./learn-linux-101.py
+```
 
 ```toml
 id = "02-files-and-text"          # unique, never changes (progress is stored by it)
@@ -10,6 +21,9 @@ title = "Files & text"
 time = "1–2 hours"                # aim for 1–2 hours: 6–8 exercises plus the break-fix
 intro = '''What this module is about, and why.'''
 summary = '''Shown when it's done: what they can do now, and what comes next.'''
+about = "optional: one line for the catalog (default: the intro's first sentence)"
+systems = ["ubuntu-24.04"]        # optional: the systems it's written and tested for (default: Ubuntu 24.04)
+requires = "2026.12.07.4"         # optional: the oldest learn-linux-101 that can run it
 
 [[exercise]]
 id = "find"                       # unique within the module

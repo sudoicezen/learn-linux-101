@@ -3,3 +3,6 @@ __pycache__/
 
 # personal notes for Claude Code — never commit
 CLAUDE.local.md
+
+# the app's own backup when it updates itself
+*.bak-*

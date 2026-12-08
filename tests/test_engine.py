@@ -1,0 +1,179 @@
+"""The parts without screens: lab scripts, images, the module catalog, installing/removing, progress."""
+import hashlib
+import json
+import shutil
+import subprocess
+
+import pytest
+from conftest import LL, MODS, ROOT
+
+
+def bash_ok(script: str) -> bool:
+    return subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True).returncode == 0
+
+
+@pytest.mark.parametrize("kind,where", [("dir", "/var/lib/libvirt/images/ll101"), ("zvol", "tank/ll101"),
+                                         ("btrfs", "/data/ll101-vms")])
+@pytest.mark.parametrize("image", list(LL.IMAGES))
+def test_lab_scripts(kind, where, image):
+    files = LL.lab_files(kind, where, 1536, image, "/var/lib/libvirt/images/ll101-images")
+    for name, text in files.items():
+        if name.endswith(".sh"):
+            assert bash_ok(text), name
+            assert "@@" not in text, name
+    up = files["lab-up.sh"]
+    assert "-C -" in up and "--speed-limit" in up and LL.PASSWORD in up
+    assert "listen=127.0.0.1" in up and f"STORE_KIND={kind}" in up
+    assert LL.IMAGES[image]["url"] in up and LL.IMAGES[image]["file"] in up and f"base-{image}.img" in up
+    assert "CACHE=/var/lib/libvirt/images/ll101-images" in up
+    assert "%%PUBKEY%%" in files["user-data-server.yaml"] and "%%PW%%" in files["user-data-server.yaml"]
+    assert 's|%%PUBKEY%%|$PUB|' in up and 's|%%PW%%|$PW|g' in up            # filled in when each VM is made
+    assert "server|client" in files["lab-down.sh"]                           # one VM can be removed (rebuild)
+
+
+def test_parse_sums_formats():
+    h64, h128 = "a" * 64, "b" * 128
+    assert LL.parse_sums(f"{h64} *noble.img\n{'c' * 64} *other.img", "noble.img") == ("sha256", h64)
+    assert LL.parse_sums(f"{h128}  debian-13.qcow2\n", "debian-13.qcow2") == ("sha512", h128)
+    assert LL.parse_sums(f"# x\nSHA256 (Rocky-9.qcow2) = {h64}\n", "Rocky-9.qcow2") == ("sha256", h64)
+    assert LL.parse_sums(f"{h64}  Rocky-9.qcow2.extra\n", "Rocky-9.qcow2") is None
+    assert LL.parse_sums("nothing here", "x.img") is None
+
+
+def test_image_download_verify_delete(ll, tmp_path, monkeypatch):
+    """A fake download: resumed from a .part, checked against the checksum list, verified, deleted."""
+    data = b"cloud image " * 50000
+    good = hashlib.sha256(data).hexdigest()
+    iid = "ubuntu-24.04"
+    cfg = ll.load_cfg()
+    part = ll.image_path(iid, cfg).with_name(ll.IMAGES[iid]["file"] + ".part")
+    part.write_bytes(data[:1000])                         # an earlier, interrupted try
+
+    class Resp:
+        def __init__(self, body, status=206):
+            self.body, self.status, self.headers = body, status, {"Content-Length": str(len(body))}
+
+        def read(self, n=-1):
+            out, self.body = (self.body, b"") if n < 0 else (self.body[:n], self.body[n:])
+            return out
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    seen = {}
+
+    def urlopen(req, timeout=0):
+        seen["range"] = req.headers.get("Range")
+        return Resp(data[1000:])
+    monkeypatch.setattr(ll.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(ll, "expected_hash", lambda i: ("sha256", good))
+    ok, msg = ll.download_image(iid, cfg)
+    assert ok, msg
+    assert seen["range"] == "bytes=1000-"
+    assert ll.image_path(iid, cfg).read_bytes() == data and not part.exists()
+    st = ll.image_status(iid, cfg)
+    assert st["cached"] and st["sha"] == good and not st["newer"]
+    ok, msg = ll.verify_image(iid, cfg)
+    assert ok and "newest" in msg
+    monkeypatch.setattr(ll, "expected_hash", lambda i: ("sha256", "0" * 64))
+    assert ll.check_newer(iid, cfg) is True
+    ll.image_path(iid, cfg).write_bytes(b"changed")
+    ok, msg = ll.verify_image(iid, cfg)
+    assert not ok and "changed" in msg
+    ok, _ = ll.delete_image(iid, cfg)
+    assert ok and not ll.image_path(iid, cfg).exists()
+
+
+def test_bad_download_is_thrown_away(ll, monkeypatch):
+    class Resp:
+        status, headers = 200, {"Content-Length": "5"}
+
+        def __init__(self):
+            self.left = b"wrong"
+
+        def read(self, n=-1):
+            out, self.left = self.left, b""
+            return out
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(ll.urllib.request, "urlopen", lambda req, timeout=0: Resp())
+    monkeypatch.setattr(ll, "expected_hash", lambda i: ("sha256", "1" * 64))
+    cfg = ll.load_cfg()
+    ok, msg = ll.download_image("debian-13", cfg)
+    assert not ok and "thrown away" in msg
+    assert not ll.image_path("debian-13", cfg).exists()
+
+
+def test_install_update_remove_modules(ll, monkeypatch):
+    """From the catalog next to the script (offline): install, see an update, remove — progress is kept."""
+    cat = json.loads((ROOT / "modules" / "index.json").read_text())
+    assert [e["id"] for e in cat["modules"]] == [m["id"] for m in MODS]
+    entry = cat["modules"][0]
+    ok, msg = ll.install_module(entry)
+    assert ok, msg
+    mods = ll.load_modules()
+    assert [m["id"] for m in mods] == [entry["id"]]
+    rows = {r["id"]: r for r in ll.module_rows(mods, cat, {})}
+    assert rows[entry["id"]]["state"] == "installed" and rows[cat["modules"][1]["id"]]["state"] == "available"
+    bad = dict(entry, sha256="0" * 64)                   # GitHub sends a file the catalog doesn't list: refused
+    monkeypatch.setattr(ll, "_http_get", lambda url, timeout=15, max_bytes=None: b"id = 'x'")
+    ok, msg = ll.install_module(bad)
+    assert not ok and "fingerprint" in msg
+    newer = dict(entry, sha256="f" * 64)                 # a newer version listed: shown as an update
+    assert ll.module_rows(mods, {"modules": [newer]}, {})[0]["state"] == "update"
+    assert not ll.install_module(dict(entry, requires="9999.01.01.1"))[0]
+    p = ll.load_progress()
+    ll.mark_done(p, mods[0], mods[0]["exercise"][0])
+    ll.save_progress(p)
+    ok, _ = ll.remove_module(mods[0])
+    assert ok and ll.load_modules() == []
+    assert ll.load_progress()["done"], "progress survives removing the module"
+
+
+def test_progress_position_and_stats():
+    m = MODS[0]
+    p = {"done": [], "modules": [], "touched": {}, "current": {}, "broken": {}}
+    assert LL.module_stats(m, p)["status"] == "new"
+    LL.set_position(p, m, m["exercise"][2])
+    s = LL.module_stats(m, p)
+    assert s["status"] == "active" and s["left_off"] == m["exercise"][2]["title"]
+    assert LL.mark_done(p, m, m["exercise"][2]) is False
+    assert LL.module_stats(m, p)["left_off"] == m["exercise"][0]["title"], "carries on at the first open one"
+    finished = [LL.mark_done(p, m, e) for e in m["exercise"]]
+    assert finished[-1] is True and m["id"] in p["modules"]
+    assert LL.next_module(MODS, p) == MODS[1]
+    LL.reset_module(p, m["id"])
+    assert LL.module_stats(m, p)["done"] == 0 and m["id"] not in p["modules"]
+
+
+def test_old_progress_is_read_from_the_lab_folder(ll, tmp_path):
+    (tmp_path / "lab").mkdir()
+    (tmp_path / "lab" / "progress.json").write_text(json.dumps({"done": ["01-introduction/around"],
+                                                                "modules": []}))
+    p = ll.load_progress()
+    assert p["done"] == ["01-introduction/around"] and p["touched"] == {}
+
+
+def test_changelog_since():
+    readme = "# x\n## Changelog\n### 2026.12.08.1\n- new\n### 2026.12.07.4\n- old\n## License\n"
+    assert LL.changelog_since(readme, "2026.12.07.4").startswith("### 2026.12.08.1")
+    assert "old" not in LL.changelog_since(readme, "2026.12.07.4")
+
+
+def test_built_file_matches_src():
+    r = subprocess.run(["python3", str(ROOT / "tools" / "build.py"), "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout
+
+
+def test_split_gives_back_the_pieces(tmp_path):
+    """build.py --split on the built file reproduces src/ exactly."""
+    copy = tmp_path / "repo"
+    shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+    r = subprocess.run(["python3", str(copy / "tools" / "build.py"), "--split"], capture_output=True, text=True)
+    assert r.returncode == 0 and "0 piece(s) changed" in r.stdout, r.stdout + r.stderr

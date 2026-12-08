@@ -1,0 +1,78 @@
+"""The module files: their format, that every command is valid bash, and Module 1's checks against a real Linux."""
+import os
+import shutil
+import subprocess
+
+import pytest
+from conftest import LL, MODS, ROOT
+
+
+def bash_ok(script: str) -> bool:
+    return subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True).returncode == 0
+
+
+def test_modules_load_and_are_valid():
+    problems = []
+    mods = LL.load_modules([ROOT / "modules"], problems)
+    assert mods and not problems, problems
+    assert [m["number"] for m in mods] == sorted({m["number"] for m in mods}), "numbers are unique and in order"
+    for m in mods:
+        assert m["exercise"][-1].get("kind") == "breakfix", f"{m['id']} ends with a break-fix"
+        assert m.get("catchup"), f"{m['id']} has a catch-up, so the next module can be started directly"
+        assert m["id"].startswith(f"{m['number']:02d}-"), "id starts with the number"
+
+
+def test_catalog_is_up_to_date():
+    """modules/index.json is what tools/build.py writes (CI also runs build.py --check)."""
+    r = subprocess.run(["python3", str(ROOT / "tools" / "build.py"), "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("m", MODS, ids=lambda m: m["id"])
+def test_every_snippet_is_valid_bash_and_text_is_filled(m):
+    for e in m["exercise"]:
+        for c in e.get("check", []):
+            assert bash_ok(LL.fill(c["run"])), (e["id"], c["run"])
+        for k in ("break", "undo"):
+            for vm, s in (e.get(k) or {}).items():
+                assert vm in LL.VMS and bash_ok(LL.fill(s)), (e["id"], k)
+        for k in ("intro", "steps", "hint", "solution", "done"):
+            t = LL.fill(e.get(k, ""))
+            assert "{server_ip}" not in t and "{client_ip}" not in t and "{password}" not in t
+    for vm, s in m["catchup"].items():
+        assert vm in LL.VMS and bash_ok(LL.fill(s))
+
+
+def _root_runner():
+    if os.geteuid() == 0:
+        return ["bash", "-s"]
+    if shutil.which("sudo") and subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0:
+        return ["sudo", "bash", "-s"]
+    return None
+
+
+# Changes real users, groups and folders: only where that's wanted (CI's throw-away runner), never on your computer
+# by accident. Set LL101_REAL_LINUX=1 to run it anyway.
+@pytest.mark.skipif(_root_runner() is None or not shutil.which("useradd") or not (os.environ.get("CI") or
+                    os.environ.get("LL101_REAL_LINUX")), reason="needs root on a throw-away Linux (CI)")
+def test_module1_checks_against_real_linux():
+    """Module 1's catch-up (the users and permissions part) makes its checks pass; the break-fix breaks and the
+    fix repairs — on this machine's real users, groups and permissions."""
+    m = MODS[0]
+    run = lambda s: subprocess.run(_root_runner(), input=LL.fill(s), text=True, capture_output=True).returncode
+    ex = {e["id"]: e for e in m["exercise"]}
+    cleanup = "userdel -r maria; userdel -r sam; groupdel team; rm -rf /srv/team /home/lab/practice; true"
+    if run("id lab") != 0:
+        run("useradd -m -s /bin/bash lab")
+        cleanup += "; userdel -r lab"
+    try:
+        assert run(m["catchup"]["server"].split("hostnamectl")[0]) == 0
+        for eid in ("around", "users", "groups", "perms", "shared", "breakfix"):
+            for c in ex[eid]["check"]:
+                assert run(c["run"]) == 0, (eid, c["says"])
+        assert run(ex["breakfix"]["break"]["server"]) == 0
+        assert run(ex["breakfix"]["check"][0]["run"]) != 0          # broken now
+        assert run(ex["breakfix"]["undo"]["server"]) == 0
+        assert run(ex["breakfix"]["check"][0]["run"]) == 0          # and fixed
+    finally:
+        run(cleanup)

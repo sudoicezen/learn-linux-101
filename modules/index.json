@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "modules": [
+    {
+      "id": "01-introduction",
+      "number": 1,
+      "title": "Introduction: your way around, users, permissions, network and firewall",
+      "time": "1–2 hours",
+      "about": "You have two Linux machines: \"server\" and \"client\".",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 9,
+      "file": "01-introduction.toml",
+      "sha256": "4dd3ccf9a3514e80bf80f6170feb31bd2642b59c9cb64a83da84aeddd51bdb86"
+    },
+    {
+      "id": "02-files-and-text",
+      "number": 2,
+      "title": "Files & text: find, grep, pipes, editors, links and archives",
+      "time": "1–2 hours",
+      "about": "Almost everything on a Linux server is a text file: settings, logs, lists of users.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 8,
+      "file": "02-files-and-text.toml",
+      "sha256": "8a213c4ced6e5da14a1786804b0519972296a9ffde70cd08dcfdee2aec7c4d71"
+    }
+  ]
+}

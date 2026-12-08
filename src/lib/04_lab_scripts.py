@@ -1,0 +1,270 @@
+# =========================================================================================
+# --- 🏗 THE LAB'S SCRIPTS: plain bash (lab-up.sh, lab-down.sh, lab-ssh.sh) you can read and run without the app ---
+# =========================================================================================
+# where the VMs' disks go: a folder, a ZFS pool (one zvol per disk) or a Btrfs subvolume
+STORE_FUNCS = r'''SUDO=${SUDO:-sudo}
+store_prep() {
+    case "$STORE_KIND" in
+        zvol)  $SUDO zfs list -H -o name "$STORE" >/dev/null 2>&1 || $SUDO zfs create -p -o canmount=off "$STORE" || return 1 ;;
+        btrfs) if ! $SUDO test -d "$STORE"; then
+                   $SUDO btrfs subvolume create "$STORE" >/dev/null || return 1
+                   $SUDO chattr +C "$STORE"       # no copy-on-write for VM disks
+               fi ;;
+        *)     $SUDO mkdir -p "$STORE" || return 1 ;;
+    esac
+    $SUDO mkdir -p "$IMGDIR"
+}
+disk_path() { if [ "$STORE_KIND" = zvol ]; then echo "/dev/zvol/$STORE/$1"; else echo "$STORE/$1.qcow2"; fi; }
+disk_opts() { if [ "$STORE_KIND" = zvol ]; then echo "driver.type=raw,cache=none,io=native,discard=unmap"; else echo "driver.type=qcow2,discard=unmap"; fi; }
+disk_root() {   # NAME SIZE_GB BASE-IMAGE
+    if [ "$STORE_KIND" = zvol ]; then
+        $SUDO zfs create -s -V "$2G" -o volblocksize=16K -o compression=lz4 -o volmode=dev -o primarycache=metadata "$STORE/$1" || return 1
+        for _ in $(seq 1 30); do [ -e "/dev/zvol/$STORE/$1" ] && break; $SUDO udevadm settle 2>/dev/null; sleep 1; done
+        local tz=(); qemu-img convert --help 2>&1 | grep -q target-is-zero && tz=(--target-is-zero)
+        $SUDO qemu-img convert -n "${tz[@]}" -O raw "$3" "$(disk_path "$1")"
+    else
+        $SUDO qemu-img create -q -f qcow2 -F qcow2 -b "$3" "$(disk_path "$1")" "$2G"
+    fi
+}
+disk_data() {   # NAME SIZE_GB: a blank extra disk
+    if [ "$STORE_KIND" = zvol ]; then $SUDO zfs create -s -V "$2G" -o volmode=dev "$STORE/$1"
+    else $SUDO qemu-img create -q -f qcow2 "$(disk_path "$1")" "$2G"; fi
+}
+disk_rm() { if [ "$STORE_KIND" = zvol ]; then $SUDO zfs destroy -r "$STORE/$1" 2>/dev/null; else $SUDO rm -f "$STORE/$1.qcow2"; fi; return 0; }
+store_destroy() {
+    case "$STORE_KIND" in
+        zvol)  $SUDO zfs destroy -r "$STORE" 2>/dev/null ;;
+        btrfs) $SUDO find "$STORE" -mindepth 1 -delete 2>/dev/null; $SUDO btrfs subvolume delete "$STORE" >/dev/null 2>&1 ;;
+        *)     $SUDO rm -rf "$STORE" ;;
+    esac
+    $SUDO rm -rf "$IMGDIR"
+}
+'''
+
+
+def _free(path: str) -> int | None:
+    p = path
+    while p and not os.path.exists(p):
+        p = os.path.dirname(p.rstrip("/")) or "/"
+    try:
+        st = os.statvfs(p or "/")
+        return st.f_bavail * st.f_frsize
+    except OSError:
+        return None
+
+
+def storage_options() -> list[dict]:
+    out = []
+    if shutil.which("zfs"):
+        r = subprocess.run(["zfs", "list", "-H", "-p", "-o", "name,avail", "-d", "0"], capture_output=True, text=True)
+        for line in r.stdout.splitlines() if r.returncode == 0 else []:
+            p = line.split("\t")
+            if len(p) == 2 and p[1].isdigit():
+                out.append({"kind": "zvol", "where": f"{p[0]}/{NET_NAME}", "free": int(p[1]),
+                            "label": f"ZFS pool {p[0]} — a zvol per disk ({human(int(p[1]))} free)"})
+    seen = set()
+    try:
+        mounts = [ln.split() for ln in Path("/proc/mounts").read_text().splitlines()]
+    except OSError:
+        mounts = []
+    for f in mounts:
+        if len(f) > 2 and f[2] == "btrfs" and f[0] not in seen and not f[1].startswith(("/boot", "/snap", "/run")) \
+                and "/." not in f[1]:
+            seen.add(f[0])
+            out.append({"kind": "btrfs", "where": f[1].rstrip("/") + f"/{NET_NAME}-vms", "free": _free(f[1]),
+                        "label": f"Btrfs at {f[1]} — a subvolume of its own ({human(_free(f[1]))} free)"})
+    d = f"/var/lib/libvirt/images/{NET_NAME}"
+    out.append({"kind": "dir", "where": d, "free": _free(d), "label": f"libvirt's usual folder {d} ({human(_free(d))} free)"})
+    out.append({"kind": "dir", "where": "", "free": None, "label": "Another folder (type it below)"})
+    return out
+
+
+def user_data(vm: str) -> str:
+    hosts = "\n".join(f"      {ip_of(n)} {n}" for n in VMS)
+    return "\n".join([
+        "#cloud-config", f"hostname: {vm}", "manage_etc_hosts: false", "users:", "  - name: lab",
+        "    sudo: ALL=(ALL) NOPASSWD:ALL", "    shell: /bin/bash", "    lock_passwd: false",
+        "    ssh_authorized_keys:", "      - %%PUBKEY%%", "ssh_pwauth: true", "chpasswd:", "  expire: false",
+        "  users:", "    - {name: lab, password: '%%PW%%', type: text}",
+        # nothing to install: the cloud image has what module 1 needs, so the VMs are ready in a minute or two
+        "package_update: false", "write_files:", "  - path: /etc/hosts.lab", "    content: |", hosts,
+        "  - path: /etc/learn-linux-101", "    content: |", f"      {vm}  # a learn-linux-101 practice VM",
+        "runcmd:", "  - cat /etc/hosts.lab >> /etc/hosts", "  - rm -f /etc/hosts.lab", ""])
+
+
+def network_xml() -> str:
+    hosts = "".join(f"      <host mac='52:54:00:c1:01:{n:02x}' name='{vm}' ip='{NET}.{n}'/>\n"
+                    for vm, n in VMS.items())
+    return (f"<network>\n  <name>{NET_NAME}</name>\n  <forward mode='nat'/>\n  <bridge name='virbr-{NET_NAME}' stp='on'/>\n"
+            f"  <ip address='{NET}.1' netmask='255.255.255.0'>\n    <dhcp>\n      <range start='{NET}.100' "
+            f"end='{NET}.200'/>\n{hosts}    </dhcp>\n  </ip>\n</network>\n")
+
+
+def lab_files(store_kind: str, store: str, ram_mb: int = 1536, image: str = DEFAULT_IMAGE,
+              cache: str = IMAGE_CACHE_DEFAULT) -> dict[str, str]:
+    q = shlex.quote
+    img = IMAGES.get(image) or IMAGES[DEFAULT_IMAGE]
+    imgdir = f"/var/lib/libvirt/images/{NET_NAME}-base" if store_kind == "zvol" else store
+    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
+    common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\nVIRSH="virsh -c qemu:///system"\n'
+              f'VMS="{" ".join(VMS)}"\nip_of() {{ case "$1" in {ipcase} esac; }}\n'
+              f"STORE_KIND={store_kind}; STORE={q(store)}; IMGDIR={q(imgdir)}\n" + STORE_FUNCS)
+    builds = "\n".join(f"build_vm {vm} {n:02x}" for vm, n in VMS.items())
+    up = "#!/usr/bin/env bash\n# learn-linux-101: build the two practice VMs (or start them if they exist).\n" + common + r'''
+for t in virsh virt-install qemu-img curl ssh-keygen ssh; do
+    command -v "$t" >/dev/null || { echo "Missing: $t. Install: sudo apt install qemu-kvm libvirt-daemon-system virtinst qemu-utils curl"; exit 1; }
+done
+$VIRSH list >/dev/null 2>&1 || { echo "Can't talk to libvirt. Add yourself to the libvirt group:"
+    echo "  sudo usermod -aG libvirt $USER   — then log out and back in."; exit 1; }
+[ -f id_lab ] || ssh-keygen -q -t ed25519 -N "" -C "learn-linux-101" -f id_lab
+PUB=$(cat id_lab.pub); PW='@@PW@@'
+store_prep || { echo "Couldn't prepare $STORE for the VMs' disks."; exit 1; }
+# The system image: from the image cache (the app's 💿 OS Images page fills it), downloaded into it if it isn't
+# there yet, then copied next to the disks — so refreshing the cache never touches VMs made from it.
+CACHE=@@CACHE@@
+CACHED="$CACHE/@@FILE@@"
+BASE="$IMGDIR/base-@@IMAGE@@.img"
+fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
+    local s=""; [ -w "$(dirname "$2")" ] || s=sudo
+    for ipv in "" -4 -4; do
+        if $s curl -fL $ipv -C - --retry 3 --retry-delay 5 --connect-timeout 20 \
+                --speed-limit 51200 --speed-time 60 -o "$2.part" "$1"; then $s mv "$2.part" "$2"; return 0; fi
+        echo "    slow or interrupted — trying again${ipv:+ (IPv4)}…"; sleep 3
+    done
+    return 1
+}
+if ! sudo test -f "$BASE"; then
+    if [ -n "${LAB_IMAGE:-}" ]; then
+        sudo cp "$LAB_IMAGE" "$BASE"
+    else
+        if [ ! -f "$CACHED" ]; then
+            [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
+            echo ">>> Downloading @@NAME@@ into the image cache (once). Ctrl+C is safe: running this again resumes."
+            fetch "@@URL@@" "$CACHED" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
+                                        echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
+        fi
+        echo ">>> Copying @@NAME@@ from the image cache"
+        sudo cp "$CACHED" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
+    fi
+fi
+OSI=@@OSINFO@@     # older virt-install doesn't know the newest systems: use a generic recent Linux then
+virt-install --osinfo list 2>/dev/null | grep -qw "$OSI" || OSI=linux2022
+$VIRSH net-info @@NET@@ >/dev/null 2>&1 || { $VIRSH net-define network.xml && $VIRSH net-autostart @@NET@@; }
+$VIRSH net-start @@NET@@ >/dev/null 2>&1 || true
+build_vm() {   # name, mac byte
+    local n=$1 mac=$2
+    if $VIRSH dominfo "ll-$n" >/dev/null 2>&1; then
+        [ "$($VIRSH domstate "ll-$n")" = running ] && echo "ll-$n is running" || { $VIRSH start "ll-$n" >/dev/null && echo "ll-$n started"; }
+        return
+    fi
+    echo ">>> ll-$n"
+    [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true   # a new VM, a new host key
+    disk_rm "ll-$n"; disk_rm "ll-$n-data1"
+    disk_root "ll-$n" 15 "$BASE" || { echo "Couldn't make ll-$n's disk in $STORE."; exit 1; }
+    disk_data "ll-$n-data1" 2 || { echo "Couldn't make ll-$n's spare disk."; exit 1; }
+    sed -e "s|%%PUBKEY%%|$PUB|" -e "s|%%PW%%|$PW|g" "user-data-$n.yaml" > "/tmp/ll101-$n.yaml"
+    virt-install --connect qemu:///system --name "ll-$n" --memory @@RAM@@ --vcpus 2 --import \
+        --disk "path=$(disk_path "ll-$n"),bus=virtio,$(disk_opts)" \
+        --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" \
+        --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo "$OSI" \
+        --cloud-init "user-data=/tmp/ll101-$n.yaml" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole
+    rm -f "/tmp/ll101-$n.yaml"
+}
+''' + builds + r'''
+echo ">>> Waiting for the first boot (a minute or two; progress below)..."
+SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
+for n in $VMS; do
+    ip=$(ip_of "$n"); t0=$SECONDS; last=0; up=""
+    while :; do
+        el=$(( SECONDS - t0 )); mm=$(printf '%dm%02ds' $((el / 60)) $((el % 60)))
+        if st=$("${SSHL[@]}" "lab@$ip" "cloud-init status 2>/dev/null | sed -n 's/^status: //p'" 2>/dev/null); then
+            [ -z "$up" ] && { up=1; echo "    $n is up ($mm), finishing its first-boot setup…"; }
+            case "$st" in
+                done) echo "    $n ready at $ip ($mm)"; break ;;
+                error|degraded*) echo "    $n finished with problems — see: ./lab-ssh.sh $n sudo tail -30 /var/log/cloud-init-output.log"; break ;;
+            esac
+            if [ $(( el - last )) -ge 30 ]; then last=$el
+                echo "      $mm: $("${SSHL[@]}" "lab@$ip" "sudo tail -n 1 /var/log/cloud-init-output.log | cut -c1-90" 2>/dev/null)"; fi
+        elif [ $(( el - last )) -ge 30 ]; then last=$el
+            echo "      $mm: $n is booting — to watch it: virt-manager, or virsh -c qemu:///system console ll-$n (leave: Ctrl+])"
+        fi
+        [ "$el" -gt 1500 ] && { echo "    $n isn't ready after 25 minutes — look at its screen in virt-manager. Run ./lab-up.sh again later."; break; }
+        sleep 5
+    done
+done
+echo
+echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
+'''
+    up = (up.replace("@@NAME@@", img["name"]).replace("@@URL@@", img["url"]).replace("@@OSINFO@@", img["osinfo"])
+          .replace("@@FILE@@", img["file"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
+          .replace("@@CACHE@@", q(cache)).replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb)))
+          .replace("@@PW@@", PASSWORD))
+    down = ("#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n"
+            "#   ./lab-down.sh              both VMs and the lab network (the image stays, for next time)\n"
+            "#   ./lab-down.sh client       just that VM (./lab-up.sh then builds a fresh one)\n"
+            "#   ./lab-down.sh --all        also the copy of the system image next to the disks\n"
+            "# The image cache is never touched: the app's 💿 OS Images page manages it.\n") + common + r'''
+ALL=0; ONLY=""
+for a in "$@"; do
+    case "$a" in
+        --all) ALL=1 ;;
+        server|client) ONLY="$ONLY $a" ;;
+        *) echo "usage: ./lab-down.sh [--all] [server] [client]"; exit 1 ;;
+    esac
+done
+for n in ${ONLY:-$VMS}; do
+    $VIRSH destroy "ll-$n" >/dev/null 2>&1 || true
+    $VIRSH undefine "ll-$n" --snapshots-metadata --nvram >/dev/null 2>&1 || $VIRSH undefine "ll-$n" >/dev/null 2>&1 || true
+    disk_rm "ll-$n"; disk_rm "ll-$n-data1"
+    [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true
+    echo "removed ll-$n"
+done
+if [ -z "$ONLY" ]; then
+    $VIRSH net-destroy @@NET@@ >/dev/null 2>&1 || true
+    $VIRSH net-undefine @@NET@@ >/dev/null 2>&1 || true
+    [ "$ALL" = 1 ] && store_destroy
+    rm -f known_hosts
+    echo "The VMs are gone.$([ "$ALL" = 1 ] || echo ' (The system image next to them is kept — ./lab-down.sh --all removes it too.)')"
+fi
+'''.replace("@@NET@@", NET_NAME)
+    ssh = ("#!/usr/bin/env bash\n# log in to a practice VM:  ./lab-ssh.sh server|client [command]\n"
+           'cd "$(dirname "$(readlink -f "$0")")"\n'
+           f'ip=$(case "${{1:-server}}" in {ipcase} *) echo "" ;; esac)\n'
+           '[ -n "$ip" ] || { echo "usage: ./lab-ssh.sh server|client [command]"; exit 1; }\n'
+           'shift || true\n'
+           'exec ssh -i id_lab -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR '
+           '-t "lab@$ip" "$@"\n')
+    files = {"lab-up.sh": up, "lab-down.sh": down, "lab-ssh.sh": ssh, "network.xml": network_xml()}
+    for vm in VMS:
+        files[f"user-data-{vm}.yaml"] = user_data(vm)
+    return files
+
+
+def write_lab(cfg: dict) -> Path:
+    """Write the lab's scripts into its folder, from the settings."""
+    d = lab_dir(cfg)
+    d.mkdir(parents=True, exist_ok=True)
+    for name, text in lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)),
+                                cfg.get("image", DEFAULT_IMAGE), str(image_cache(cfg))).items():
+        (d / name).write_text(text)
+        (d / name).chmod(0o755 if name.endswith(".sh") else 0o644)
+    return d
+
+
+def preflight() -> list[str]:
+    """What's missing on this computer for the lab (empty: all good)."""
+    out = []
+    missing = [t for t in ("virsh", "virt-install", "qemu-img", "curl", "ssh") if not shutil.which(t)]
+    if missing:
+        out.append(f"Missing: {', '.join(missing)}. Install:  sudo apt install qemu-kvm libvirt-daemon-system "
+                   "virtinst qemu-utils curl openssh-client")
+    if not os.path.exists("/dev/kvm"):
+        out.append("/dev/kvm is missing: virtualization is switched off in the BIOS/UEFI (VT-x / AMD-V), so the VMs "
+                   "would be very slow.")
+    if shutil.which("virsh") and subprocess.run(["virsh", "-c", "qemu:///system", "list"], capture_output=True,
+                                                 timeout=20).returncode != 0:
+        out.append("You can't talk to libvirt yet. Add yourself to the libvirt group:  sudo usermod -aG libvirt "
+                   "$USER  — then log out and back in.")
+    return out
+
+

@@ -1,118 +1,337 @@
 #!/usr/bin/env python3
 """learn-linux-101 — learn Linux by doing, on throw-away virtual machines.
 
-Two small VMs (server and client) are built on your computer with libvirt/KVM. Each module walks you through
-real tasks; every step checks itself by looking at the VMs, and each module ends with a machine that's been
-broken on purpose for you to fix. Nothing touches your own system except the VMs, their disks and their network.
+Two small VMs (server and client) run on your computer with libvirt/KVM. Each lab module walks you through real
+tasks; every step checks itself by looking at the VMs, and each module ends with a machine that's been broken on
+purpose for you to fix. Nothing touches your own system except the VMs, their disks, their network and the image
+cache.
 
-    ./learn-linux-101.py              the menu (start here)
-    ./learn-linux-101.py setup        where the VMs go, how big — writes the lab's scripts
-    ./learn-linux-101.py up           build the VMs (first time) or start them
-    ./learn-linux-101.py start [N]    work through module N (default: the next one)
-    ./learn-linux-101.py modules      the modules and how far you are
-    ./learn-linux-101.py ssh server   log in to a VM (or: client)
-    ./learn-linux-101.py down         remove the VMs and their disks
+    ./learn-linux-101.py              the app (start here)
+    ./learn-linux-101.py ssh server   log in to a VM (or: client) without the app
+    ./learn-linux-101.py up | down    build/start the VMs, or remove them, without the app
 
-Only Python 3.11+ is needed (no extra packages). The lab's own scripts are plain bash you can read and run
-without this program.
+This file is BUILT from the pieces in src/ by tools/build.py: edit those (or this file, then run
+python3 tools/build.py --split).
 """
 from __future__ import annotations
 
-import argparse
-import json
 import os
-import re
-import select
-import shlex
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # Python < 3.11
-    sys.exit("learn-linux-101 needs Python 3.11 or newer (for its module files).")
+APP_VERSION = "2026.12.07.4"  # shown in the title bar and by --version; bump on every release
+if "--version" in sys.argv[1:]:
+    print(f"learn-linux-101 {APP_VERSION}")
+    sys.exit(0)
 
-VERSION = "2026.12.07.3"
-HERE = Path(__file__).resolve().parent
-MODULE_DIRS = [HERE / "modules", Path.home() / ".local/share/learn-linux-101/modules"]
-CONFIG = Path.home() / ".config/learn-linux-101/config.json"
-LAB_DIR_DEFAULT = Path.home() / "learn-linux-101-lab"
+MIN_PYTHON = (3, 11)       # tomllib (the module files)
+if sys.version_info < MIN_PYTHON:
+    print(f"ERROR: learn-linux-101 needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+ "
+          f"(found {sys.version_info.major}.{sys.version_info.minor}).", file=sys.stderr)
+    sys.exit(1)
+
+# --- STARTUP: make sure Textual (the library the app's screens are built with) can be loaded ---
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "learn-linux-101"
+VENV_DIR = CONFIG_DIR / "venv"
+VENV_PYTHON = VENV_DIR / "bin" / "python3"
+
+
+def _confirm(prompt: str) -> bool:
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return input(f"{prompt} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def _has_modern_textual(python_bin: str) -> bool:
+    return subprocess.run([python_bin, "-c", "from textual import work; from textual.widgets import Select, TextArea"],
+                          capture_output=True).returncode == 0
+
+
+def _try_build_venv() -> bool:
+    shutil.rmtree(VENV_DIR, ignore_errors=True)
+    VENV_DIR.parent.mkdir(parents=True, exist_ok=True)
+    if subprocess.run([sys.executable, "-m", "venv", str(VENV_DIR)], capture_output=True).returncode != 0:
+        shutil.rmtree(VENV_DIR, ignore_errors=True)
+        return False
+    pip = subprocess.run([str(VENV_PYTHON), "-m", "pip", "install", "--quiet", "--upgrade", "textual"])
+    if pip.returncode != 0 or not _has_modern_textual(str(VENV_PYTHON)):
+        shutil.rmtree(VENV_DIR, ignore_errors=True)
+        return False
+    return True
+
+
+def _restart_in_venv() -> None:
+    os.execv(str(VENV_PYTHON), [str(VENV_PYTHON), os.path.abspath(sys.argv[0]), "--bootstrapped", *sys.argv[1:]])
+
+
+def _bootstrap_textual() -> None:
+    try:
+        from textual import work  # noqa: F401
+        from textual.widgets import Select, TextArea  # noqa: F401
+        return
+    except Exception:
+        pass
+    if "--bootstrapped" in sys.argv:
+        print("ERROR: Could not load 'textual' after the automatic setup.\n"
+              "Install Python's venv and pip (Ubuntu/Debian: sudo apt install python3-venv python3-pip), then:\n"
+              f"  rm -rf {VENV_DIR}", file=sys.stderr)
+        sys.exit(1)
+    if VENV_PYTHON.exists() and _has_modern_textual(str(VENV_PYTHON)):
+        _restart_in_venv()
+    print("First start: installing Textual (the library this app's screens are built with) into\n"
+          f"{VENV_DIR} — just for this app, nothing system-wide...", flush=True)
+    if _try_build_venv():
+        _restart_in_venv()
+    steps: list[list[str]] = []
+    if shutil.which("apt-get"):
+        ver = f"python{sys.version_info.major}.{sys.version_info.minor}-venv"
+        steps = [["sudo", "apt-get", "update"], ["sudo", "apt-get", "install", "-y", ver, "python3-venv"]]
+    elif shutil.which("dnf"):
+        steps = [["sudo", "dnf", "install", "-y", "python3-pip"]]
+    elif shutil.which("pacman"):
+        steps = [["sudo", "pacman", "-S", "--needed", "--noconfirm", "python-pip"]]
+    elif shutil.which("zypper"):
+        steps = [["sudo", "zypper", "install", "-y", "python3-virtualenv"]]
+    if steps:
+        print("Python's venv module is missing. This would install it:")
+        for cmd in steps:
+            print("  " + " ".join(cmd))
+        if _confirm("Install it now?"):
+            for cmd in steps:
+                subprocess.run(cmd, check=False)
+            if _try_build_venv():
+                _restart_in_venv()
+    print("Couldn't set up Textual automatically. Install python3-venv (or python3-pip) and start again.",
+          file=sys.stderr)
+    sys.exit(1)
+
+
+_bootstrap_textual()
+sys.argv = [a for a in sys.argv if a != "--bootstrapped"]
+
+import argparse
+import hashlib
+import json
+import re
+import shlex
+import socket
+import threading
+import time
+import tomllib
+import urllib.request
+from datetime import datetime
+
+from rich.text import Text
+from textual import events, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.markup import escape as esc
+from textual.screen import ModalScreen
+from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, Footer, Header, Input, Label, Markdown,
+                             ProgressBar, Select, Static)
+
+# Debian/Ubuntu give non-root users a PATH without the sbin folders, where zfs lives.
+for _sbin in ("/usr/local/sbin", "/usr/sbin", "/sbin"):
+    if _sbin not in os.environ.get("PATH", "").split(":") and Path(_sbin).is_dir():
+        os.environ["PATH"] = os.environ.get("PATH", "") + ":" + _sbin
+
+
+# =========================================================================================
+# --- PATHS, SETTINGS & PROGRESS ---
+# =========================================================================================
+HOME = Path.home()
+SCRIPT = Path(os.path.abspath(__file__))
+HERE = SCRIPT.parent
+CONFIG = CONFIG_DIR / "config.json"
+PROGRESS = CONFIG_DIR / "progress.json"
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local" / "share") / "learn-linux-101"
+MODULES_DIR = DATA_DIR / "modules"            # the installed lab modules (one .toml each; removable)
+LAB_DIR_DEFAULT = HOME / "learn-linux-101-lab"
 NET_NAME, NET = "ll101", "192.168.124"
-VMS = {"server": 10, "client": 20}           # name → last part of its address
-PASSWORD = "learnlinux"                      # one simple password for the whole lab (reachable only from here)
-IMAGE = ("Ubuntu 24.04 LTS", "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img",
-         "ubuntu24.04")
-
-B, D, G, Y, R, C, X = "\033[1m", "\033[2m", "\033[32m", "\033[33m", "\033[31m", "\033[36m", "\033[0m"
-if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
-    B = D = G = Y = R = C = X = ""
+VMS = {"server": 10, "client": 20}             # name → last part of its address
+PASSWORD = "learnlinux"                        # one simple password for the whole lab (reachable only from here)
+UPDATE_REPO, UPDATE_BRANCH, SCRIPT_NAME = "sudoicezen/learn-linux-101", "main", "learn-linux-101.py"
+UPDATE_CHECK_INTERVAL = 20 * 3600             # automatic update checks at most about once a day
+OFFLINE = os.environ.get("LL101_OFFLINE") == "1"   # tests: never touch the network
 
 
 def ip_of(vm: str) -> str:
     return f"{NET}.{VMS[vm]}"
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# settings and progress
-# ---------------------------------------------------------------------------------------------------------------
-def load_cfg() -> dict:
+def _read_json(p: Path) -> dict | None:
     try:
-        return json.loads(CONFIG.read_text())
+        v = json.loads(p.read_text())
+        return v if isinstance(v, dict) else None
     except (OSError, ValueError):
-        return {}
+        return None
+
+
+def _write_json(p: Path, data: dict) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    os.replace(tmp, p)
+
+
+def load_cfg() -> dict:
+    return _read_json(CONFIG) or {}
 
 
 def save_cfg(cfg: dict) -> None:
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(cfg, indent=2))
+    _write_json(CONFIG, cfg)
 
 
 def lab_dir(cfg: dict | None = None) -> Path:
-    return Path((cfg or load_cfg()).get("dir") or LAB_DIR_DEFAULT)
+    return Path(os.path.expanduser((cfg if cfg is not None else load_cfg()).get("dir") or str(LAB_DIR_DEFAULT)))
 
 
-def progress_file(cfg: dict | None = None) -> Path:
-    return lab_dir(cfg) / "progress.json"
+def lab_built(cfg: dict | None = None) -> bool:
+    return (lab_dir(cfg) / "id_lab").exists()
 
 
-def load_progress(cfg: dict | None = None) -> dict:
-    try:
-        return json.loads(progress_file(cfg).read_text())
-    except (OSError, ValueError):
-        return {"done": [], "modules": []}
+def human(n: float | None) -> str:
+    if n is None:
+        return "?"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1024
+    return "?"
 
 
-def save_progress(p: dict, cfg: dict | None = None) -> None:
-    f = progress_file(cfg)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(p, indent=2))
+def when(ts: float | None) -> str:
+    """'just now', '5 min ago', 'yesterday', '3 days ago', or a date."""
+    if not ts:
+        return "—"
+    s = time.time() - ts
+    if s < 90:
+        return "just now"
+    if s < 3600:
+        return f"{int(s // 60)} min ago"
+    if s < 86400:
+        return f"{int(s // 3600)} h ago"
+    if s < 2 * 86400:
+        return "yesterday"
+    if s < 30 * 86400:
+        return f"{int(s // 86400)} days ago"
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# modules: plain TOML files in modules/ — see modules/README.md for the format
-# ---------------------------------------------------------------------------------------------------------------
+# ----- progress: what the learner has done, and where they left off -----
+# done:     ["module-id/exercise-id", …]      exercises finished
+# modules:  ["module-id", …]                  modules finished
+# touched:  {module-id: {"started", "last", "exercise"}}   when they worked on it, and the exercise they were on
+# current:  {"module": id, "exercise": id}    where "▶ Continue" takes them
+# broken:   {"module-id/exercise-id": time}   break-fixes that have been broken and not fixed or put back yet
+def load_progress() -> dict:
+    p = _read_json(PROGRESS)
+    if p is None:     # before version 2026.12.07.4 progress lived in the lab folder
+        p = _read_json(lab_dir() / "progress.json") or {}
+    p.setdefault("done", [])
+    p.setdefault("modules", [])
+    p.setdefault("touched", {})
+    p.setdefault("current", {})
+    p.setdefault("broken", {})
+    return p
+
+
+def save_progress(p: dict) -> None:
+    _write_json(PROGRESS, p)
+
+
+def ex_key(m: dict, e: dict) -> str:
+    return f"{m['id']}/{e['id']}"
+
+
+def set_position(p: dict, m: dict, e: dict | None) -> None:
+    t = p["touched"].setdefault(m["id"], {"started": time.time()})
+    t["last"] = time.time()
+    if e is not None:
+        t["exercise"] = e["id"]
+    p["current"] = {"module": m["id"], "exercise": e["id"] if e else ""}
+
+
+def mark_done(p: dict, m: dict, e: dict) -> bool:
+    """Tick an exercise off. True when that finished the module."""
+    k = ex_key(m, e)
+    if k not in p["done"]:
+        p["done"].append(k)
+    p["broken"].pop(k, None)
+    set_position(p, m, e)
+    if all(ex_key(m, x) in p["done"] for x in m["exercise"]) and m["id"] not in p["modules"]:
+        p["modules"].append(m["id"])
+        return True
+    return False
+
+
+def reset_module(p: dict, mid: str) -> None:
+    p["done"] = [k for k in p["done"] if not k.startswith(mid + "/")]
+    p["modules"] = [x for x in p["modules"] if x != mid]
+    p["touched"].pop(mid, None)
+    p["broken"] = {k: v for k, v in p["broken"].items() if not k.startswith(mid + "/")}
+    if p["current"].get("module") == mid:
+        p["current"] = {}
+
+
+def first_open(m: dict, p: dict) -> int | None:
+    """The first exercise of a module that isn't done (None: all done)."""
+    return next((i for i, e in enumerate(m["exercise"]) if ex_key(m, e) not in p["done"]), None)
+
+
+def module_stats(m: dict, p: dict) -> dict:
+    """{done, total, status (done|active|new), left_off (exercise title), last (time)}."""
+    total = len(m["exercise"])
+    done = sum(ex_key(m, e) in p["done"] for e in m["exercise"])
+    t = p["touched"].get(m["id"], {})
+    ex = next((e for e in m["exercise"] if e["id"] == t.get("exercise")), None)
+    i = first_open(m, p)
+    if ex is not None and ex_key(m, ex) in p["done"] and i is not None:
+        ex = m["exercise"][i]        # they finished the one they were on: they'll carry on with the next open one
+    status = "done" if m["id"] in p["modules"] else ("active" if done or t else "new")
+    return {"done": done, "total": total, "status": status, "left_off": ex["title"] if ex else "",
+            "left_off_id": ex["id"] if ex else "", "last": t.get("last")}
+
+
+def next_module(mods: list[dict], p: dict) -> dict | None:
+    return next((m for m in mods if m["id"] not in p["modules"]), None)
+
+
+def reflow(text: str) -> str:
+    """Prose written with hard line breaks, as flowing paragraphs (so it wraps to the window). Lines that start
+    with spaces, a bullet or a number are kept as they are."""
+    out = []
+    for para in re.split(r"\n\s*\n", text.strip()):
+        lines, cur = para.splitlines(), []
+        for ln in lines:
+            if cur and not re.match(r"\s|[-•*]\s|\d+[.)]\s", ln):
+                cur[-1] += " " + ln.strip()
+            else:
+                cur.append(ln.rstrip())
+        out.append("\n".join(cur))
+    return "\n\n".join(out)
+
+
+def short(s: str, n: int = 60) -> str:
+    return s if len(s) <= n else s[:n - 1].rstrip() + "…"
+
+
+def bar(done: int, total: int, width: int = 10) -> str:
+    n = round(width * done / total) if total else 0
+    return "█" * n + "░" * (width - n)
+
+
+# =========================================================================================
+# --- LAB MODULES: one TOML file each (format: modules/README.md); installed and removed one by one ---
+# =========================================================================================
 REQUIRED = {"id", "number", "title", "time", "intro", "exercise"}
-
-
-def load_modules() -> list[dict]:
-    seen: dict[str, dict] = {}
-    for d in MODULE_DIRS:
-        for f in sorted(d.glob("*.toml")) if d.is_dir() else []:
-            try:
-                m = tomllib.loads(f.read_text())
-            except (OSError, tomllib.TOMLDecodeError) as e:
-                print(f"{Y}Skipping {f.name}: {e}{X}")
-                continue
-            problems = module_problems(m)
-            if problems:
-                print(f"{Y}Skipping {f.name}: {'; '.join(problems)}{X}")
-                continue
-            m["_file"] = str(f)
-            seen.setdefault(m["id"], m)
-    return sorted(seen.values(), key=lambda m: m["number"])
+CATALOG_CACHE = CONFIG_DIR / "catalog.json"       # the last catalog read from GitHub (for offline use)
 
 
 def module_problems(m: dict) -> list[str]:
@@ -133,6 +352,39 @@ def module_problems(m: dict) -> list[str]:
     return out
 
 
+def parse_module(data: bytes, name: str = "") -> tuple[dict | None, str]:
+    """(module, "") or (None, what's wrong)."""
+    try:
+        m = tomllib.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        return None, f"{name}: {e}"
+    bad = module_problems(m)
+    if bad:
+        return None, f"{name}: " + "; ".join(bad)
+    m["_sha"] = hashlib.sha256(data).hexdigest()
+    return m, ""
+
+
+def load_modules(dirs: list[Path] | None = None, problems: list[str] | None = None) -> list[dict]:
+    """The installed modules, sorted by number. LL101_MODULES=folder uses that folder instead (for writing one)."""
+    if dirs is None:
+        dirs = [Path(os.environ["LL101_MODULES"])] if os.environ.get("LL101_MODULES") else [MODULES_DIR]
+    seen: dict[str, dict] = {}
+    for d in dirs:
+        for f in sorted(d.glob("*.toml")) if d.is_dir() else []:
+            try:
+                m, err = parse_module(f.read_bytes(), f.name)
+            except OSError as e:
+                m, err = None, f"{f.name}: {e}"
+            if m is None:
+                if problems is not None:
+                    problems.append(err)
+                continue
+            m["_file"] = str(f)
+            seen.setdefault(m["id"], m)
+    return sorted(seen.values(), key=lambda m: m["number"])
+
+
 def fill(text: str) -> str:
     """Placeholders a module can use in its text and commands."""
     for vm in VMS:
@@ -140,35 +392,377 @@ def fill(text: str) -> str:
     return text.replace("{password}", PASSWORD).replace("{net}", NET)
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# the VMs: running commands in them
-# ---------------------------------------------------------------------------------------------------------------
-def ssh_base(cfg: dict | None = None, batch: bool = True) -> list[str]:
-    d = lab_dir(cfg)
-    return ["ssh", "-i", str(d / "id_lab"), "-o", f"UserKnownHostsFile={d / 'known_hosts'}",
-            "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR"] + \
-        (["-o", "BatchMode=yes"] if batch else [])
+# ----- talking to GitHub -----
+_REF: dict = {"sha": "", "at": 0.0}
 
 
-def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
-    """Run a bash script as root on a VM (the lab user has sudo). → (exit code, output)."""
+def _http_get(url: str, timeout: float = 15, max_bytes: int | None = None) -> bytes:
+    if OFFLINE:
+        raise OSError("offline (LL101_OFFLINE=1)")
+    headers = {"User-Agent": f"learn-linux-101/{APP_VERSION}", "Cache-Control": "no-cache"}
+    if max_bytes:
+        headers["Range"] = f"bytes=0-{max_bytes - 1}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+        return r.read(max_bytes) if max_bytes else r.read()
+
+
+def _repo_ref() -> str:
+    """The branch's newest commit id: raw.githubusercontent.com caches a branch name for ~5 minutes, a commit id
+    is never stale. Falls back to the branch name."""
+    if time.time() - _REF["at"] < 60 and _REF["sha"]:
+        return _REF["sha"]
     try:
-        r = subprocess.run(ssh_base(cfg) + [f"lab@{ip_of(vm)}", "sudo", "bash", "-s"], input=fill(script),
-                           capture_output=True, text=True, timeout=timeout)
-        return r.returncode, (r.stdout + r.stderr).strip()
-    except subprocess.TimeoutExpired:
-        return 124, "timed out"
+        req = urllib.request.Request(f"https://api.github.com/repos/{UPDATE_REPO}/commits/{UPDATE_BRANCH}",
+                                     headers={"Accept": "application/vnd.github.sha",
+                                              "User-Agent": f"learn-linux-101/{APP_VERSION}"})
+        if OFFLINE:
+            raise OSError("offline")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            sha = r.read(100).decode().strip()
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            _REF.update(sha=sha, at=time.time())
+            return sha
+    except Exception:
+        pass
+    return UPDATE_BRANCH
+
+
+def repo_url(path: str) -> str:
+    return f"https://raw.githubusercontent.com/{UPDATE_REPO}/{_repo_ref()}/{path}"
+
+
+# ----- the catalog: every module there is (modules/index.json, written by tools/build.py) -----
+def local_catalog() -> dict | None:
+    """The catalog next to this script, when it runs from a copy of the repository."""
+    return _read_json(HERE / "modules" / "index.json")
+
+
+def fetch_catalog() -> tuple[dict | None, str]:
+    """(catalog, where it came from or what went wrong). GitHub first; the last copy read, or the one next to this
+    script, when that can't be reached."""
+    try:
+        cat = json.loads(_http_get(repo_url("modules/index.json"), timeout=15))
+        if isinstance(cat, dict) and isinstance(cat.get("modules"), list):
+            cat["_at"] = time.time()
+            _write_json(CATALOG_CACHE, cat)
+            return cat, "GitHub"
+        err = "GitHub sent something that isn't a module catalog"
+    except Exception as e:
+        err = f"GitHub can't be reached ({getattr(e, 'reason', None) or e})"
+    cached = _read_json(CATALOG_CACHE)
+    if cached and cached.get("modules"):
+        return cached, f"{err} — showing the list from {when(cached.get('_at'))}"
+    local = local_catalog()
+    if local and local.get("modules"):
+        return local, f"{err} — showing the modules that came with this copy"
+    return None, err
+
+
+def cached_catalog() -> dict:
+    return _read_json(CATALOG_CACHE) or local_catalog() or {"modules": []}
+
+
+def version_tuple(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v or ""))
+
+
+def install_module(entry: dict) -> tuple[bool, str]:
+    """Install one catalog entry: from the copy next to this script if it's exactly the listed file, else from
+    GitHub. Installed only when its SHA-256 matches the catalog."""
+    if entry.get("requires") and version_tuple(entry["requires"]) > version_tuple(APP_VERSION):
+        return False, (f"Module {entry['number']} needs learn-linux-101 {entry['requires']} or newer (this is "
+                       f"{APP_VERSION}). Update the app first: ⬆ Updates.")
+    name = entry["file"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.toml", name):
+        return False, f"The catalog names a strange file ({name!r}); not installed."
+    data = None
+    local = HERE / "modules" / name
+    try:
+        if local.is_file() and hashlib.sha256(local.read_bytes()).hexdigest() == entry["sha256"]:
+            data = local.read_bytes()
+    except OSError:
+        data = None
+    if data is None:
+        try:
+            data = _http_get(repo_url(f"modules/{name}"), timeout=30)
+        except Exception as e:
+            return False, f"Couldn't download {name}: {getattr(e, 'reason', None) or e}"
+    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        return False, f"{name} isn't the file the catalog lists (its fingerprint differs); not installed."
+    m, err = parse_module(data, name)
+    if m is None:
+        return False, f"{name} can't be used: {err}"
+    MODULES_DIR.mkdir(parents=True, exist_ok=True)
+    for old in MODULES_DIR.glob("*.toml"):      # an older copy of the same module under another file name
+        try:
+            if old.name != name and tomllib.loads(old.read_text()).get("id") == m["id"]:
+                old.unlink()
+        except (OSError, tomllib.TOMLDecodeError):
+            pass
+    tmp = MODULES_DIR / f".{name}.tmp"
+    tmp.write_bytes(data)
+    os.replace(tmp, MODULES_DIR / name)
+    return True, f"Module {m['number']}: {m['title']} — installed."
+
+
+def remove_module(m: dict) -> tuple[bool, str]:
+    try:
+        Path(m["_file"]).unlink()
     except OSError as e:
-        return 127, str(e)
+        return False, f"Couldn't remove {m['_file']}: {e.strerror or e}"
+    return True, f"Module {m['number']} removed. Your progress in it is kept — install it again to carry on."
 
 
-def reachable(vm: str, cfg: dict | None = None) -> bool:
-    return run_on(vm, "true", cfg, timeout=20)[0] == 0
+def module_rows(installed: list[dict], cat: dict, prog: dict) -> list[dict]:
+    """Every module there is (catalog + installed): {number, id, title, time, about, entry, mod, state}.
+    state: installed | update (a newer version is in the catalog) | available | local (installed, not in the
+    catalog — one you're writing)."""
+    by_id = {e["id"]: e for e in cat.get("modules", []) if isinstance(e, dict) and e.get("id")}
+    rows = []
+    for m in installed:
+        e = by_id.pop(m["id"], None)
+        st = "local" if e is None else ("installed" if e.get("sha256") == m["_sha"] else "update")
+        rows.append({"number": m["number"], "id": m["id"], "title": m["title"], "time": m.get("time", ""),
+                     "about": (e or {}).get("about", ""), "entry": e, "mod": m, "state": st})
+    for e in by_id.values():
+        rows.append({"number": e.get("number", 0), "id": e["id"], "title": e.get("title", e["id"]),
+                     "time": e.get("time", ""), "about": e.get("about", ""), "entry": e, "mod": None,
+                     "state": "available"})
+    return sorted(rows, key=lambda r: r["number"])
 
 
-# ---------------------------------------------------------------------------------------------------------------
+def module_text_for(entry: dict) -> dict | None:
+    """A module that isn't installed, read without installing it (for a catch-up of earlier modules)."""
+    ok, data = False, b""
+    local = HERE / "modules" / entry["file"]
+    try:
+        if local.is_file():
+            data = local.read_bytes()
+            ok = hashlib.sha256(data).hexdigest() == entry["sha256"]
+        if not ok:
+            data = _http_get(repo_url(f"modules/{entry['file']}"), timeout=30)
+            ok = hashlib.sha256(data).hexdigest() == entry["sha256"]
+    except Exception:
+        return None
+    return parse_module(data, entry["file"])[0] if ok else None
+
+
+# =========================================================================================
+# --- 💿 OS IMAGES: the cloud images the VMs are made from, downloaded once into a cache and checked ---
+# =========================================================================================
+# The cache must be a folder libvirt can read; lab-up.sh copies the image from there (so refreshing the cache
+# never breaks VMs that were made from an older copy).
+IMAGE_CACHE_DEFAULT = "/var/lib/libvirt/images/ll101-images"
+DEFAULT_IMAGE = "ubuntu-24.04"
+IMAGES: dict[str, dict] = {
+    "ubuntu-24.04": {"name": "Ubuntu 24.04 LTS", "osinfo": "ubuntu24.04", "file": "ubuntu-24.04.img",
+                     "url": "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img",
+                     "sums": "https://cloud-images.ubuntu.com/noble/current/SHA256SUMS",
+                     "note": "what the modules are written for"},
+    "ubuntu-26.04": {"name": "Ubuntu 26.04 LTS", "osinfo": "ubuntu26.04", "file": "ubuntu-26.04.img",
+                     "url": "https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img",
+                     "sums": "https://cloud-images.ubuntu.com/resolute/current/SHA256SUMS",
+                     "note": "the newest LTS"},
+    "debian-13": {"name": "Debian 13", "osinfo": "debian13", "file": "debian-13.qcow2",
+                  "url": "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
+                  "sums": "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
+                  "note": "Ubuntu's parent: apt, but no ufw or netplan out of the box"},
+    "rocky-9": {"name": "Rocky Linux 9", "osinfo": "rocky9", "file": "rocky-9.qcow2",
+                "url": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2",
+                "sums": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2.CHECKSUM",
+                "note": "Red Hat family: dnf, firewalld, SELinux"},
+    "alma-9": {"name": "AlmaLinux 9", "osinfo": "almalinux9", "file": "alma-9.qcow2",
+               "url": "https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-latest.x86_64.qcow2",
+               "sums": "https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/CHECKSUM",
+               "note": "Red Hat family: dnf, firewalld, SELinux"},
+}
+
+
+def image_cache(cfg: dict | None = None) -> Path:
+    return Path((cfg if cfg is not None else load_cfg()).get("image_cache") or IMAGE_CACHE_DEFAULT)
+
+
+def image_path(iid: str, cfg: dict | None = None) -> Path:
+    return image_cache(cfg) / IMAGES[iid]["file"]
+
+
+def _meta_path(iid: str, cfg: dict | None = None) -> Path:
+    return image_cache(cfg) / (IMAGES[iid]["file"] + ".json")
+
+
+def image_meta(iid: str, cfg: dict | None = None) -> dict:
+    return _read_json(_meta_path(iid, cfg)) or {}
+
+
+def cache_writable(cfg: dict | None = None) -> bool:
+    d = image_cache(cfg)
+    return d.is_dir() and os.access(d, os.W_OK | os.X_OK)
+
+
+def cache_setup_cmds(cfg: dict | None = None) -> list[list[str]]:
+    """Make the cache folder once, owned by you, so images download without sudo. 755: libvirt must read it."""
+    import grp
+    import pwd
+    user = pwd.getpwuid(os.getuid()).pw_name
+    group = grp.getgrgid(os.getgid()).gr_name
+    return [["sudo", "install", "-d", "-o", user, "-g", group, "-m", "0755", str(image_cache(cfg))]]
+
+
+def image_status(iid: str, cfg: dict | None = None) -> dict:
+    """{cached, size, at (downloaded), verified (time), partial (bytes), sha, newer (a newer one exists upstream)}."""
+    p, meta = image_path(iid, cfg), image_meta(iid, cfg)
+    st = {"cached": p.is_file(), "size": None, "at": meta.get("at"), "verified": meta.get("verified"),
+          "partial": 0, "sha": meta.get("hash", ""), "newer": bool(meta.get("newer"))}
+    try:
+        st["size"] = p.stat().st_size if st["cached"] else None
+    except OSError:
+        st["cached"] = False
+    part = p.with_name(p.name + ".part")
+    try:
+        st["partial"] = part.stat().st_size if part.is_file() else 0
+    except OSError:
+        pass
+    return st
+
+
+def parse_sums(text: str, filename: str) -> tuple[str, str] | None:
+    """(algorithm, hex) for filename from a checksum list: 'HASH *file', 'HASH  file' or 'SHA256 (file) = HASH'."""
+    for line in text.splitlines():
+        if line.startswith("#") or filename not in line:
+            continue
+        m = re.search(r"\(([^)]+)\)\s*=\s*([0-9a-fA-F]{64,128})\b", line)
+        if m and os.path.basename(m.group(1)) == filename:
+            h = m.group(2).lower()
+        else:
+            m = re.match(r"\s*([0-9a-fA-F]{64,128})\s+\*?(\S+)\s*$", line)
+            if not m or os.path.basename(m.group(2)) != filename:
+                continue
+            h = m.group(1).lower()
+        algo = {64: "sha256", 128: "sha512"}.get(len(h))
+        if algo:
+            return algo, h
+    return None
+
+
+def expected_hash(iid: str) -> tuple[str, str] | None:
+    """The checksum the publisher lists for the image right now (None: couldn't get it)."""
+    info = IMAGES[iid]
+    try:
+        text = _http_get(info["sums"], timeout=20).decode("utf-8", "replace")
+    except Exception:
+        return None
+    return parse_sums(text, info["url"].rsplit("/", 1)[1])
+
+
+def file_hash(p: Path, algo: str, progress=None, stop: threading.Event | None = None) -> str | None:
+    h = hashlib.new(algo)
+    total, done = p.stat().st_size, 0
+    with p.open("rb") as f:
+        while chunk := f.read(4 << 20):
+            if stop is not None and stop.is_set():
+                return None
+            h.update(chunk)
+            done += len(chunk)
+            if progress:
+                progress(done, total, "checking")
+    return h.hexdigest()
+
+
+def download_image(iid: str, cfg: dict, progress=None, stop: threading.Event | None = None) -> tuple[bool, str]:
+    """Download (resuming a .part left by an earlier try), check it against the publisher's checksum, and put it in
+    the cache. progress(done_bytes, total_bytes, phase) is called as it goes; stop cancels (the .part is kept)."""
+    info = IMAGES[iid]
+    if not cache_writable(cfg):
+        return False, f"The image cache {image_cache(cfg)} isn't there or isn't writable by you."
+    want = expected_hash(iid)
+    if want is None:
+        return False, (f"Couldn't read the checksum list for {info['name']} ({info['sums']}) — without it the "
+                       "download can't be checked, so it wasn't started.")
+    dest = image_path(iid, cfg)
+    part = dest.with_name(dest.name + ".part")
+    have = part.stat().st_size if part.is_file() else 0
+    headers = {"User-Agent": f"learn-linux-101/{APP_VERSION}"}
+    if have:
+        headers["Range"] = f"bytes={have}-"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(info["url"], headers=headers), timeout=60) as r:
+            if have and r.status != 206:         # the server ignored the resume request: start again
+                have = 0
+            total = have + int(r.headers.get("Content-Length") or 0)
+            with part.open("ab" if have else "wb") as f:
+                done = have
+                while True:
+                    if stop is not None and stop.is_set():
+                        return False, f"Stopped. {human(done)} kept — ⬇ Download carries on from there."
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    done += len(chunk)
+                    if progress:
+                        progress(done, total, "downloading")
+    except Exception as e:
+        return False, f"The download stopped: {getattr(e, 'reason', None) or e}. ⬇ Download again carries on."
+    got = file_hash(part, want[0], progress, stop)
+    if got is None:
+        return False, "Stopped while checking the download."
+    if got != want[1]:
+        part.unlink(missing_ok=True)
+        return False, (f"The download doesn't match the publisher's {want[0]} checksum, so it was thrown away. "
+                       "Try again (a mirror may have been updating).")
+    os.replace(part, dest)
+    _write_json(_meta_path(iid, cfg), {"hash": got, "algo": want[0], "url": info["url"], "at": time.time(),
+                                       "verified": time.time(), "newer": False})
+    return True, f"{info['name']} downloaded and checked ({human(dest.stat().st_size)})."
+
+
+def verify_image(iid: str, cfg: dict, progress=None, stop: threading.Event | None = None) -> tuple[bool, str]:
+    """Is the cached file still exactly what was downloaded (no disk errors, not changed)? And is there a newer one?"""
+    p, meta = image_path(iid, cfg), image_meta(iid, cfg)
+    if not p.is_file():
+        return False, "It isn't in the cache."
+    algo = meta.get("algo") or "sha256"
+    got = file_hash(p, algo, progress, stop)
+    if got is None:
+        return False, "Stopped."
+    if meta.get("hash") and got != meta["hash"]:
+        return False, "⚠ The cached file has changed since it was downloaded — delete it and download it again."
+    want = expected_hash(iid)
+    newer = bool(want and want[1] != got)
+    meta.update(hash=got, algo=algo, verified=time.time(), newer=newer)
+    _write_json(_meta_path(iid, cfg), meta)
+    return True, ("✔ The cached file is intact." + (" A newer version is available upstream — ⬇ Download gets it."
+                                                    if newer else " It's the newest version."
+                                                    if want else " (Couldn't ask upstream for a newer one.)"))
+
+
+def check_newer(iid: str, cfg: dict) -> bool | None:
+    """Without reading the whole file: is the publisher's checksum different from the cached one's?"""
+    meta = image_meta(iid, cfg)
+    if not meta.get("hash"):
+        return None
+    want = expected_hash(iid)
+    if want is None:
+        return None
+    meta["newer"] = want[1] != meta["hash"]
+    _write_json(_meta_path(iid, cfg), meta)
+    return meta["newer"]
+
+
+def delete_image(iid: str, cfg: dict) -> tuple[bool, str]:
+    p = image_path(iid, cfg)
+    try:
+        for x in (p, p.with_name(p.name + ".part"), _meta_path(iid, cfg)):
+            x.unlink(missing_ok=True)
+    except OSError as e:
+        return False, f"Couldn't delete it: {e.strerror or e}"
+    return True, f"{IMAGES[iid]['name']} removed from the cache. (VMs already made from it keep working.)"
+
+
+# =========================================================================================
+# --- 🏗 THE LAB'S SCRIPTS: plain bash (lab-up.sh, lab-down.sh, lab-ssh.sh) you can read and run without the app ---
+# =========================================================================================
 # where the VMs' disks go: a folder, a ZFS pool (one zvol per disk) or a Btrfs subvolume
-# ---------------------------------------------------------------------------------------------------------------
 STORE_FUNCS = r'''SUDO=${SUDO:-sudo}
 store_prep() {
     case "$STORE_KIND" in
@@ -220,16 +814,6 @@ def _free(path: str) -> int | None:
         return None
 
 
-def human(n: int | None) -> str:
-    if n is None:
-        return "?"
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if n < 1024 or unit == "TB":
-            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
-        n /= 1024
-    return "?"
-
-
 def storage_options() -> list[dict]:
     out = []
     if shutil.which("zfs"):
@@ -252,13 +836,10 @@ def storage_options() -> list[dict]:
                         "label": f"Btrfs at {f[1]} — a subvolume of its own ({human(_free(f[1]))} free)"})
     d = f"/var/lib/libvirt/images/{NET_NAME}"
     out.append({"kind": "dir", "where": d, "free": _free(d), "label": f"libvirt's usual folder {d} ({human(_free(d))} free)"})
-    out.append({"kind": "dir", "where": "", "free": None, "label": "Another folder (you type it)"})
+    out.append({"kind": "dir", "where": "", "free": None, "label": "Another folder (type it below)"})
     return out
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# the lab's files: plain scripts
-# ---------------------------------------------------------------------------------------------------------------
 def user_data(vm: str) -> str:
     hosts = "\n".join(f"      {ip_of(n)} {n}" for n in VMS)
     return "\n".join([
@@ -280,8 +861,10 @@ def network_xml() -> str:
             f"end='{NET}.200'/>\n{hosts}    </dhcp>\n  </ip>\n</network>\n")
 
 
-def lab_files(store_kind: str, store: str, ram_mb: int = 1536) -> dict[str, str]:
+def lab_files(store_kind: str, store: str, ram_mb: int = 1536, image: str = DEFAULT_IMAGE,
+              cache: str = IMAGE_CACHE_DEFAULT) -> dict[str, str]:
     q = shlex.quote
+    img = IMAGES.get(image) or IMAGES[DEFAULT_IMAGE]
     imgdir = f"/var/lib/libvirt/images/{NET_NAME}-base" if store_kind == "zvol" else store
     ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
     common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\nVIRSH="virsh -c qemu:///system"\n'
@@ -297,23 +880,36 @@ $VIRSH list >/dev/null 2>&1 || { echo "Can't talk to libvirt. Add yourself to th
 [ -f id_lab ] || ssh-keygen -q -t ed25519 -N "" -C "learn-linux-101" -f id_lab
 PUB=$(cat id_lab.pub); PW='@@PW@@'
 store_prep || { echo "Couldn't prepare $STORE for the VMs' disks."; exit 1; }
-BASE="$IMGDIR/base.img"
+# The system image: from the image cache (the app's 💿 OS Images page fills it), downloaded into it if it isn't
+# there yet, then copied next to the disks — so refreshing the cache never touches VMs made from it.
+CACHE=@@CACHE@@
+CACHED="$CACHE/@@FILE@@"
+BASE="$IMGDIR/base-@@IMAGE@@.img"
+fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
+    local s=""; [ -w "$(dirname "$2")" ] || s=sudo
+    for ipv in "" -4 -4; do
+        if $s curl -fL $ipv -C - --retry 3 --retry-delay 5 --connect-timeout 20 \
+                --speed-limit 51200 --speed-time 60 -o "$2.part" "$1"; then $s mv "$2.part" "$2"; return 0; fi
+        echo "    slow or interrupted — trying again${ipv:+ (IPv4)}…"; sleep 3
+    done
+    return 1
+}
 if ! sudo test -f "$BASE"; then
     if [ -n "${LAB_IMAGE:-}" ]; then
         sudo cp "$LAB_IMAGE" "$BASE"
     else
-        echo ">>> Downloading @@NAME@@ (once, about 600 MB). Ctrl+C is safe: running this again resumes."
-        got=""
-        for ipv in "" -4 -4; do
-            if sudo curl -fL $ipv -C - --retry 3 --retry-delay 5 --connect-timeout 20 \
-                    --speed-limit 51200 --speed-time 60 -o "$BASE.part" "@@URL@@"; then got=1; break; fi
-            echo "    slow or interrupted — trying again${ipv:+ (IPv4)}…"; sleep 3
-        done
-        [ -n "$got" ] || { echo "The download keeps stalling. Get it yourself: @@URL@@"
-                           echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
-        sudo mv "$BASE.part" "$BASE"
+        if [ ! -f "$CACHED" ]; then
+            [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
+            echo ">>> Downloading @@NAME@@ into the image cache (once). Ctrl+C is safe: running this again resumes."
+            fetch "@@URL@@" "$CACHED" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
+                                        echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
+        fi
+        echo ">>> Copying @@NAME@@ from the image cache"
+        sudo cp "$CACHED" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
     fi
 fi
+OSI=@@OSINFO@@     # older virt-install doesn't know the newest systems: use a generic recent Linux then
+virt-install --osinfo list 2>/dev/null | grep -qw "$OSI" || OSI=linux2022
 $VIRSH net-info @@NET@@ >/dev/null 2>&1 || { $VIRSH net-define network.xml && $VIRSH net-autostart @@NET@@; }
 $VIRSH net-start @@NET@@ >/dev/null 2>&1 || true
 build_vm() {   # name, mac byte
@@ -323,13 +919,15 @@ build_vm() {   # name, mac byte
         return
     fi
     echo ">>> ll-$n"
+    [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true   # a new VM, a new host key
+    disk_rm "ll-$n"; disk_rm "ll-$n-data1"
     disk_root "ll-$n" 15 "$BASE" || { echo "Couldn't make ll-$n's disk in $STORE."; exit 1; }
     disk_data "ll-$n-data1" 2 || { echo "Couldn't make ll-$n's spare disk."; exit 1; }
     sed -e "s|%%PUBKEY%%|$PUB|" -e "s|%%PW%%|$PW|g" "user-data-$n.yaml" > "/tmp/ll101-$n.yaml"
     virt-install --connect qemu:///system --name "ll-$n" --memory @@RAM@@ --vcpus 2 --import \
         --disk "path=$(disk_path "ll-$n"),bus=virtio,$(disk_opts)" \
         --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" \
-        --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo @@OSINFO@@ \
+        --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo "$OSI" \
         --cloud-init "user-data=/tmp/ll101-$n.yaml" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole
     rm -f "/tmp/ll101-$n.yaml"
 }
@@ -341,7 +939,7 @@ for n in $VMS; do
     while :; do
         el=$(( SECONDS - t0 )); mm=$(printf '%dm%02ds' $((el / 60)) $((el % 60)))
         if st=$("${SSHL[@]}" "lab@$ip" "cloud-init status 2>/dev/null | sed -n 's/^status: //p'" 2>/dev/null); then
-            [ -z "$up" ] && { up=1; echo "    $n is up ($mm), installing its packages…"; }
+            [ -z "$up" ] && { up=1; echo "    $n is up ($mm), finishing its first-boot setup…"; }
             case "$st" in
                 done) echo "    $n ready at $ip ($mm)"; break ;;
                 error|degraded*) echo "    $n finished with problems — see: ./lab-ssh.sh $n sudo tail -30 /var/log/cloud-init-output.log"; break ;;
@@ -358,21 +956,37 @@ done
 echo
 echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
 '''
-    up = (up.replace("@@NAME@@", IMAGE[0]).replace("@@URL@@", IMAGE[1]).replace("@@OSINFO@@", IMAGE[2])
-          .replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb))).replace("@@PW@@", PASSWORD))
-    down = "#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n" \
-        + common + r'''
-for n in $VMS; do
+    up = (up.replace("@@NAME@@", img["name"]).replace("@@URL@@", img["url"]).replace("@@OSINFO@@", img["osinfo"])
+          .replace("@@FILE@@", img["file"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
+          .replace("@@CACHE@@", q(cache)).replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb)))
+          .replace("@@PW@@", PASSWORD))
+    down = ("#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n"
+            "#   ./lab-down.sh              both VMs and the lab network (the image stays, for next time)\n"
+            "#   ./lab-down.sh client       just that VM (./lab-up.sh then builds a fresh one)\n"
+            "#   ./lab-down.sh --all        also the copy of the system image next to the disks\n"
+            "# The image cache is never touched: the app's 💿 OS Images page manages it.\n") + common + r'''
+ALL=0; ONLY=""
+for a in "$@"; do
+    case "$a" in
+        --all) ALL=1 ;;
+        server|client) ONLY="$ONLY $a" ;;
+        *) echo "usage: ./lab-down.sh [--all] [server] [client]"; exit 1 ;;
+    esac
+done
+for n in ${ONLY:-$VMS}; do
     $VIRSH destroy "ll-$n" >/dev/null 2>&1 || true
     $VIRSH undefine "ll-$n" --snapshots-metadata --nvram >/dev/null 2>&1 || $VIRSH undefine "ll-$n" >/dev/null 2>&1 || true
     disk_rm "ll-$n"; disk_rm "ll-$n-data1"
+    [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true
     echo "removed ll-$n"
 done
-$VIRSH net-destroy @@NET@@ >/dev/null 2>&1 || true
-$VIRSH net-undefine @@NET@@ >/dev/null 2>&1 || true
-[ "${1:-}" = "--all" ] && store_destroy
-rm -f known_hosts
-echo "The VMs are gone.$([ "${1:-}" = "--all" ] || echo ' (The downloaded image is kept — ./lab-down.sh --all removes it too.)')"
+if [ -z "$ONLY" ]; then
+    $VIRSH net-destroy @@NET@@ >/dev/null 2>&1 || true
+    $VIRSH net-undefine @@NET@@ >/dev/null 2>&1 || true
+    [ "$ALL" = 1 ] && store_destroy
+    rm -f known_hosts
+    echo "The VMs are gone.$([ "$ALL" = 1 ] || echo ' (The system image next to them is kept — ./lab-down.sh --all removes it too.)')"
+fi
 '''.replace("@@NET@@", NET_NAME)
     ssh = ("#!/usr/bin/env bash\n# log in to a practice VM:  ./lab-ssh.sh server|client [command]\n"
            'cd "$(dirname "$(readlink -f "$0")")"\n'
@@ -387,348 +1001,2404 @@ echo "The VMs are gone.$([ "${1:-}" = "--all" ] || echo ' (The downloaded image 
     return files
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# asking things in the terminal
-# ---------------------------------------------------------------------------------------------------------------
-def ask(prompt: str, default: str = "") -> str:
-    try:
-        a = input(f"{prompt}{f' [{default}]' if default else ''}: ").strip()
-    except EOFError:
-        raise SystemExit("\n(No more input — stopped.)")
-    return a or default
-
-
-def choose(prompt: str, options: list[str], default: int | None = None) -> int:
-    """Numbered choice; default=None means there is no default — the person must pick."""
-    print(f"\n{B}{prompt}{X}")
-    for i, o in enumerate(options, 1):
-        print(f"  {i}) {o}")
-    while True:
-        a = ask("Your choice", str(default + 1) if default is not None else "")
-        if a.isdigit() and 1 <= int(a) <= len(options):
-            return int(a) - 1
-        print("  Type one of the numbers.")
-
-
-def yes(prompt: str, default: bool = False) -> bool:
-    a = ask(f"{prompt} (y/n)", "y" if default else "n").lower()
-    return a.startswith("y")
-
-
-def run_script(path: Path, *args: str) -> int:
-    print(f"{D}>>> {path.name} {' '.join(args)}{X}")
-    return subprocess.run(["bash", str(path), *args], cwd=str(path.parent)).returncode
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# commands
-# ---------------------------------------------------------------------------------------------------------------
-def cmd_setup(_a=None) -> int:
-    cfg = load_cfg()
-    print(f"{B}Setting up the practice lab{X}\nTwo small Ubuntu VMs (server and client, 1.5 GB of memory each) on a "
-          f"private network only this computer can reach.\n")
-    d = Path(os.path.expanduser(ask("Folder for the lab's scripts", str(lab_dir(cfg)))))
-    opts = storage_options()
-    if cfg.get("store"):
-        print(f"{D}(Last time the VMs' disks went to {cfg['store']}.){X}")
-    i = choose("Where should the VMs' disks go? (about 6 GB used, up to 34 GB if they fill up)",
-               [o["label"] for o in opts])
-    kind, where = opts[i]["kind"], opts[i]["where"]
-    if not where:
-        where = os.path.expanduser(ask("Folder for the VMs' disks", "/srv/ll101-vms")).rstrip("/")
-    free = opts[i]["free"] if opts[i]["where"] else _free(where)
-    if free is not None and free < 10 * 1024 ** 3:
-        print(f"{Y}Only {human(free)} free there — the lab wants at least 10 GB.{X}")
-        if not yes("Use it anyway?"):
-            return 1
-    built = subprocess.run(["virsh", "-c", "qemu:///system", "dominfo", "ll-server"], capture_output=True).returncode == 0 \
-        if shutil.which("virsh") else False
-    if built and cfg.get("store") and cfg["store"] != where:
-        print(f"{Y}The lab you built has its disks in {cfg['store']}. With new scripts, ./lab-down.sh won't find "
-              f"them any more — remove the lab first (./learn-linux-101.py down).{X}")
-        if not yes("Write the new scripts anyway?"):
-            return 1
-    ram = [1536, 2048][choose("Memory for each VM", ["1.5 GB (enough for every module)", "2 GB"], 0)]
+def write_lab(cfg: dict) -> Path:
+    """Write the lab's scripts into its folder, from the settings."""
+    d = lab_dir(cfg)
     d.mkdir(parents=True, exist_ok=True)
-    for name, text in lab_files(kind, where, ram).items():
+    for name, text in lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)),
+                                cfg.get("image", DEFAULT_IMAGE), str(image_cache(cfg))).items():
         (d / name).write_text(text)
         (d / name).chmod(0o755 if name.endswith(".sh") else 0o644)
-    cfg.update(dir=str(d), store_kind=kind, store=where, ram=ram)
-    save_cfg(cfg)
-    print(f"\n{G}The lab's scripts are in {d}.{X} They're plain bash: read them, or run them without this program.")
-    if yes("Build the lab now? (asks for sudo, downloads ~600 MB once, 10-20 minutes)", True):
-        return cmd_up()
-    return 0
+    return d
 
 
-def preflight() -> bool:
+def preflight() -> list[str]:
+    """What's missing on this computer for the lab (empty: all good)."""
+    out = []
     missing = [t for t in ("virsh", "virt-install", "qemu-img", "curl", "ssh") if not shutil.which(t)]
     if missing:
-        print(f"{Y}Missing: {', '.join(missing)}.{X} Install the virtualization tools:\n"
-              "  sudo apt install qemu-kvm libvirt-daemon-system virtinst qemu-utils curl openssh-client\n"
-              "  sudo usermod -aG libvirt $USER      (then log out and back in)")
-        return False
+        out.append(f"Missing: {', '.join(missing)}. Install:  sudo apt install qemu-kvm libvirt-daemon-system "
+                   "virtinst qemu-utils curl openssh-client")
     if not os.path.exists("/dev/kvm"):
-        print(f"{Y}/dev/kvm is missing: virtualization is off in the BIOS/UEFI (VT-x / AMD-V). The VMs would be very "
-              f"slow.{X}")
-        if not yes("Carry on anyway?"):
-            return False
-    return True
-
-
-def cmd_up(_a=None) -> int:
-    d = lab_dir()
-    if not (d / "lab-up.sh").exists():
-        print("No lab yet — setting it up first.")
-        return cmd_setup()
-    if not preflight():
-        return 1
-    return run_script(d / "lab-up.sh")
-
-
-def cmd_down(a=None) -> int:
-    d = lab_dir()
-    if not (d / "lab-down.sh").exists():
-        print("There's no lab to remove.")
-        return 0
-    print(f"{Y}This removes the practice VMs (ll-server, ll-client), their disks and their network. Your progress "
-          f"is kept.{X}")
-    if ask("Type 'remove' to go ahead") != "remove":
-        print("Nothing removed.")
-        return 0
-    return run_script(d / "lab-down.sh", *(["--all"] if a is not None and getattr(a, "all", False) else []))
-
-
-def cmd_ssh(a) -> int:
-    d = lab_dir()
-    vm = getattr(a, "vm", "server") or "server"
-    if vm not in VMS:
-        print("Which VM: server or client?")
-        return 1
-    return subprocess.run(["bash", str(d / "lab-ssh.sh"), vm], cwd=str(d)).returncode
-
-
-def cmd_modules(_a=None) -> int:
-    mods, prog = load_modules(), load_progress()
-    print(f"{B}learn-linux-101 — modules{X}   (each builds on the one before; ✅ done, ▶ next)\n")
-    nxt = next_module(mods, prog)
-    for m in mods:
-        done = [e["id"] for e in m["exercise"] if f"{m['id']}/{e['id']}" in prog["done"]]
-        mark = "✅" if m["id"] in prog.get("modules", []) else ("▶ " if nxt and m["id"] == nxt["id"] else "  ")
-        print(f" {mark} {m['number']:>2}. {m['title']}  {D}({m['time']} · {len(done)}/{len(m['exercise'])} exercises){X}")
-    if not mods:
-        print(f"{Y}No modules found in {MODULE_DIRS[0]}.{X}")
-    return 0
-
-
-def next_module(mods: list[dict], prog: dict) -> dict | None:
-    return next((m for m in mods if m["id"] not in prog.get("modules", [])), None)
-
-
-def catch_up(mods: list[dict], upto: dict, cfg: dict) -> bool:
-    """Set the VMs up as if every earlier module was done (for skipping ahead, or after breaking things)."""
-    for m in [m for m in mods if m["number"] < upto["number"]]:
-        cu = m.get("catchup") or {}
-        for vm in VMS:
-            if cu.get(vm):
-                print(f"  {m['number']}. {m['title']} — {vm}…", end=" ", flush=True)
-                rc, out = run_on(vm, cu[vm], cfg, timeout=900)
-                print(f"{G}done{X}" if rc == 0 else f"{R}failed{X}\n{out[-800:]}")
-                if rc != 0:
-                    return False
-    return True
-
-
-def check_exercise(e: dict, cfg: dict) -> list[tuple[bool, str]]:
-    out = []
-    for c in e.get("check", []):
-        rc, _o = run_on(c["vm"], c["run"], cfg, timeout=40)
-        out.append((rc == 0, fill(c["says"])))
+        out.append("/dev/kvm is missing: virtualization is switched off in the BIOS/UEFI (VT-x / AMD-V), so the VMs "
+                   "would be very slow.")
+    if shutil.which("virsh") and subprocess.run(["virsh", "-c", "qemu:///system", "list"], capture_output=True,
+                                                 timeout=20).returncode != 0:
+        out.append("You can't talk to libvirt yet. Add yourself to the libvirt group:  sudo usermod -aG libvirt "
+                   "$USER  — then log out and back in.")
     return out
 
 
-def _wait_key(seconds: float) -> str | None:
-    """A line typed within `seconds` (just Enter = ''), or None when the time ran out."""
+# =========================================================================================
+# --- 🖥 THE LAB'S VMs: state, start/stop, save points, memory & CPUs, logging in, running checks ---
+# =========================================================================================
+# Only the lab's own VMs (ll-server, ll-client) are ever touched — never other VMs on this computer.
+VIRSH = ["virsh", "-c", "qemu:///system"]
+
+
+def dom(vm: str) -> str:
+    return f"ll-{vm}"
+
+
+def virsh(*args: str, timeout: int = 30) -> tuple[int, str]:
+    if not shutil.which("virsh"):
+        return 127, "virsh isn't installed"
     try:
-        r, _w, _x = select.select([sys.stdin], [], [], seconds)
-    except (ValueError, OSError):
-        time.sleep(seconds)
-        return None
-    if not r:
-        return None
-    line = sys.stdin.readline()
-    return line.strip().lower() if line else "q"
+        r = subprocess.run(VIRSH + list(args), capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return 124, "virsh didn't answer in time"
+    except OSError as e:
+        return 127, str(e)
 
 
-def show_exercise(m: dict, i: int, e: dict) -> None:
-    print("\n" + "─" * 78)
-    tag = "💥 Break-fix" if e.get("kind") == "breakfix" else f"Exercise {i + 1}/{len(m['exercise'])}"
-    print(f"{B}{C}{tag}: {e['title']}{X}   {D}(on: {e.get('where', 'server')}){X}\n")
-    if e.get("intro"):
-        print(f"{fill(e['intro']).strip()}\n")
-    print(fill(e["steps"]).rstrip() + "\n")
+def vm_info(vm: str, cfg: dict | None = None) -> dict:
+    """{vm, name, exists, state, mem_mb, vcpus, ip, snapshots: [names], disks: [paths]}."""
+    cfg = cfg if cfg is not None else load_cfg()
+    info = {"vm": vm, "name": dom(vm), "exists": False, "state": "not built", "mem_mb": None, "vcpus": None,
+            "ip": ip_of(vm), "snapshots": [], "disks": []}
+    rc, out = virsh("dominfo", dom(vm), timeout=15)
+    if rc != 0:
+        return info
+    info["exists"] = True
+    for line in out.splitlines():
+        k, _, v = line.partition(":")
+        k, v = k.strip(), v.strip()
+        if k == "State":
+            info["state"] = v
+        elif k == "Max memory" and v.split()[0].isdigit():
+            info["mem_mb"] = int(v.split()[0]) // 1024
+        elif k == "CPU(s)" and v.isdigit():
+            info["vcpus"] = int(v)
+    info["snapshots"] = save_points(vm, cfg)
+    rc, out = virsh("domblklist", dom(vm), "--details", timeout=15)
+    for line in out.splitlines()[2:] if rc == 0 else []:
+        f = line.split()
+        if len(f) >= 4 and f[1] == "disk":
+            info["disks"].append(f[3])
+    return info
 
 
-def open_terminal(vm: str, d: Path) -> bool:
-    """A second window logged in to the VM, if this desktop has a terminal program we know."""
-    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+def lab_vms(cfg: dict | None = None) -> list[dict]:
+    return [vm_info(vm, cfg) for vm in VMS]
+
+
+def network_state() -> str:
+    rc, out = virsh("net-info", NET_NAME, timeout=15)
+    if rc != 0:
+        return "missing"
+    return "active" if re.search(r"^Active:\s+yes", out, re.MULTILINE) else "inactive"
+
+
+VM_ACTIONS = {"start": ("start",), "shutdown": ("shutdown",), "force-off": ("destroy",), "reboot": ("reboot",)}
+
+
+def vm_action(vm: str, action: str) -> tuple[bool, str]:
+    rc, out = virsh(*VM_ACTIONS[action], dom(vm))
+    if action == "start" and rc != 0 and "already active" in out:
+        return True, f"{dom(vm)} is already running."
+    return rc == 0, out or "done"
+
+
+def set_resources(vm: str, mem_mb: int, vcpus: int) -> tuple[bool, str]:
+    """Memory and CPUs, for the next start (the VM must be switched off)."""
+    kib = str(mem_mb * 1024)
+    for args in (("setmaxmem", dom(vm), kib, "--config"), ("setmem", dom(vm), kib, "--config"),
+                 ("setvcpus", dom(vm), str(vcpus), "--config", "--maximum"),
+                 ("setvcpus", dom(vm), str(vcpus), "--config")):
+        rc, out = virsh(*args)
+        if rc != 0:
+            return False, out
+    return True, f"{dom(vm)}: {mem_mb} MB, {vcpus} CPU(s) from its next start."
+
+
+# ----- save points: snapshots of a VM to go back to (libvirt's own for qcow2 disks, ZFS snapshots for zvols) -----
+SP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
+
+
+def _zvols(vm: str, cfg: dict) -> list[str]:
+    return [f"{cfg['store']}/{dom(vm)}", f"{cfg['store']}/{dom(vm)}-data1"]
+
+
+def save_points(vm: str, cfg: dict) -> list[str]:
+    if cfg.get("store_kind") == "zvol":
+        if not shutil.which("zfs"):
+            return []
+        r = subprocess.run(["zfs", "list", "-H", "-t", "snapshot", "-o", "name", "-s", "creation",
+                            _zvols(vm, cfg)[0]], capture_output=True, text=True)
+        return [x.split("@", 1)[1] for x in r.stdout.split() if "@" in x] if r.returncode == 0 else []
+    rc, out = virsh("snapshot-list", dom(vm), "--name", timeout=15)
+    return [x for x in out.split() if x] if rc == 0 else []
+
+
+def save_point_cmds(vm: str, name: str, cfg: dict, what: str) -> list[list[str]]:
+    """The commands for a ZFS-stored lab (they need sudo, so they run in the terminal). what: create|revert|delete."""
+    zv = _zvols(vm, cfg)
+    if what == "create":
+        return [["sudo", "zfs", "snapshot", *[f"{z}@{name}" for z in zv]]]
+    if what == "revert":
+        return _virsh_off(vm) + [["sudo", "zfs", "rollback", "-r", f"{z}@{name}"] for z in zv] + \
+            [VIRSH + ["start", dom(vm)]]
+    return [["sudo", "zfs", "destroy", f"{z}@{name}"] for z in zv]
+
+
+def _virsh_off(vm: str) -> list[list[str]]:
+    return [["bash", "-c", f"virsh -c qemu:///system destroy {dom(vm)} >/dev/null 2>&1 || true"]]
+
+
+def save_point(vm: str, name: str, cfg: dict, what: str) -> tuple[bool, str]:
+    """libvirt snapshots (qcow2 disks): create keeps a running VM's memory too, so going back resumes it."""
+    if what == "create":
+        rc, out = virsh("snapshot-create-as", dom(vm), name, "--description", "learn-linux-101 save point",
+                        "--atomic", timeout=300)
+    elif what == "revert":
+        rc, out = virsh("snapshot-revert", dom(vm), name, timeout=300)
+        if rc == 0 and vm_info(vm, cfg)["state"] != "running":
+            virsh("start", dom(vm))
+    else:
+        rc, out = virsh("snapshot-delete", dom(vm), name, timeout=300)
+    return rc == 0, out or "done"
+
+
+# ----- running commands in the VMs (as root, over SSH with the lab's key) -----
+def ssh_base(cfg: dict | None = None, batch: bool = True) -> list[str]:
+    d = lab_dir(cfg)
+    return ["ssh", "-i", str(d / "id_lab"), "-o", f"UserKnownHostsFile={d / 'known_hosts'}",
+            "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR"] + \
+        (["-o", "BatchMode=yes"] if batch else [])
+
+
+def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
+    """Run a bash script as root on a VM (the lab user has sudo). → (exit code, output)."""
+    try:
+        r = subprocess.run(ssh_base(cfg) + [f"lab@{ip_of(vm)}", "sudo", "bash", "-s"], input=fill(script),
+                           capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return 124, "timed out"
+    except OSError as e:
+        return 127, str(e)
+
+
+def reachable(vm: str, cfg: dict | None = None) -> bool:
+    return run_on(vm, "true", cfg, timeout=20)[0] == 0
+
+
+def check_exercise(e: dict, cfg: dict | None = None) -> list[tuple[bool, str]]:
+    return [(run_on(c["vm"], c["run"], cfg, timeout=40)[0] == 0, fill(c["says"])) for c in e.get("check", [])]
+
+
+def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
+    """Run modules' catch-up scripts in order: the VMs then look as if those modules were done."""
+    for m in mods:
+        cu = m.get("catchup") or {}
+        for vm in VMS:
+            if cu.get(vm):
+                say(f"Module {m['number']} — {vm}…")
+                rc, out = run_on(vm, cu[vm], cfg, timeout=900)
+                if rc != 0:
+                    return False, f"Module {m['number']}'s catch-up failed on {vm}:\n{out[-1500:]}"
+    return True, "done"
+
+
+# ----- windows -----
+def graphical() -> bool:
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def open_terminal(cmd: list[str], title: str = "learn-linux-101") -> bool:
+    """A new terminal window running cmd, if this desktop has a terminal program we know."""
+    if not graphical():
         return False
-    cmd = f"bash {shlex.quote(str(d / 'lab-ssh.sh'))} {vm}"
-    for t, args in (("gnome-terminal", ["--", "bash", "-c", cmd]), ("x-terminal-emulator", ["-e", cmd]),
-                    ("konsole", ["-e", "bash", "-c", cmd]), ("xfce4-terminal", ["-x", "bash", "-c", cmd]),
-                    ("mate-terminal", ["-x", "bash", "-c", cmd]), ("xterm", ["-e", cmd])):
+    line = shlex.join(cmd)
+    for t, args in (("gnome-terminal", ["--title", title, "--", "bash", "-c", line]),
+                    ("konsole", ["-p", f"tabtitle={title}", "-e", "bash", "-c", line]),
+                    ("xfce4-terminal", ["-T", title, "-x", "bash", "-c", line]),
+                    ("mate-terminal", ["-t", title, "-x", "bash", "-c", line]),
+                    ("tilix", ["-t", title, "-e", f"bash -c {shlex.quote(line)}"]),
+                    ("x-terminal-emulator", ["-e", line]), ("xterm", ["-T", title, "-e", line])):
         if shutil.which(t):
             try:
-                subprocess.Popen([t, *args], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen([t, *args], start_new_session=True, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
                 return True
             except OSError:
                 continue
     return False
 
 
-def cmd_start(a=None) -> int:
-    cfg, mods, prog = load_cfg(), load_modules(), load_progress()
-    d = lab_dir(cfg)
-    if not mods:
-        print("No modules found.")
-        return 1
-    want = getattr(a, "module", None) if a is not None else None
-    m = next((x for x in mods if str(x["number"]) == str(want) or x["id"] == want), None) if want else \
-        next_module(mods, prog)
-    if m is None:
-        print(f"{G}You've finished every module. 🎉{X}  (./learn-linux-101.py start N to do one again.)")
-        return 0
-    if not (d / "id_lab").exists():
-        print("The lab isn't built yet: ./learn-linux-101.py up")
-        return 1
-    print(f"Checking the VMs…", end=" ", flush=True)
-    if not all(reachable(vm, cfg) for vm in VMS):
-        print(f"{Y}not answering.{X} Start them: ./learn-linux-101.py up")
-        return 1
-    print(f"{G}ok{X}")
-    behind = [x for x in mods if x["number"] < m["number"] and x["id"] not in prog.get("modules", [])]
-    if behind:
-        print(f"\n{Y}Module {m['number']} builds on {', '.join(str(x['number']) for x in behind)}, which you haven't "
-              f"finished.{X}")
-        if yes("Set the VMs up as if you had (catch-up)?", True):
-            if not catch_up(mods, m, cfg):
-                return 1
-    print("\n" + "═" * 78)
-    print(f"{B}Module {m['number']}: {m['title']}{X}   {D}({m['time']}){X}\n\n{fill(m['intro']).strip()}\n")
-    print(f"{D}You work in a second terminal logged in to the VM: ./lab-ssh.sh server  (or client).\n"
-          f"This window checks your work every few seconds and moves on by itself.\n"
-          f"Type + Enter:  h hint · s show a solution · c check now · n skip · q quit (progress is kept){X}")
-    if open_terminal("server", d):
-        print(f"{D}(Opened a terminal logged in to server.){X}")
-    for i, e in enumerate(m["exercise"]):
-        key = f"{m['id']}/{e['id']}"
-        if key in prog["done"]:
-            continue
-        show_exercise(m, i, e)
-        broken = False
-        if e.get("kind") == "breakfix":
-            input(f"{Y}Press Enter when you're ready — something on the VMs will break.{X} ")
-            for vm in VMS:
-                if e["break"].get(vm):
-                    run_on(vm, e["break"][vm], cfg)
-            broken = True
-            print(f"{Y}💥 Done. Now find out what's wrong and fix it.{X}  (u + Enter: give up and put it back)\n")
-        last, last_line = 0.0, ""
-        while True:
-            res = check_exercise(e, cfg) if e.get("check") else []
-            if res and all(ok for ok, _s in res):
-                print(f"{G}✔ " + "\n✔ ".join(s for _o, s in res) + f"{X}")
-                if e.get("done"):
-                    print(f"\n{fill(e['done']).strip()}")
-                prog["done"].append(key)
-                save_progress(prog, cfg)
-                break
-            line = "  ".join(("✔ " if ok else "· ") + s for ok, s in res)
-            if line != last_line or time.time() - last > 120:
-                print(f"{D}{line}{X}" if res else f"{D}(no automatic check — c + Enter when you're done){X}")
-                last, last_line = time.time(), line
-            k = _wait_key(6)
-            if k is None:
-                continue
-            if k in ("q", "quit"):
-                print("Progress saved — ./learn-linux-101.py start carries on here.")
-                return 0
-            if k == "h":
-                print(f"{C}Hint:{X} {fill(e.get('hint', 'No hint for this one — read the steps again.')).strip()}")
-            elif k == "s":
-                if yes("Show a solution? (try first — it sticks better)"):
-                    print(f"{C}{fill(e.get('solution', '(no solution written)')).rstrip()}{X}")
-            elif k == "n" or (k == "c" and not e.get("check")):
-                if k == "n" and not yes("Skip this exercise?"):
-                    continue
-                prog["done"].append(key)
-                save_progress(prog, cfg)
-                break
-            elif k == "u" and broken:
-                for vm in VMS:
-                    if e["undo"].get(vm):
-                        run_on(vm, e["undo"][vm], cfg)
-                print("Put back as it was. (It's not marked done — try it again some time.)")
-                break
-            last_line = ""
-    if all(f"{m['id']}/{e['id']}" in prog["done"] for e in m["exercise"]):
-        if m["id"] not in prog["modules"]:
-            prog["modules"].append(m["id"])
-        save_progress(prog, cfg)
-        print("\n" + "═" * 78 + f"\n{G}{B}Module {m['number']} done! 🎉{X}\n")
-        if m.get("summary"):
-            print(fill(m["summary"]).strip() + "\n")
-        nm = next_module(mods, prog)
-        if nm:
-            print(f"Next: module {nm['number']} — {nm['title']}  (./learn-linux-101.py start)")
-    return 0
+def open_screen(vm: str) -> bool:
+    """The VM's screen in virt-viewer (for when SSH doesn't work: a firewall locked you out, it won't boot…)."""
+    if not graphical() or not shutil.which("virt-viewer"):
+        return False
+    try:
+        subprocess.Popen(["virt-viewer", "-c", "qemu:///system", dom(vm)], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError:
+        return False
 
 
-def cmd_menu(_a=None) -> int:
-    while True:
-        cfg, prog, mods = load_cfg(), load_progress(), load_modules()
-        built = (lab_dir(cfg) / "id_lab").exists()
-        nm = next_module(mods, prog)
-        print(f"\n{B}learn-linux-101{X}  {D}v{VERSION}{X}")
-        opts = [("▶ Continue: module " + f"{nm['number']} — {nm['title']}" if nm else "▶ Pick a module to do again",
-                 cmd_start),
-                ("📚 The modules and your progress", cmd_modules),
-                ("🖥 Log in to the server VM", lambda: cmd_ssh(argparse.Namespace(vm="server"))),
-                ("🏗 Build / start the lab" if built else "🏗 Set up and build the lab", cmd_up),
-                ("🔧 Set up the lab again (where it goes, memory)", cmd_setup),
-                ("🧹 Remove the lab", cmd_down), ("Quit", None)]
-        i = choose("What next?", [o[0] for o in opts], 0 if built else 3)
-        fn = opts[i][1]
-        if fn is None:
-            return 0
-        if fn is cmd_start and not nm:
-            n = ask("Which module number")
-            cmd_start(argparse.Namespace(module=n))
-        else:
+# =========================================================================================
+# --- ⬆ UPDATES: a newer learn-linux-101 from GitHub (and newer versions of installed modules) ---
+# =========================================================================================
+def _version_in(text: str) -> str:
+    m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    return m.group(1) if m else ""
+
+
+def changelog_since(readme: str, current: str) -> str:
+    """The README's changelog entries for versions newer than `current`."""
+    m = re.search(r"^## Changelog\s*$(.*?)(?=^## |\Z)", readme, re.MULTILINE | re.DOTALL)
+    if not m:
+        return ""
+    cur, out = version_tuple(current), []
+    for block in re.split(r"(?=^### )", m.group(1), flags=re.MULTILINE):
+        head = block.strip().splitlines()[0] if block.strip() else ""
+        versions = [version_tuple(v) for v in re.findall(r"\d{4}\.\d{2}\.\d{2}\.\d+", head)]
+        if head.startswith("### ") and versions and max(versions) > cur:
+            out.append(block.strip())
+    return "\n\n".join(out)
+
+
+def git_checkout() -> bool:
+    """Is this copy a git clone? Then updating means git pull (replacing the file would leave it 'modified')."""
+    return (HERE / ".git").exists() and bool(shutil.which("git"))
+
+
+def check_for_update() -> dict:
+    """{latest, newer, changelog, error} — never raises."""
+    res = {"latest": "", "newer": False, "changelog": "", "error": "", "at": time.time()}
+    try:
+        head = _http_get(repo_url(SCRIPT_NAME), timeout=10, max_bytes=16384).decode("utf-8", "replace")
+        res["latest"] = _version_in(head)
+        if not res["latest"]:
+            res["error"] = "GitHub's copy has no version number this app can read"
+        res["newer"] = bool(res["latest"]) and version_tuple(res["latest"]) > version_tuple(APP_VERSION)
+        if res["newer"]:
+            try:
+                res["changelog"] = changelog_since(_http_get(repo_url("README.md")).decode("utf-8", "replace"),
+                                                   APP_VERSION)
+            except Exception:
+                pass
+    except Exception as e:
+        res["error"] = str(getattr(e, "reason", None) or e)
+    return res
+
+
+def install_update(expected: str) -> tuple[bool, str]:
+    """Download the newest learn-linux-101.py and swap it in; the old one is kept as <name>.bak-<old version>.
+    The download must carry the expected version and compile before anything on disk changes."""
+    if git_checkout():
+        r = subprocess.run(["git", "-C", str(HERE), "pull", "--ff-only"], capture_output=True, text=True, timeout=120)
+        out = (r.stdout + r.stderr).strip()
+        if r.returncode != 0:
+            return False, f"git pull didn't work (this copy is a git clone):\n{out}"
+        return True, f"Updated with git pull:\n{out}"
+    try:
+        data = _http_get(repo_url(SCRIPT_NAME), timeout=60)
+    except Exception as e:
+        return False, f"The download failed: {getattr(e, 'reason', None) or e}"
+    text = data.decode("utf-8", "replace")
+    got = _version_in(text)
+    if not got or (expected and got != expected):
+        return False, f"The downloaded file says it's version '{got or '?'}', not {expected}. Nothing was changed."
+    try:
+        compile(text, str(SCRIPT), "exec")
+    except SyntaxError as e:
+        return False, f"The downloaded file isn't valid Python (line {e.lineno}). Nothing was changed."
+    if not os.access(SCRIPT, os.W_OK) or not os.access(SCRIPT.parent, os.W_OK):
+        return False, f"{SCRIPT} isn't writable by you, so it can't be replaced. Nothing was changed."
+    backup = SCRIPT.with_name(f"{SCRIPT.name}.bak-{APP_VERSION}")
+    try:
+        shutil.copy2(SCRIPT, backup)
+        tmp = SCRIPT.with_name(f".{SCRIPT.name}.update-tmp")
+        tmp.write_bytes(data)
+        tmp.chmod(SCRIPT.stat().st_mode & 0o777 or 0o755)
+        os.replace(tmp, SCRIPT)
+    except OSError as e:
+        return False, f"Couldn't replace {SCRIPT}: {e.strerror or e}"
+    return True, f"Updated to {got}. The old version is kept as {backup.name}."
+
+
+# =========================================================================================
+# --- DIALOGS: forms, menus, confirmations, text ---
+# =========================================================================================
+class FormModal(ModalScreen[dict | None]):
+    """fields: dicts with kind input (id, label, value, placeholder) | select (id, label, options [(label, value)],
+    value) | checkbox (id, label, value) | note (value: markup). validate(values) → error text or None."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, title: str, fields: list[dict], ok: str = "OK", variant: str = "primary", validate=None):
+        super().__init__()
+        self.title_text, self.fields, self.ok, self.variant, self.validate = title, fields, ok, variant, validate
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(id="modal-box"):
+            yield Label(self.title_text, classes="modal-title")
+            for f in self.fields:
+                k = f["kind"]
+                if k == "note":
+                    yield Static(f["value"], classes="form-note")
+                elif k == "input":
+                    yield Label(f["label"])
+                    yield Input(value=str(f.get("value", "")), placeholder=f.get("placeholder", ""), id=f"f-{f['id']}")
+                elif k == "select":
+                    yield Label(f["label"])
+                    vals = [v for _l, v in f["options"]]
+                    yield Select(f["options"], value=f.get("value") if f.get("value") in vals else vals[0],
+                                 allow_blank=False, id=f"f-{f['id']}")
+                elif k == "checkbox":
+                    yield Checkbox(f["label"], value=bool(f.get("value")), id=f"f-{f['id']}")
+            with Horizontal(classes="modal-buttons"):
+                yield Button(self.ok, variant=self.variant, id="form-ok")
+                yield Button("Cancel", id="form-cancel")
+
+    def collect(self) -> dict:
+        out = {}
+        for f in self.fields:
+            if f["kind"] in ("input", "select", "checkbox"):
+                w = self.query_one(f"#f-{f['id']}")
+                out[f["id"]] = (w.value.strip() if isinstance(w, Input) else bool(w.value) if isinstance(w, Checkbox)
+                                else str(w.value))
+        return out
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id != "form-ok":
+            self.dismiss(None)
+            return
+        v = self.collect()
+        err = self.validate(v) if self.validate else None
+        if err:
+            self.app.notify(err, severity="error", timeout=8)
+            return
+        self.dismiss(v)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.query_one("#form-ok", Button).press()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class AgreeModal(ModalScreen[bool]):
+    """Before anything that deletes something: what happens, and a box where 'I agree' must be typed."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, title: str, body: str, ok: str = "Continue"):
+        super().__init__()
+        self.title_text, self.body, self.ok = title, body, ok
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="agree-box"):
+            yield Label(f"⚠️  {self.title_text}", id="agree-head")
+            with VerticalScroll(id="agree-body"):
+                yield Static(Text(self.body))
+            yield Label("Type [bold]I agree[/bold] to continue:")
+            yield Input(placeholder="I agree", id="agree-input")
+            with Horizontal(classes="modal-buttons"):
+                yield Button(self.ok, variant="error", id="agree-ok", disabled=True)
+                yield Button("Cancel", variant="primary", id="agree-cancel")
+
+    def on_mount(self) -> None:
+        self.query_one("#agree-input", Input).focus()
+
+    @staticmethod
+    def agreed(text: str) -> bool:
+        return re.sub(r"\s+", " ", (text or "").strip().strip('"').lower()) == "i agree"
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self.query_one("#agree-ok", Button).disabled = not self.agreed(event.value)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        if self.agreed(event.value):
+            self.dismiss(True)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(event.button.id == "agree-ok" and self.agreed(self.query_one("#agree-input", Input).value))
+
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
+
+class MenuModal(ModalScreen[str | None]):
+    """A list of choices. items: (label, value); a value of None makes the label a heading."""
+
+    BINDINGS = [Binding("escape", "close", "Close"),
+                Binding("down", "app.focus_next", "Next", show=False),
+                Binding("up", "app.focus_previous", "Previous", show=False)]
+
+    def __init__(self, items: list[tuple[str, str | None]], title: str = "", focus: str | None = None):
+        super().__init__()
+        self.items, self.title_text, self.focus_value = items, title, focus
+
+    def compose(self) -> ComposeResult:
+        longest = max([len(lbl) for lbl, _v in self.items] + [len(x) for x in self.title_text.splitlines()] + [24])
+        with VerticalScroll(id="menu-box") as box:
+            box.styles.width = min(longest + 8, 110)
+            if self.title_text:
+                yield Static(self.title_text, classes="menu-title")
+            for lbl, val in self.items:
+                if val is None:
+                    yield Label(lbl, classes="menu-heading")
+                else:
+                    b = Button(lbl, classes="menu-item")
+                    b.value = val  # type: ignore[attr-defined]
+                    yield b
+
+    def on_mount(self) -> None:
+        btns = list(self.query(".menu-item"))
+        pick = next((b for b in btns if getattr(b, "value", None) == self.focus_value), btns[0] if btns else None)
+        if pick is not None:
+            pick.focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(getattr(event.button, "value", None))
+
+    def on_click(self, event: events.Click) -> None:
+        try:
+            widget, _ = self.get_widget_at(event.screen_x, event.screen_y)
+        except Exception:
+            return
+        if widget is self:
+            self.dismiss(None)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
+class TextModal(ModalScreen[bool]):
+    """Text to read (markdown=True: rendered as Markdown), with Close — or OK/Cancel when ok is given."""
+
+    BINDINGS = [Binding("escape", "close", "Close")]
+
+    def __init__(self, title: str, text: str, markdown: bool = False, ok: str = "", variant: str = "primary"):
+        super().__init__()
+        self.title_text, self.text, self.markdown, self.ok, self.variant = title, text, markdown, ok, variant
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="text-box"):
+            yield Label(self.title_text, classes="modal-title")
+            with VerticalScroll(id="text-scroll"):
+                yield Markdown(self.text) if self.markdown else Static(Text(self.text))
+            with Horizontal(classes="modal-buttons"):
+                if self.ok:
+                    yield Button(self.ok, variant=self.variant, id="text-ok")
+                    yield Button("Cancel", id="text-close")
+                else:
+                    yield Button("Close", variant="primary", id="text-close")
+
+    def on_mount(self) -> None:
+        self.query_one("#text-ok" if self.ok else "#text-close", Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(event.button.id == "text-ok")
+
+    def action_close(self) -> None:
+        self.dismiss(False)
+
+
+# =========================================================================================
+# --- ❓ HELP: one text per page (❓ Help or F1) ---
+# =========================================================================================
+PAGES: dict[str, str] = {           # view id → title (the menu and the top bar)
+    "view-home": "🏠 Home",
+    "view-lesson": "▶ Lesson",
+    "view-progress": "📈 Progress",
+    "view-modules": "🧩 Modules",
+    "view-vms": "🖥 Lab VMs",
+    "view-images": "💿 OS Images",
+    "view-setup": "🏗 Lab Setup",
+    "view-updates": "⬆ Updates",
+}
+MENU: list[tuple[str, list[str]]] = [
+    ("Learn", ["view-home", "view-lesson", "view-progress", "view-modules"]),
+    ("Lab", ["view-vms", "view-setup", "view-images"]),
+    ("App", ["view-updates"]),
+]
+
+HELP: dict[str, str] = {
+    "view-home": """
+# learn-linux-101
+
+Learn Linux by doing. Two small practice machines (VMs) run on your computer: **server** and **client**. Each lab
+module walks you through real tasks on them, **checks your work by itself**, and ends with a machine that's been
+**broken on purpose** for you to fix.
+
+**Getting started**
+
+1. **🧩 Modules** — install the modules you want to do (start with module 1). Remove them again whenever you like:
+   your progress is kept.
+2. **🏗 Lab Setup** — choose where the VMs go and which system they run, then build them (10–20 minutes the first
+   time). **💿 OS Images** keeps the system images, so they're downloaded only once.
+3. **▶ Continue learning** — the lesson opens where you left off. Do the steps in a terminal logged in to a VM;
+   the lesson ticks them off as you go.
+
+Keys: **m** menu · **h** home · **l** lesson · **p** progress · **v** lab VMs · **F1** help · **q** quit
+""",
+    "view-lesson": """
+# ▶ Lesson
+
+The exercise you're on. Do the steps in a terminal **logged in to the VM** (🖥 Server terminal / 🖥 Client
+terminal opens one). This page checks the VMs every few seconds and ticks each part off by itself; when every
+check passes, the exercise is done and the next one opens.
+
+- **💡 Hint** — a nudge. **🔑 Solution** — the commands (try first: it sticks better).
+- **✔ Check now** — don't wait for the next automatic check.
+- **⏭ Skip** — mark it done without doing it (for an exercise without checks, this is how you finish it).
+- **💥 Break it!** — the last exercise of every module: something on the VMs gets broken, you find out what and
+  fix it. **↩ Put it back** gives up and undoes the damage.
+- **📚 Module…** — do another module. If it builds on modules you haven't finished, a **catch-up** can set the VMs
+  up as if you had.
+
+Your progress is saved as you go: closing the app and coming back carries on at the same exercise.
+""",
+    "view-progress": """
+# 📈 Progress
+
+How far you are in every module: exercises done, where you left off, and when you last worked on it. Modules
+that aren't installed are listed too (📦), so you can see the whole course.
+
+Enter on a module: **▶ Continue there**, see its exercises, **↺ Start it over** (forgets the ticks; the VMs are
+not changed), or mark it done.
+""",
+    "view-modules": """
+# 🧩 Modules
+
+Every lab module is a single file you install and remove on its own. The list comes from the project on GitHub,
+so new modules show up here as they're written — no app update needed (unless a module says it needs a newer app).
+
+- **✅ installed** · **⬆ update** a newer version is out · **📦 available** not installed · **✏️ local** installed
+  but not in the catalog (one you're writing yourself)
+- Every download is checked against the catalog's fingerprint (SHA-256) before it's installed.
+- **Removing** a module deletes only its file. Your progress in it is kept for when you install it again.
+
+Modules build on each other, but you don't need the earlier ones installed: when you start a later module, its
+catch-up reads what it needs from the catalog.
+
+Writing a module? The format is in `modules/README.md`. Point the app at your folder with
+`LL101_MODULES=/path/to/folder ./learn-linux-101.py`.
+""",
+    "view-vms": """
+# 🖥 Lab VMs
+
+The lab's two VMs — **ll-server** and **ll-client** — and their network. Nothing else on this computer is touched.
+
+- **▶ Start / ⏹ Shut down / ⚡ Force off / 🔄 Reboot** — Shut down asks the VM nicely; Force off is pulling the
+  plug (use it when it hangs).
+- **🖥 Log in** — a terminal logged in to the VM over SSH. **📺 Screen** — the VM's own screen (virt-viewer), for
+  when SSH doesn't work: a firewall locked you out, or it doesn't boot.
+- **📸 Save point** — a snapshot of the VM to come back to: make one before something risky, then **↩ Go back** if
+  it goes wrong. On a folder or Btrfs lab, a running VM's memory is saved too. On a ZFS lab they're ZFS snapshots
+  (they need sudo, and going back restarts the VM).
+- **⚙ Memory & CPUs** — for the next start (shut it down first).
+- **🧱 Rebuild** — throw the VM away and build a fresh one. Afterwards the lesson can catch it up to where you are.
+""",
+    "view-images": """
+# 💿 OS Images
+
+The system images the VMs are made from (official cloud images). They're downloaded **once** into the image cache
+and checked against the publisher's checksum, so building or rebuilding the lab doesn't download them again.
+
+- **⬇ Download** — get one (an interrupted download carries on where it stopped). Download it again when a newer
+  one is out.
+- **✔ Verify** — reads the cached file and checks it's intact, and asks the publisher whether there's a newer one.
+- **🗑 Delete** — frees the space. VMs already made from it keep working (the lab keeps its own copy).
+
+The cache folder must be one libvirt can read, so it's outside your home folder
+(`/var/lib/libvirt/images/ll101-images` unless you change it). It's made once with sudo, owned by you, so
+downloads don't need sudo after that.
+
+The modules are written for **Ubuntu 24.04**; the other systems are there to look around or for modules that say
+they support them.
+""",
+    "view-setup": """
+# 🏗 Lab Setup
+
+Where the lab's VMs go and what they run:
+
+- **The lab folder** holds the lab's plain bash scripts (`lab-up.sh`, `lab-down.sh`, `lab-ssh.sh`) and its SSH key.
+  You can read and run the scripts without this app.
+- **The system** the VMs run (from 💿 OS Images).
+- **Where the disks go** — a folder, a ZFS pool (a zvol per disk) or a Btrfs subvolume. It's asked every time:
+  nothing is picked for you. About 6 GB is used, up to 34 GB if the VMs fill their disks.
+
+**▶ Build / Start** runs `lab-up.sh` in this terminal (it asks for your sudo password). **🧹 Remove the lab**
+deletes the VMs and their disks — your progress and the image cache are kept.
+""",
+    "view-updates": """
+# ⬆ Updates
+
+Checks GitHub for a newer learn-linux-101 and installs it. The old version is kept next to the new one
+(`learn-linux-101.py.bak-<version>`). If this copy is a git clone, updating runs `git pull` instead.
+
+The app checks by itself at most once a day; **⬆ Update** appears at the top when there's one. Newer versions of
+installed **modules** are on 🧩 Modules (⬆ update).
+""",
+}
+
+
+class LearnLinuxApp(App):
+    """The app: a top bar with the ☰ menu, and one page at a time (ContentSwitcher). Each page's methods are in
+    its own piece in src/app/. Buttons call do_<button id with _ for ->, tables' Enter calls menu_<table id>,
+    showing a page calls refresh_<page>."""
+
+    TITLE = "learn-linux-101"
+    SUB_TITLE = f"v{APP_VERSION} · learn Linux by doing"
+    CSS = """
+    Input, Select > SelectCurrent { border: round $primary 60%; }
+    Input:focus, Select:focus > SelectCurrent { border: round $accent; }
+    Button { border: round $primary 45%; min-width: 6; padding: 0 1; height: 3; }
+    Button:hover, Button:focus { border: round $accent; text-style: bold; }
+    #top-bar { height: 3; background: $panel; }
+    #top-bar Button { margin-right: 1; }
+    #nav-location { padding: 1 2; width: 1fr; text-style: bold; color: $accent; }
+    .hidden { display: none; }
+    #pages { height: 1fr; }
+    .view-pane { height: 1fr; padding: 0 1; }
+    .toolbar { height: auto; min-height: 3; }
+    .toolbar Button { margin-right: 1; }
+    .summary { padding: 1 1 0 1; height: auto; }
+    DataTable { height: 1fr; min-height: 6; margin: 1 0; }
+    #home-cols { height: 1fr; }
+    #home-left { width: 58%; padding: 1 1; }
+    #home-right { width: 1fr; padding: 0 1; border-left: tall $panel; }
+    #home-status { height: auto; margin-bottom: 1; }
+    #home-buttons { height: auto; layout: grid; grid-size: 2; grid-gutter: 0 1; }
+    #home-buttons Button { width: 100%; }
+    #lesson-head { height: auto; padding: 1 1 0 1; }
+    #lesson-cols { height: 1fr; }
+    #lesson-text { width: 1fr; padding: 0 1; border: round $primary 40%; }
+    #lesson-side { width: 44; padding: 0 1; }
+    #lesson-checks { height: auto; border: round $primary 40%; padding: 0 1; margin-bottom: 1; }
+    #lesson-msg { height: auto; padding: 0 1; }
+    #img-progress { height: auto; margin: 0 1; }
+    #img-bar { width: 60; }
+    #setup-scroll, #upd-scroll { height: 1fr; padding: 1 1; }
+    ModalScreen { align: center middle; }
+    #modal-box { width: 92; max-width: 96%; height: auto; max-height: 90%; border: thick $accent;
+                 background: $surface; padding: 1 2; }
+    #modal-box Label { margin-top: 1; }
+    #modal-box .form-note { margin-top: 1; }
+    .modal-title { text-style: bold; color: $accent; margin-bottom: 1; }
+    .modal-buttons { height: auto; margin-top: 1; }
+    .modal-buttons Button { margin-right: 2; }
+    #agree-box { width: 84; max-width: 96%; height: auto; max-height: 90%; border: heavy $error;
+                 background: $surface; padding: 1 2; }
+    #agree-head { color: $error; text-style: bold; margin-bottom: 1; }
+    #agree-body { height: auto; max-height: 20; margin-bottom: 1; }
+    #text-box { width: 100; max-width: 96%; height: 90%; border: thick $accent; background: $surface; padding: 1 2; }
+    #text-scroll { height: 1fr; }
+    MenuModal { align: center middle; }
+    #menu-box { height: auto; max-height: 90%; border: round $accent; background: $panel; padding: 0 1; }
+    .menu-title { color: $accent; text-style: bold; padding: 1 1; }
+    .menu-heading { color: $text-muted; text-style: bold; padding: 1 1 0 1; }
+    .menu-item { width: 100%; height: 1; border: none; background: $panel; content-align: left middle;
+                 text-align: left; padding: 0 2; }
+    .menu-item:hover, .menu-item:focus { background: $accent; color: auto 90%; border: none; tint: transparent; }
+    """
+    BINDINGS = [
+        Binding("m", "menu", "Menu"),
+        Binding("h", "go('view-home')", "Home"),
+        Binding("l", "go('view-lesson')", "Lesson"),
+        Binding("p", "go('view-progress')", "Progress"),
+        Binding("v", "go('view-vms')", "Lab VMs"),
+        Binding("f1", "help", "Help"),
+        Binding("question_mark", "help", "Help", show=False),
+        Binding("q", "quit", "Quit"),
+    ]
+
+    def __init__(self):
+        super().__init__()
+        self.cfg: dict = load_cfg()
+        self.prog: dict = load_progress()
+        self.mod_problems: list[str] = []
+        self.mods: list[dict] = load_modules(problems=self.mod_problems)
+        self.catalog: dict = cached_catalog()
+        self.view = "view-home"
+        self.update_info: dict = {}
+        self.lesson_mod: dict | None = None
+        self.lesson_idx = 0
+        self.lesson_results: list[tuple[bool, str]] = []
+        self.lesson_checking = False
+        self.lesson_last_check = 0.0
+        self.lesson_reachable: bool | None = None
+        self.vm_rows: list[dict] = []
+        self.img_stop = threading.Event()
+        self.img_busy = ""
+
+    # ----- layout -----
+    def compose(self) -> ComposeResult:
+        yield Header()
+        with Horizontal(id="top-bar"):
+            yield Button("☰ Menu", variant="primary", id="nav-menu")
+            yield Label(PAGES["view-home"], id="nav-location")
+            yield Button("▶ Continue", variant="success", id="top-continue")
+            yield Button("⬆ Update", variant="warning", id="top-update", classes="hidden")
+            yield Button("🎨", id="top-theme")
+            yield Button("❓ Help", id="top-help")
+        with ContentSwitcher(initial="view-home", id="pages"):
+            with Horizontal(id="view-home", classes="view-pane"):
+                with Horizontal(id="home-cols"):
+                    with VerticalScroll(id="home-left"):
+                        yield Static("", id="home-status")
+                        with Container(id="home-buttons"):
+                            yield Button("▶ Continue learning", variant="success", id="home-continue")
+                            yield Button("📈 Progress", id="home-progress")
+                            yield Button("🧩 Modules", id="home-modules")
+                            yield Button("🖥 Lab VMs", id="home-vms")
+                            yield Button("🏗 Lab Setup", id="home-setup")
+                            yield Button("💿 OS Images", id="home-images")
+                    with VerticalScroll(id="home-right"):
+                        yield Markdown(HELP["view-home"], id="home-md")
+            with Vertical(id="view-lesson", classes="view-pane"):
+                yield Static("", id="lesson-head")
+                with Horizontal(id="lesson-cols"):
+                    with VerticalScroll(id="lesson-text"):
+                        yield Static("", id="lesson-body")
+                    with VerticalScroll(id="lesson-side"):
+                        yield Static("", id="lesson-checks")
+                        yield Static("", id="lesson-msg")
+                with Horizontal(classes="toolbar"):
+                    yield Button("◀", id="lesson-prev")
+                    yield Button("▶", id="lesson-next")
+                    yield Button("✔ Check now", variant="primary", id="lesson-check")
+                    yield Button("💡 Hint", id="lesson-hint")
+                    yield Button("🔑 Solution", id="lesson-solution")
+                    yield Button("⏭ Skip", id="lesson-skip")
+                    yield Button("💥 Break it!", variant="error", id="lesson-break")
+                    yield Button("↩ Put it back", variant="warning", id="lesson-undo")
+                with Horizontal(classes="toolbar"):
+                    yield Button("🖥 Server terminal", variant="success", id="lesson-term-server")
+                    yield Button("🖥 Client terminal", variant="success", id="lesson-term-client")
+                    yield Button("📚 Module…", id="lesson-pick")
+                    yield Button("🔧 Catch up…", id="lesson-catchup")
+            with Vertical(id="view-progress", classes="view-pane"):
+                yield Static("", id="prog-summary", classes="summary")
+                yield DataTable(id="prog-table", cursor_type="row", zebra_stripes=True)
+                with Horizontal(classes="toolbar"):
+                    yield Button("▶ Continue there", variant="success", id="prog-continue")
+                    yield Button("📖 Exercises", id="prog-exercises")
+                    yield Button("↺ Start over…", variant="warning", id="prog-reset")
+                    yield Button("🔄 Refresh", id="prog-refresh")
+            with Vertical(id="view-modules", classes="view-pane"):
+                yield Static("", id="mod-summary", classes="summary")
+                yield DataTable(id="mod-table", cursor_type="row", zebra_stripes=True)
+                with Horizontal(classes="toolbar"):
+                    yield Button("➕ Install", variant="success", id="mod-install")
+                    yield Button("⬆ Update", variant="primary", id="mod-update")
+                    yield Button("🗑 Remove…", variant="error", id="mod-remove")
+                    yield Button("📥 Install all", id="mod-install-all")
+                    yield Button("📖 Details", id="mod-details")
+                    yield Button("🔄 Refresh list", id="mod-refresh")
+            with Vertical(id="view-vms", classes="view-pane"):
+                yield Static("", id="vm-summary", classes="summary")
+                yield DataTable(id="vm-table", cursor_type="row", zebra_stripes=True)
+                with Horizontal(classes="toolbar"):
+                    yield Button("▶ Start", variant="success", id="vm-start")
+                    yield Button("⏹ Shut down", id="vm-shutdown")
+                    yield Button("⚡ Force off", variant="error", id="vm-force-off")
+                    yield Button("🔄 Reboot", id="vm-reboot")
+                    yield Button("🖥 Log in", variant="primary", id="vm-login")
+                    yield Button("📺 Screen", id="vm-screen")
+                    yield Button("▶▶ Start both", id="vm-start-all")
+                with Horizontal(classes="toolbar"):
+                    yield Button("📸 Save point…", variant="primary", id="vm-snap")
+                    yield Button("↩ Go back…", variant="warning", id="vm-revert")
+                    yield Button("🗑 Delete save point…", id="vm-snap-delete")
+                    yield Button("⚙ Memory & CPUs…", id="vm-resources")
+                    yield Button("🧱 Rebuild…", variant="error", id="vm-rebuild")
+                    yield Button("🔍 Details", id="vm-details")
+                    yield Button("🔄 Refresh", id="vm-refresh")
+            with Vertical(id="view-images", classes="view-pane"):
+                yield Static("", id="img-summary", classes="summary")
+                yield DataTable(id="img-table", cursor_type="row", zebra_stripes=True)
+                with Horizontal(id="img-progress"):
+                    yield ProgressBar(total=100, show_eta=False, id="img-bar")
+                    yield Label("", id="img-msg")
+                with Horizontal(classes="toolbar"):
+                    yield Button("⬇ Download", variant="success", id="img-download")
+                    yield Button("✔ Verify", variant="primary", id="img-verify")
+                    yield Button("🔍 Newer ones?", id="img-newer")
+                    yield Button("⏹ Stop", variant="warning", id="img-stop")
+                    yield Button("🗑 Delete…", variant="error", id="img-delete")
+                    yield Button("📁 Cache folder…", id="img-folder")
+            with Vertical(id="view-setup", classes="view-pane"):
+                with VerticalScroll(id="setup-scroll"):
+                    yield Static("", id="setup-status")
+                with Horizontal(classes="toolbar"):
+                    yield Button("🏗 Set up the lab…", variant="primary", id="setup-form")
+                    yield Button("▶ Build / Start the lab", variant="success", id="setup-up")
+                    yield Button("🧹 Remove the lab…", variant="error", id="setup-down")
+                    yield Button("📜 The lab's scripts", id="setup-scripts")
+                    yield Button("🔄 Refresh", id="setup-refresh")
+            with Vertical(id="view-updates", classes="view-pane"):
+                with VerticalScroll(id="upd-scroll"):
+                    yield Static("", id="upd-status")
+                with Horizontal(classes="toolbar"):
+                    yield Button("🔍 Check now", variant="primary", id="upd-check")
+                    yield Button("⬆ Install the update", variant="success", id="upd-install")
+                    yield Button("🔁 Restart the app", id="upd-restart")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        if self.cfg.get("theme") in self.available_themes:
+            self.theme = self.cfg["theme"]
+        for tid, cols in (("prog-table", ("#", "Module", "Status", "Exercises", "Left off at", "Last worked on")),
+                          ("mod-table", ("#", "Module", "Time", "Status", "Your progress")),
+                          ("vm-table", ("VM", "State", "Address", "Memory", "CPUs", "Save points")),
+                          ("img-table", ("System", "In the cache", "Size", "Downloaded", "Checked", "Lab uses"))):
+            self.query_one(f"#{tid}", DataTable).add_columns(*cols)
+        self.query_one("#img-progress").display = False
+        self.go("view-home")
+        self.set_interval(6, self.lesson_tick)
+        if not OFFLINE:
+            self.bg_catalog()
+            if time.time() - float(self.cfg.get("update_checked") or 0) > UPDATE_CHECK_INTERVAL:
+                self.bg_update_check()
+        if self.mod_problems:
+            self.notify("Some module files couldn't be used:\n" + "\n".join(self.mod_problems), severity="warning",
+                        timeout=15)
+
+    # ----- navigation -----
+    def go(self, view: str) -> None:
+        self.view = view
+        self.query_one("#pages", ContentSwitcher).current = view
+        self.query_one("#nav-location", Label).update(PAGES.get(view, ""))
+        fn = getattr(self, "refresh_" + view.removeprefix("view-"), None)
+        if fn:
             fn()
 
+    def action_go(self, view: str) -> None:
+        self.go(view)
 
+    def action_menu(self) -> None:
+        items: list[tuple[str, str | None]] = []
+        for head, views in MENU:
+            items.append((head, None))
+            items += [(PAGES[v], v) for v in views]
+        items += [("", None), ("🚪 Quit", "quit")]
+
+        def picked(v: str | None) -> None:
+            if v == "quit":
+                self.exit()
+            elif v:
+                self.go(v)
+        self.push_screen(MenuModal(items, focus=self.view), picked)
+
+    def action_help(self) -> None:
+        self.push_screen(TextModal(f"❓ {PAGES.get(self.view, '')}", HELP.get(self.view, ""), markdown=True))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        bid = event.button.id or ""
+        fn = getattr(self, "do_" + bid.replace("-", "_"), None)
+        if fn:
+            fn()
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        fn = getattr(self, "menu_" + (event.data_table.id or "").replace("-", "_"), None)
+        if fn:
+            fn()
+
+    def do_nav_menu(self) -> None:
+        self.action_menu()
+
+    def do_top_help(self) -> None:
+        self.action_help()
+
+    def do_top_continue(self) -> None:
+        self.continue_learning()
+
+    def do_top_update(self) -> None:
+        self.go("view-updates")
+
+    def do_top_theme(self) -> None:
+        names = sorted(self.available_themes)
+
+        def picked(v: str | None) -> None:
+            if v:
+                self.theme = v
+                self.cfg["theme"] = v
+                save_cfg(self.cfg)
+        self.push_screen(MenuModal([(n, n) for n in names], "🎨 Colours", focus=self.theme), picked)
+
+    # ----- shared helpers -----
+    def reload(self) -> None:
+        self.cfg, self.prog = load_cfg(), load_progress()
+        self.mod_problems = []
+        self.mods = load_modules(problems=self.mod_problems)
+
+    def result(self, title: str, ok: bool, text: str) -> None:
+        self.push_screen(TextModal(("✅ " if ok else "⚠️ ") + title, text))
+
+    def show_text(self, title: str, text: str, markdown: bool = False) -> None:
+        self.push_screen(TextModal(title, text, markdown))
+
+    def ask(self, title: str, text: str, ok: str, then, variant: str = "primary") -> None:
+        """A yes/no question: then() runs on OK."""
+        self.push_screen(TextModal(title, text, ok=ok, variant=variant), lambda yes: yes and then())
+
+    def ask_agree(self, title: str, text: str, ok: str, then) -> None:
+        """For anything that deletes something: 'I agree' must be typed."""
+        self.push_screen(AgreeModal(title, text, ok), lambda yes: yes and then())
+
+    def table_row(self, tid: str, items: list):
+        t = self.query_one(f"#{tid}", DataTable)
+        i = t.cursor_row
+        return items[i] if t.row_count and 0 <= i < len(items) else None
+
+    def run_in_terminal(self, cmds: list[list[str]], intro: str, cwd: str | None = None) -> bool:
+        """Leave the app for a moment and run commands in this terminal (they may ask for the sudo password).
+        True when all of them worked."""
+        ok = True
+        try:
+            with self.suspend():
+                print(f"\n\033[1m{intro}\033[0m\n")
+                for cmd in cmds:
+                    print(f"$ {shlex.join(cmd)}", flush=True)
+                    if subprocess.run(cmd, cwd=cwd).returncode != 0:
+                        ok = False
+                        print("\n\033[31mThat didn't work (see above).\033[0m")
+                        break
+                try:
+                    input("\nPress Enter to go back to learn-linux-101… ")
+                except EOFError:
+                    pass
+        except Exception as e:  # no real terminal (e.g. the tests)
+            self.result("Run it yourself", False, f"This couldn't be run here ({e}). In a terminal:\n\n" +
+                        "\n".join(("cd " + shlex.quote(cwd) + "\n" if cwd else "") + shlex.join(c) for c in cmds))
+            return False
+        self.refresh()
+        return ok
+
+    def ssh_into(self, vm: str) -> None:
+        """A terminal logged in to a VM: a new window when there's a desktop, else this terminal for a while."""
+        d = lab_dir(self.cfg)
+        if not (d / "id_lab").exists():
+            self.result("Log in", False, "The lab isn't built yet: 🏗 Lab Setup › ▶ Build / Start the lab.")
+            return
+        cmd = ["bash", str(d / "lab-ssh.sh"), vm]
+        if open_terminal(cmd, f"lab: {vm}"):
+            self.notify(f"Opened a terminal logged in to {vm}. (Leave it with: exit)", timeout=6)
+        else:
+            self.run_in_terminal([cmd], f"Logging in to {vm} — type exit to come back to the app.", str(d))
+
+    # ----- background: module catalog and app updates -----
+    @work(thread=True, exclusive=True, group="catalog")
+    def bg_catalog(self) -> None:
+        cat, _where = fetch_catalog()
+        if cat:
+            self.call_from_thread(self._catalog_loaded, cat)
+
+    def _catalog_loaded(self, cat: dict) -> None:
+        self.catalog = cat
+        if self.view in ("view-modules", "view-progress", "view-home"):
+            self.go(self.view)
+
+    @work(thread=True, exclusive=True, group="update")
+    def bg_update_check(self) -> None:
+        info = check_for_update()
+        self.call_from_thread(self._update_checked, info)
+
+    def _update_checked(self, info: dict) -> None:
+        self.update_info = info
+        if not info.get("error"):
+            self.cfg["update_checked"] = time.time()
+            save_cfg(self.cfg)
+        self.query_one("#top-update", Button).set_class(not info.get("newer"), "hidden")
+        if self.view == "view-updates":
+            self.refresh_updates()
+
+    # ----- 🏠 home -----
+    def refresh_home(self) -> None:
+        self.reload()
+        self.query_one("#home-status", Static).update(self.home_text())
+        self.home_vms()
+
+    def home_text(self, vms: list[dict] | None = None) -> str:
+        p, mods = self.prog, self.mods
+        lines = [f"[b]learn-linux-101[/b]  [dim]v{APP_VERSION}[/dim]", ""]
+        cur = next((m for m in mods if m["id"] == p["current"].get("module")), None)
+        target = cur if cur and cur["id"] not in p["modules"] else next_module(mods, p)
+        if not mods:
+            lines += ["[b]👋 Welcome![/b] No lab modules are installed yet.",
+                      "Start with [b]🧩 Modules[/b] › install module 1.", ""]
+        elif target:
+            s = module_stats(target, p)
+            lines += [f"[b]▶ Next up:[/b] module {target['number']} — {esc(target['title'])}",
+                      f"   {bar(s['done'], s['total'])} {s['done']}/{s['total']} exercises"
+                      + (f" · left off at [i]{esc(s['left_off'])}[/i]" if s["status"] == "active" and s["left_off"]
+                         else ""), ""]
+        else:
+            lines += ["[b]🎉 You've finished every installed module.[/b] More in 🧩 Modules.", ""]
+        n_done = sum(m["id"] in p["modules"] for m in mods)
+        total = max(len(self.catalog.get("modules", [])), len(mods))
+        lines.append(f"📈 {n_done} of {len(mods)} installed module(s) done · {total} in the course")
+        if not lab_built(self.cfg):
+            lines.append("🏗 The lab isn't built yet — [b]🏗 Lab Setup[/b].")
+        elif vms is None:
+            lines.append("🖥 Lab VMs: [dim]checking…[/dim]")
+        else:
+            lines.append("🖥 Lab VMs: " + " · ".join(f"{v['vm']} {self.state_icon(v['state'])} {v['state']}"
+                                                   for v in vms))
+        cached = [IMAGES[i]["name"] for i in IMAGES if image_path(i, self.cfg).is_file()]
+        lines.append("💿 Images in the cache: " + (", ".join(cached) if cached else "none yet"))
+        if self.update_info.get("newer"):
+            lines.append(f"⬆ [b]Version {self.update_info['latest']} is out[/b] — ⬆ Updates.")
+        return "\n".join(lines)
+
+    @staticmethod
+    def state_icon(state: str) -> str:
+        return {"running": "🟢", "shut off": "⚫", "paused": "⏸", "not built": "⬜"}.get(state, "🟡")
+
+    @work(thread=True, exclusive=True, group="home-vms")
+    def home_vms(self) -> None:
+        if not lab_built(self.cfg):
+            return
+        vms = lab_vms(self.cfg)
+        self.call_from_thread(lambda: self.view == "view-home" and
+                              self.query_one("#home-status", Static).update(self.home_text(vms)))
+
+    def do_home_continue(self) -> None:
+        self.continue_learning()
+
+    def do_home_progress(self) -> None:
+        self.go("view-progress")
+
+    def do_home_modules(self) -> None:
+        self.go("view-modules")
+
+    def do_home_vms(self) -> None:
+        self.go("view-vms")
+
+    def do_home_setup(self) -> None:
+        self.go("view-setup")
+
+    def do_home_images(self) -> None:
+        self.go("view-images")
+
+    # ----- ▶ lesson: the exercise you're on, checked every few seconds -----
+    def continue_learning(self) -> None:
+        """Open the lesson where the learner left off (or the next module)."""
+        self.reload()
+        if not self.mods:
+            self.notify("Install a module first (start with module 1).", timeout=6)
+            self.go("view-modules")
+            return
+        p = self.prog
+        cur = next((m for m in self.mods if m["id"] == p["current"].get("module")), None)
+        m = cur if cur and cur["id"] not in p["modules"] else next_module(self.mods, p)
+        if m is None:
+            self.notify("🎉 You've finished every installed module. Pick one to do again, or install more.", timeout=8)
+            self.go("view-progress")
+            return
+        self.open_module(m)
+
+    def open_module(self, m: dict, idx: int | None = None) -> None:
+        p = self.prog
+        if idx is None:
+            s = module_stats(m, p)
+            idx = next((i for i, e in enumerate(m["exercise"]) if e["id"] == s["left_off_id"]), None)
+            if idx is None:
+                idx = first_open(m, p) or 0
+        self.lesson_mod, self.lesson_idx, self.lesson_results = m, idx, []
+        t = p["touched"].get(m["id"], {})
+        set_position(p, m, m["exercise"][idx])
+        behind = self.modules_before(m)
+        first_time = not t.get("asked_catchup")
+        p["touched"][m["id"]]["asked_catchup"] = True
+        save_progress(p)
+        self.go("view-lesson")
+        if behind and first_time and lab_built(self.cfg):
+            names = ", ".join(str(e["number"]) for e in behind)
+            self.ask("🔧 Catch up first?",
+                     f"Module {m['number']} builds on module(s) {names}, which you haven't finished.\n\nA catch-up "
+                     "sets the VMs up as if you had (it runs those modules' catch-up steps on the VMs — a few "
+                     "minutes). Without it, some steps may not work.\n\n(Already did them some other way? Cancel. "
+                     "🔧 Catch up… on this page does it later.)", "🔧 Catch up now", lambda: self.lesson_catchup(m))
+
+    def modules_before(self, m: dict) -> list[dict]:
+        """Catalog entries / installed modules before m that aren't finished."""
+        seen = {x["id"]: {"id": x["id"], "number": x["number"]} for x in self.catalog.get("modules", [])}
+        seen.update({x["id"]: {"id": x["id"], "number": x["number"]} for x in self.mods})
+        return sorted((e for e in seen.values() if e["number"] < m["number"] and e["id"] not in self.prog["modules"]),
+                      key=lambda e: e["number"])
+
+    def lesson_ex(self) -> dict | None:
+        m = self.lesson_mod
+        return m["exercise"][self.lesson_idx] if m and 0 <= self.lesson_idx < len(m["exercise"]) else None
+
+    def refresh_lesson(self) -> None:
+        if self.lesson_mod is None:
+            p = self.prog
+            cur = next((m for m in self.mods if m["id"] == p["current"].get("module")), None)
+            m = cur or next_module(self.mods, p)
+            if m is not None:
+                s = module_stats(m, p)
+                self.lesson_mod = m
+                self.lesson_idx = next((i for i, e in enumerate(m["exercise"]) if e["id"] == s["left_off_id"]),
+                                       first_open(m, p) or 0)
+        else:   # the module may have been updated or removed meanwhile
+            m = next((x for x in self.mods if x["id"] == self.lesson_mod["id"]), None)
+            self.lesson_mod = m
+            if m:
+                self.lesson_idx = min(self.lesson_idx, len(m["exercise"]) - 1)
+        self.render_lesson()
+        if self.lesson_mod and not self.lesson_results:
+            self.lesson_tick(force=True)
+
+    def render_lesson(self) -> None:
+        m, e = self.lesson_mod, self.lesson_ex()
+        head, body = self.query_one("#lesson-head", Static), self.query_one("#lesson-body", Static)
+        for bid in ("lesson-prev", "lesson-next", "lesson-check", "lesson-hint", "lesson-solution", "lesson-skip",
+                    "lesson-break", "lesson-undo", "lesson-catchup"):
+            self.query_one(f"#{bid}", Button).disabled = e is None
+        if m is None or e is None:
+            head.update("[b]No lesson open[/b]")
+            body.update(Text("No module is installed yet — 🧩 Modules (m › Modules) installs one.\n\n"
+                             "Or, if they're all done: 📚 Module… picks one to do again."
+                             if not self.mods else "Pick a module: 📚 Module…"))
+            self.query_one("#lesson-checks", Static).update("")
+            self.query_one("#lesson-msg", Static).update("")
+            return
+        p, key = self.prog, ex_key(m, e)
+        done, broken = key in p["done"], key in p["broken"]
+        s = module_stats(m, p)
+        tag = "💥 Break-fix" if e.get("kind") == "breakfix" else f"Exercise {self.lesson_idx + 1}/{len(m['exercise'])}"
+        head.update(f"[b]Module {m['number']}: {esc(m['title'])}[/b]   {bar(s['done'], s['total'], 16)} "
+                    f"{s['done']}/{s['total']}" + ("   [green]✅ module done[/green]" if m["id"] in p["modules"] else ""))
+        t = Text()
+        t.append(f"{tag}: {e['title']}", style="bold")
+        t.append(f"   (on: {e.get('where', 'server')})" + ("   ✅ done" if done else ""), style="dim")
+        t.append("\n\n")
+        if self.lesson_idx == 0 and not done:
+            t.append(reflow(fill(m["intro"])) + "\n\n", style="italic")
+        if e.get("intro"):
+            t.append(reflow(fill(e["intro"])) + "\n\n")
+        t.append(fill(e["steps"]).rstrip() + "\n")
+        if done and e.get("done"):
+            t.append("\n✔ " + reflow(fill(e["done"])) + "\n", style="green")
+        body.update(t)
+        self.query_one("#lesson-text", VerticalScroll).scroll_home(animate=False)
+        bf = e.get("kind") == "breakfix"
+        self.query_one("#lesson-break", Button).display = bf and not broken and not done
+        self.query_one("#lesson-undo", Button).display = bf and broken
+        self.query_one("#lesson-prev", Button).disabled = self.lesson_idx == 0
+        self.query_one("#lesson-next", Button).disabled = self.lesson_idx >= len(m["exercise"]) - 1
+        self.query_one("#lesson-skip", Button).disabled = done
+        self.render_checks()
+
+    def render_checks(self) -> None:
+        m, e = self.lesson_mod, self.lesson_ex()
+        if m is None or e is None:
+            return
+        key = ex_key(m, e)
+        done, broken = key in self.prog["done"], key in self.prog["broken"]
+        lines = ["[b]Checks[/b]"]
+        if not e.get("check"):
+            lines.append("[dim]No automatic check here — ⏭ Skip when you're done.[/dim]")
+        elif e.get("kind") == "breakfix" and not broken and not done:
+            lines.append("[dim]Press 💥 Break it! when you're ready: something on the VMs breaks, and these checks "
+                         "tell you when it's fixed.[/dim]")
+        else:
+            res = {s: ok for ok, s in self.lesson_results}
+            for c in e["check"]:
+                says = fill(c["says"])
+                ok = done or res.get(says)
+                lines.append(("[green]✔[/green] " if ok else "[dim]·[/dim] ") + esc(says))
+        self.query_one("#lesson-checks", Static).update("\n".join(lines))
+        msg = []
+        if not lab_built(self.cfg):
+            msg.append("[yellow]The lab isn't built yet — 🏗 Lab Setup › ▶ Build / Start the lab.[/yellow]")
+        elif self.lesson_reachable is False:
+            msg.append("[yellow]The VMs aren't answering. Start them: 🖥 Lab VMs › ▶▶ Start both.[/yellow]")
+        elif self.lesson_checking:
+            msg.append("[dim]Checking…[/dim]")
+        elif self.lesson_last_check and e.get("check") and not done:
+            msg.append(f"[dim]Checked {time.strftime('%H:%M:%S', time.localtime(self.lesson_last_check))} — again "
+                       "every few seconds.[/dim]")
+        if broken:
+            msg.append("[red]💥 Broken — find out what's wrong and fix it.[/red] (↩ Put it back gives up.)")
+        msg.append("\nWork in a terminal logged in to the VM: 🖥 Server terminal / 🖥 Client terminal.")
+        self.query_one("#lesson-msg", Static).update("\n".join(msg))
+
+    def lesson_tick(self, force: bool = False) -> None:
+        """Every few seconds while the lesson is showing: check the exercise on the VMs."""
+        m, e = self.lesson_mod, self.lesson_ex()
+        if self.view != "view-lesson" or m is None or e is None or self.lesson_checking or not e.get("check"):
+            return
+        key = ex_key(m, e)
+        if key in self.prog["done"] or not lab_built(self.cfg):
+            return
+        if e.get("kind") == "breakfix" and key not in self.prog["broken"]:
+            return       # before it's broken, the checks pass anyway
+        if not force and time.time() - self.lesson_last_check < 5:
+            return
+        self.lesson_checking = True
+        self.lesson_check_worker(m, self.lesson_idx, e)
+
+    @work(thread=True, exclusive=True, group="lesson-check")
+    def lesson_check_worker(self, m: dict, idx: int, e: dict) -> None:
+        results, unreachable = [], False
+        for c in e["check"]:
+            rc, _out = run_on(c["vm"], c["run"], self.cfg, timeout=40)
+            unreachable = unreachable or rc in (124, 127, 255)
+            results.append((rc == 0, fill(c["says"])))
+        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable)
+
+    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool) -> None:
+        self.lesson_checking = False
+        self.lesson_last_check = time.time()
+        self.lesson_reachable = not unreachable
+        if self.lesson_mod is None or self.lesson_mod["id"] != m["id"] or self.lesson_idx != idx:
+            return
+        self.lesson_results = results
+        e = m["exercise"][idx]
+        if results and all(ok for ok, _s in results) and ex_key(m, e) not in self.prog["done"]:
+            self.exercise_done(m, idx)
+            return
+        self.render_checks()
+
+    def exercise_done(self, m: dict, idx: int) -> None:
+        e = m["exercise"][idx]
+        finished = mark_done(self.prog, m, e)
+        save_progress(self.prog)
+        self.notify(f"✔ {e['title']} — done!" + (f"\n{fill(e['done']).strip()}" if e.get("done") else ""),
+                    timeout=10)
+        if finished:
+            self.render_lesson()
+            self.module_finished(m)
+            return
+        nxt = first_open(m, self.prog)
+        if nxt is not None:
+            self.lesson_idx, self.lesson_results = nxt, []
+            set_position(self.prog, m, m["exercise"][nxt])
+            save_progress(self.prog)
+        self.render_lesson()
+
+    def module_finished(self, m: dict) -> None:
+        nxt = next_module(self.mods, self.prog)
+        later = [e for e in self.catalog.get("modules", []) if e["number"] > m["number"]
+                 and not any(x["id"] == e["id"] for x in self.mods)]
+        text = f"Module {m['number']}: {m['title']} — done! 🎉\n\n" + fill(m.get("summary", "")).strip()
+        if nxt:
+            self.ask("🎉 Module done", text, f"▶ Module {nxt['number']}", lambda: self.open_module(nxt), "success")
+        elif later:
+            self.ask("🎉 Module done", text + f"\n\nModule {later[0]['number']} isn't installed yet.",
+                     "🧩 Install the next module", lambda: self.go("view-modules"), "success")
+        else:
+            self.show_text("🎉 Module done", text)
+
+    # ----- the buttons -----
+    def _lesson_move(self, step: int) -> None:
+        m = self.lesson_mod
+        if m is None:
+            return
+        self.lesson_idx = max(0, min(len(m["exercise"]) - 1, self.lesson_idx + step))
+        self.lesson_results = []
+        set_position(self.prog, m, m["exercise"][self.lesson_idx])
+        save_progress(self.prog)
+        self.render_lesson()
+        self.lesson_tick(force=True)
+
+    def do_lesson_prev(self) -> None:
+        self._lesson_move(-1)
+
+    def do_lesson_next(self) -> None:
+        self._lesson_move(1)
+
+    def do_lesson_check(self) -> None:
+        e = self.lesson_ex()
+        if e is None:
+            return
+        if not e.get("check"):
+            self.notify("This exercise has no automatic check — ⏭ Skip marks it done.", timeout=6)
+        elif e.get("kind") == "breakfix" and ex_key(self.lesson_mod, e) not in self.prog["broken"]:
+            self.notify("Press 💥 Break it! first.", timeout=5)
+        elif not lab_built(self.cfg):
+            self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning", timeout=6)
+        elif self.lesson_checking:
+            self.notify("Already checking…", timeout=3)
+        else:
+            self.lesson_tick(force=True)
+            self.render_checks()
+
+    def do_lesson_hint(self) -> None:
+        e = self.lesson_ex()
+        if e:
+            self.show_text("💡 Hint", fill(e.get("hint") or "No hint for this one — read the steps again, slowly."))
+
+    def do_lesson_solution(self) -> None:
+        e = self.lesson_ex()
+        if e:
+            self.ask("🔑 Show a solution?", "Try it yourself first — it sticks much better than reading the answer.",
+                     "Show it", lambda: self.show_text("🔑 Solution", fill(e.get("solution") or
+                                                                         "(No solution written for this one.)")))
+
+    def do_lesson_skip(self) -> None:
+        m, e = self.lesson_mod, self.lesson_ex()
+        if m is None or e is None:
+            return
+        if e.get("check"):
+            self.ask("⏭ Skip this exercise?", "It's marked done without being checked. Later exercises may "
+                     "depend on what it sets up (🔧 Catch up… can do that for you).", "⏭ Skip it",
+                     lambda: self.exercise_done(m, self.lesson_idx), "warning")
+        else:
+            self.exercise_done(m, self.lesson_idx)
+
+    def do_lesson_break(self) -> None:
+        m, e = self.lesson_mod, self.lesson_ex()
+        if m is None or e is None or not e.get("break"):
+            return
+        if not lab_built(self.cfg):
+            self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning")
+            return
+        self.ask("💥 Ready?", f"{fill(e.get('intro', '')).strip()}\n\nSomething on the VMs will be broken on purpose. "
+                 "Then find out what's wrong and fix it; the checks tell you when it's fixed.", "💥 Break it!",
+                 lambda: self.lesson_run_fault(m, e, "break"), "error")
+
+    def do_lesson_undo(self) -> None:
+        m, e = self.lesson_mod, self.lesson_ex()
+        if m and e and e.get("undo"):
+            self.ask("↩ Put it back?", "Undoes the damage without you fixing it. The exercise isn't marked done "
+                     "— try it again some time.", "↩ Put it back", lambda: self.lesson_run_fault(m, e, "undo"))
+
+    @work(thread=True, exclusive=True, group="lesson-fault")
+    def lesson_run_fault(self, m: dict, e: dict, what: str) -> None:
+        errors = []
+        for vm in VMS:
+            if (e.get(what) or {}).get(vm):
+                rc, out = run_on(vm, e[what][vm], self.cfg, timeout=120)
+                if rc != 0:
+                    errors.append(f"{vm}: {out[-400:] or rc}")
+        self.call_from_thread(self.lesson_fault_done, m, e, what, errors)
+
+    def lesson_fault_done(self, m: dict, e: dict, what: str, errors: list[str]) -> None:
+        key = ex_key(m, e)
+        if errors:
+            self.result("💥" if what == "break" else "↩", False, "That didn't work on the VMs (are they running?):\n\n"
+                        + "\n".join(errors))
+            return
+        if what == "break":
+            self.prog["broken"][key] = time.time()
+            self.notify("💥 Done. Now find out what's wrong and fix it.", timeout=8)
+        else:
+            self.prog["broken"].pop(key, None)
+            self.notify("↩ Put back as it was.", timeout=6)
+        save_progress(self.prog)
+        self.lesson_results = []
+        self.render_lesson()
+
+    def do_lesson_term_server(self) -> None:
+        self.ssh_into("server")
+
+    def do_lesson_term_client(self) -> None:
+        self.ssh_into("client")
+
+    def do_lesson_pick(self) -> None:
+        self.reload()
+        items: list[tuple[str, str | None]] = []
+        for m in self.mods:
+            s = module_stats(m, self.prog)
+            mark = {"done": "✅", "active": "▶", "new": "⬜"}[s["status"]]
+            items.append((f"{mark} {m['number']}. {m['title']}  ({s['done']}/{s['total']})", m["id"]))
+        items += [("", None), ("🧩 Install more modules…", "@modules")]
+
+        def picked(v: str | None) -> None:
+            if v == "@modules":
+                self.go("view-modules")
+            elif v:
+                m = next(x for x in self.mods if x["id"] == v)
+                self.open_module(m)
+        self.push_screen(MenuModal(items, "📚 Which module?", focus=(self.lesson_mod or {}).get("id")), picked)
+
+    def do_lesson_catchup(self) -> None:
+        m = self.lesson_mod
+        if m is None:
+            return
+        if not lab_built(self.cfg):
+            self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning")
+            return
+        before = [e for e in self.catalog.get("modules", []) if e["number"] < m["number"]]
+        before_ids = {e["id"] for e in before} | {x["id"] for x in self.mods if x["number"] < m["number"]}
+        if not before_ids:
+            self.notify(f"Module {m['number']} doesn't build on earlier modules — nothing to catch up.", timeout=6)
+            return
+        self.ask("🔧 Catch up the VMs?", f"Sets the VMs up as if you'd done every module before {m['number']} (it "
+                 "runs their catch-up steps — safe to run again, a few minutes). What you've done in those "
+                 "modules on the VMs is kept or redone; your ticks aren't changed.", "🔧 Catch up",
+                 lambda: self.lesson_catchup(m))
+
+    def lesson_catchup(self, m: dict) -> None:
+        self.query_one("#lesson-msg", Static).update("[b]🔧 Catching up…[/b]")
+        self.lesson_catchup_worker(m)
+
+    @work(thread=True, exclusive=True, group="lesson-catchup")
+    def lesson_catchup_worker(self, m: dict) -> None:
+        installed = {x["id"]: x for x in self.mods}
+        need, missing = [], []
+        ids = sorted({e["id"]: e for e in self.catalog.get("modules", [])}.values(), key=lambda e: e["number"])
+        known = {e["id"] for e in ids}
+        for e in ids:
+            if e["number"] >= m["number"]:
+                continue
+            mod = installed.get(e["id"]) or module_text_for(e)
+            (need.append(mod) if mod else missing.append(f"module {e['number']}"))
+        need += [x for x in self.mods if x["number"] < m["number"] and x["id"] not in known]
+        need.sort(key=lambda x: x["number"])
+        if missing:
+            self.call_from_thread(self.result, "🔧 Catch-up", False, "Couldn't read " + ", ".join(missing) +
+                                  " (no internet?). Install those modules first, then try again.")
+            return
+
+        def say(text: str) -> None:
+            self.call_from_thread(lambda: self.query_one("#lesson-msg", Static).update(f"[b]🔧 Catching up:[/b] "
+                                                                                     f"{esc(text)}"))
+        ok, msg = catch_up(need, self.cfg, say)
+        self.call_from_thread(self.result, "🔧 Catch-up", ok, "The VMs are caught up." if ok else msg)
+        self.call_from_thread(self.render_checks)
+
+    # ----- 📈 progress: every module, how far, where you left off -----
+    def progress_rows(self) -> list[dict]:
+        installed = {m["id"]: m for m in self.mods}
+        rows = []
+        for e in self.catalog.get("modules", []):
+            if e["id"] not in installed:
+                rows.append({"number": e["number"], "title": e["title"], "mod": None, "entry": e,
+                             "total": e.get("exercises", 0)})
+        rows += [{"number": m["number"], "title": m["title"], "mod": m, "entry": None, "total": len(m["exercise"])}
+                 for m in self.mods]
+        return sorted(rows, key=lambda r: r["number"])
+
+    def refresh_progress(self) -> None:
+        self.reload()
+        p, t = self.prog, self.query_one("#prog-table", DataTable)
+        self.prog_items = self.progress_rows()
+        t.clear()
+        ex_done = ex_total = 0
+        for r in self.prog_items:
+            m = r["mod"]
+            if m is None:
+                done = sum(k.startswith(r["entry"]["id"] + "/") for k in p["done"])
+                status = "✅ done (not installed)" if r["entry"]["id"] in p["modules"] else "📦 not installed"
+                left, last = "", p["touched"].get(r["entry"]["id"], {}).get("last")
+            else:
+                s = module_stats(m, p)
+                done, left, last = s["done"], s["left_off"] if s["status"] == "active" else "", s["last"]
+                status = {"done": "✅ done", "active": "▶ in progress", "new": "⬜ not started"}[s["status"]]
+                if any(k.startswith(m["id"] + "/") for k in p["broken"]):
+                    status += " 💥"
+            ex_done += done
+            ex_total += r["total"]
+            t.add_row(str(r["number"]), esc(short(r["title"], 50)), status,
+                      f"{bar(done, r['total'])} {done}/{r['total']}" if r["total"] else "—", esc(short(left, 40)), when(last))
+        n = len(self.prog_items)
+        finished = sum(1 for r in self.prog_items if (r["mod"] or r["entry"])["id"] in p["modules"])
+        pct = round(100 * ex_done / ex_total) if ex_total else 0
+        cur = next((m for m in self.mods if m["id"] == p["current"].get("module")), None)
+        where = ""
+        if cur:
+            s = module_stats(cur, p)
+            where = (f"\nYou left off in module {cur['number']} — {esc(cur['title'])}"
+                     + (f", at [i]{esc(s['left_off'])}[/i]" if s["left_off"] else "") + f" ({when(s['last'])}).")
+        self.query_one("#prog-summary", Static).update(
+            f"[b]{finished} of {n} module(s) done[/b] · {ex_done}/{ex_total} exercises ({pct}%)   "
+            f"{bar(ex_done, ex_total, 24)}{where}\n[dim]Enter on a module for what you can do with it.[/dim]")
+
+    def prog_selected(self) -> dict | None:
+        return self.table_row("prog-table", getattr(self, "prog_items", []))
+
+    def menu_prog_table(self) -> None:
+        r = self.prog_selected()
+        if not r:
+            return
+        if r["mod"] is None:
+            self.push_screen(MenuModal([("🧩 Install it (🧩 Modules)", "install")],
+                                       f"Module {r['number']}: {r['title']}"),
+                             lambda v: v and self.go("view-modules"))
+            return
+        acts = {"go": self.do_prog_continue, "list": self.do_prog_exercises, "reset": self.do_prog_reset,
+                "done": lambda: self.prog_mark_done(r["mod"])}
+        self.push_screen(MenuModal([("▶ Continue there", "go"), ("📖 Its exercises", "list"),
+                                    ("↺ Start it over…", "reset"), ("✅ Mark it all done…", "done")],
+                                   f"Module {r['number']}: {r['title']}"), lambda v: v and acts[v]())
+
+    def do_prog_continue(self) -> None:
+        r = self.prog_selected()
+        if not r:
+            return
+        if r["mod"] is None:
+            self.notify("Install it first (🧩 Modules).", timeout=5)
+            return
+        self.open_module(r["mod"])
+
+    def do_prog_exercises(self) -> None:
+        r = self.prog_selected()
+        if not r or r["mod"] is None:
+            return
+        m, p = r["mod"], self.prog
+        s = module_stats(m, p)
+        lines = [f"Module {m['number']}: {m['title']}   ({s['done']}/{s['total']} done)", ""]
+        for i, e in enumerate(m["exercise"]):
+            k = ex_key(m, e)
+            mark = "✅" if k in p["done"] else ("👉" if e["id"] == s["left_off_id"] else "⬜")
+            lines.append(f" {mark} {i + 1}. {e['title']}" + ("   💥 broken right now" if k in p["broken"] else ""))
+        self.show_text("📖 Exercises", "\n".join(lines))
+
+    def do_prog_reset(self) -> None:
+        r = self.prog_selected()
+        if not r:
+            return
+        mid = (r["mod"] or r["entry"])["id"]
+
+        def go() -> None:
+            reset_module(self.prog, mid)
+            save_progress(self.prog)
+            if self.lesson_mod and self.lesson_mod["id"] == mid:
+                self.lesson_mod = None
+            self.refresh_progress()
+            self.notify(f"Module {r['number']} starts over.", timeout=5)
+        self.ask("↺ Start it over?", f"Forgets which exercises of module {r['number']} you've done, so it starts "
+                 "from the beginning. The VMs aren't changed.", "↺ Start over", go, "warning")
+
+    def prog_mark_done(self, m: dict) -> None:
+        def go() -> None:
+            for e in m["exercise"]:
+                mark_done(self.prog, m, e)
+            save_progress(self.prog)
+            self.refresh_progress()
+        self.ask("✅ Mark it all done?", f"Every exercise of module {m['number']} is ticked off (e.g. you know this "
+                 "already). Before the next module, 🔧 Catch up… sets the VMs up as if you'd done it.", "✅ Mark done",
+                 go)
+
+    def do_prog_refresh(self) -> None:
+        self.refresh_progress()
+
+    # ----- 🧩 modules: install, update and remove them one by one -----
+    MOD_STATE = {"installed": "✅ installed", "update": "⬆ update", "available": "📦 available",
+                 "local": "✏️ local"}
+
+    def refresh_modules(self) -> None:
+        self.reload()
+        t = self.query_one("#mod-table", DataTable)
+        self.mod_items = module_rows(self.mods, self.catalog, self.prog)
+        t.clear()
+        for r in self.mod_items:
+            done = sum(k.startswith(r["id"] + "/") for k in self.prog["done"])
+            total = len(r["mod"]["exercise"]) if r["mod"] else (r["entry"] or {}).get("exercises", 0)
+            prog = "✅ done" if r["id"] in self.prog["modules"] else (f"{done}/{total}" if done else "—")
+            t.add_row(str(r["number"]), esc(short(r["title"], 64)), r["time"], self.MOD_STATE[r["state"]], prog)
+        n = {k: sum(r["state"] == k for r in self.mod_items) for k in self.MOD_STATE}
+        at = self.catalog.get("_at")
+        src = f"list from GitHub, {when(at)}" if at else "list that came with this copy (GitHub not asked yet)"
+        self.query_one("#mod-summary", Static).update(
+            f"[b]{n['installed'] + n['update'] + n['local']} installed[/b] · {n['available']} more available"
+            + (f" · [yellow]{n['update']} update(s)[/yellow]" if n["update"] else "") + f"   [dim]({src})[/dim]\n"
+            "[dim]Enter on a module for what you can do with it. Removing one keeps your progress.[/dim]")
+
+    def mod_selected(self) -> dict | None:
+        return self.table_row("mod-table", getattr(self, "mod_items", []))
+
+    def menu_mod_table(self) -> None:
+        r = self.mod_selected()
+        if not r:
+            return
+        acts = []
+        if r["state"] == "available":
+            acts.append(("➕ Install", "install"))
+        if r["state"] == "update":
+            acts.append(("⬆ Update to the newer version", "update"))
+        if r["mod"]:
+            acts += [("▶ Start / continue it", "go"), ("🗑 Remove…", "remove")]
+        acts.append(("📖 Details", "details"))
+        fns = {"install": self.do_mod_install, "update": self.do_mod_update, "remove": self.do_mod_remove,
+               "details": self.do_mod_details, "go": lambda: self.open_module(r["mod"])}
+        self.push_screen(MenuModal(acts, f"Module {r['number']}: {r['title']}"), lambda v: v and fns[v]())
+
+    def do_mod_install(self) -> None:
+        r = self.mod_selected()
+        if not r:
+            return
+        if r["state"] != "available":
+            self.notify("It's installed already." + (" ⬆ Update gets the newer version." if r["state"] == "update"
+                                                    else ""), timeout=5)
+            return
+        self.mod_install_worker([r["entry"]])
+
+    def do_mod_update(self) -> None:
+        r = self.mod_selected()
+        if not r:
+            return
+        if r["state"] != "update":
+            self.notify("No newer version of this one." if r["mod"] else "Install it first.", timeout=5)
+            return
+        self.mod_install_worker([r["entry"]])
+
+    def do_mod_install_all(self) -> None:
+        todo = [r["entry"] for r in getattr(self, "mod_items", []) if r["state"] in ("available", "update")]
+        if not todo:
+            self.notify("Every module is installed and up to date.", timeout=5)
+            return
+        self.mod_install_worker(todo)
+
+    @work(thread=True, exclusive=True, group="modules")
+    def mod_install_worker(self, entries: list[dict]) -> None:
+        self.call_from_thread(self.notify, f"Installing {len(entries)} module(s)…", timeout=4)
+        msgs, all_ok = [], True
+        for e in entries:
+            ok, msg = install_module(e)
+            all_ok = all_ok and ok
+            msgs.append(("✔ " if ok else "✘ ") + msg)
+        self.call_from_thread(self._mod_installed, all_ok, msgs)
+
+    def _mod_installed(self, ok: bool, msgs: list[str]) -> None:
+        self.refresh_modules()
+        if ok and len(msgs) == 1:
+            self.notify(msgs[0], timeout=6)
+        else:
+            self.result("🧩 Modules", ok, "\n".join(msgs))
+
+    def do_mod_remove(self) -> None:
+        r = self.mod_selected()
+        if not r or not r["mod"]:
+            self.notify("That module isn't installed.", timeout=4)
+            return
+        m = r["mod"]
+
+        def go() -> None:
+            ok, msg = remove_module(m)
+            if ok and self.lesson_mod and self.lesson_mod["id"] == m["id"]:
+                self.lesson_mod = None
+            self.refresh_modules()
+            self.notify(msg, severity="information" if ok else "error", timeout=8)
+        local = r["state"] == "local"
+        self.ask("🗑 Remove the module?", f"Module {m['number']}: {m['title']}\n\nIts file is deleted:\n  {m['_file']}"
+                 "\n\nYour progress in it is kept (install it again to carry on). The VMs aren't changed."
+                 + ("\n\n⚠ This one isn't in the catalog (a module you're writing?) — it can't be installed again "
+                    "from here. Keep a copy if you need it." if local else ""), "🗑 Remove", go, "error")
+
+    def do_mod_details(self) -> None:
+        r = self.mod_selected()
+        if not r:
+            return
+        e, m = r["entry"] or {}, r["mod"]
+        lines = [f"Module {r['number']}: {r['title']}", f"Time: {r['time'] or '?'}   ·   "
+                 f"{self.MOD_STATE[r['state']]}", ""]
+        if m:
+            lines += [fill(m["intro"]).strip(), "", "Exercises:"]
+            lines += [f"  {i + 1}. {x['title']}" + ("  (break-fix)" if x.get("kind") == "breakfix" else "")
+                      for i, x in enumerate(m["exercise"])]
+            lines += ["", f"File: {m['_file']}"]
+        else:
+            lines += [e.get("about", ""), "", f"{e.get('exercises', '?')} exercises. Install it to see them."]
+        systems = (m or {}).get("systems") or e.get("systems") or ["ubuntu-24.04"]
+        lines.append("Written for: " + ", ".join(IMAGES.get(s, {}).get("name", s) for s in systems))
+        if e.get("requires"):
+            lines.append(f"Needs learn-linux-101 {e['requires']} or newer.")
+        self.show_text("📖 Module details", "\n".join(lines))
+
+    def do_mod_refresh(self) -> None:
+        self.query_one("#mod-summary", Static).update("[dim]Asking GitHub for the list of modules…[/dim]")
+        self.mod_refresh_worker()
+
+    @work(thread=True, exclusive=True, group="catalog")
+    def mod_refresh_worker(self) -> None:
+        cat, where = fetch_catalog()
+        self.call_from_thread(self._mod_refreshed, cat, where)
+
+    def _mod_refreshed(self, cat: dict | None, where: str) -> None:
+        if cat:
+            self.catalog = cat
+        self.refresh_modules()
+        if where != "GitHub":
+            self.notify(where, severity="warning", timeout=10)
+
+    # ----- 🖥 lab VMs: only ll-server and ll-client -----
+    def refresh_vms(self) -> None:
+        self.reload()
+        self.query_one("#vm-summary", Static).update("[dim]Asking libvirt…[/dim]")
+        self.vm_worker()
+
+    @work(thread=True, exclusive=True, group="vms")
+    def vm_worker(self) -> None:
+        rows, net = lab_vms(self.cfg), network_state()
+        self.call_from_thread(self._vm_show, rows, net)
+
+    def _vm_show(self, rows: list[dict], net: str) -> None:
+        self.vm_rows = rows
+        t = self.query_one("#vm-table", DataTable)
+        t.clear()
+        for r in rows:
+            t.add_row(r["name"], f"{self.state_icon(r['state'])} {r['state']}", r["ip"] if r["exists"] else "—",
+                      f"{r['mem_mb']} MB" if r["mem_mb"] else "—", str(r["vcpus"] or "—"),
+                      ", ".join(r["snapshots"]) or "—")
+        if not shutil.which("virsh"):
+            msg = "[yellow]libvirt isn't installed here.[/yellow] 🏗 Lab Setup says what to install."
+        elif not any(r["exists"] for r in rows):
+            msg = "The lab's VMs aren't built yet — 🏗 Lab Setup › ▶ Build / Start the lab."
+        else:
+            kind = {"zvol": "ZFS zvols", "btrfs": "a Btrfs subvolume", "dir": "a folder"}.get(
+                self.cfg.get("store_kind", ""), "?")
+            msg = (f"Lab network {NET_NAME}: {net} · system: {IMAGES.get(self.cfg.get('image', DEFAULT_IMAGE), {}).get('name', '?')} "
+                   f"· disks in {kind} ({esc(self.cfg.get('store', '?'))})\n"
+                   "[dim]Only the lab's own VMs are shown and changed. Enter on a VM for everything you can do.[/dim]")
+        self.query_one("#vm-summary", Static).update(msg)
+
+    def vm_selected(self, need_built: bool = True) -> dict | None:
+        r = self.table_row("vm-table", self.vm_rows)
+        if r is None:
+            self.notify("Pick a VM in the list first.", timeout=4)
+        elif need_built and not r["exists"]:
+            self.notify(f"{r['name']} isn't built yet — 🏗 Lab Setup.", timeout=5)
+            return None
+        return r
+
+    def menu_vm_table(self) -> None:
+        r = self.vm_selected()
+        if not r:
+            return
+        items = [("▶ Start", "vm-start"), ("⏹ Shut down", "vm-shutdown"), ("⚡ Force off", "vm-force-off"),
+                 ("🔄 Reboot", "vm-reboot"), ("🖥 Log in", "vm-login"), ("📺 Screen", "vm-screen"),
+                 ("📸 Make a save point…", "vm-snap"), ("↩ Go back to a save point…", "vm-revert"),
+                 ("🗑 Delete a save point…", "vm-snap-delete"), ("⚙ Memory & CPUs…", "vm-resources"),
+                 ("🧱 Rebuild…", "vm-rebuild"), ("🔍 Details", "vm-details")]
+        self.push_screen(MenuModal(items, f"🖥 {r['name']} ({r['state']})"),
+                         lambda v: v and getattr(self, "do_" + v.replace("-", "_"))())
+
+    def _vm_act(self, action: str) -> None:
+        r = self.vm_selected()
+        if r:
+            self.vm_action_worker(r["vm"], action)
+
+    @work(thread=True, group="vm-action")
+    def vm_action_worker(self, vm: str, action: str) -> None:
+        ok, msg = vm_action(vm, action)
+        self.call_from_thread(self.notify, f"{dom(vm)}: {msg}" if not ok else
+                              f"{dom(vm)}: " + {"start": "starting", "shutdown": "shutting down",
+                                                "force-off": "switched off", "reboot": "rebooting"}[action],
+                              severity="information" if ok else "error", timeout=6)
+        time.sleep(2)
+        self.call_from_thread(self.refresh_vms)
+
+    def do_vm_start(self) -> None:
+        self._vm_act("start")
+
+    def do_vm_shutdown(self) -> None:
+        self._vm_act("shutdown")
+
+    def do_vm_force_off(self) -> None:
+        r = self.vm_selected()
+        if r:
+            self.ask("⚡ Force off?", f"Like pulling the plug of {r['name']}: anything not saved in it is lost. Use "
+                     "⏹ Shut down unless it hangs.", "⚡ Force off", lambda: self.vm_action_worker(r["vm"], "force-off"),
+                     "error")
+
+    def do_vm_reboot(self) -> None:
+        self._vm_act("reboot")
+
+    def do_vm_start_all(self) -> None:
+        if not lab_built(self.cfg):
+            self.notify("The lab isn't built yet — 🏗 Lab Setup.", timeout=5)
+            return
+        self.vm_start_all_worker()
+
+    @work(thread=True, group="vm-action")
+    def vm_start_all_worker(self) -> None:
+        virsh("net-start", NET_NAME)
+        out = [f"{dom(vm)}: {vm_action(vm, 'start')[1]}" for vm in VMS]
+        self.call_from_thread(self.notify, "\n".join(out), timeout=6)
+        time.sleep(2)
+        self.call_from_thread(self.refresh_vms)
+
+    def do_vm_login(self) -> None:
+        r = self.vm_selected()
+        if r:
+            self.ssh_into(r["vm"])
+
+    def do_vm_screen(self) -> None:
+        r = self.vm_selected()
+        if r and not open_screen(r["vm"]):
+            self.result("📺 Screen", False, "virt-viewer isn't installed, or there's no desktop here. Other ways to "
+                        f"see its screen:\n\n  virt-manager  (double-click {r['name']})\n  virsh -c qemu:///system "
+                        f"console {r['name']}   (a text console; leave it with Ctrl+])\n\nInstall virt-viewer:  sudo "
+                        "apt install virt-viewer")
+
+    # ----- save points -----
+    def do_vm_snap(self) -> None:
+        r = self.vm_selected()
+        if not r:
+            return
+        default = datetime.now().strftime("before-%m%d-%H%M")
+        zfs = self.cfg.get("store_kind") == "zvol"
+
+        def go(v: dict | None) -> None:
+            if not v:
+                return
+            vms = list(VMS) if v["which"] == "both" else [r["vm"]]
+            if zfs:
+                cmds = [c for vm in vms for c in save_point_cmds(vm, v["name"], self.cfg, "create")]
+                self.run_in_terminal(cmds, "📸 Making the save point (ZFS snapshots — needs sudo):")
+                self.refresh_vms()
+            else:
+                self.vm_snap_worker(vms, v["name"], "create")
+        self.push_screen(FormModal("📸 Make a save point", [
+            {"kind": "note", "value": "A save point is a snapshot: everything on the VM right now, to come back to "
+                                      "with ↩ Go back. Make one before something risky."
+                                      + ("\n[dim]This lab's disks are ZFS zvols: these are ZFS snapshots (they need "
+                                         "sudo).[/dim]" if zfs else "\n[dim]A running VM's memory is saved too: "
+                                                                    "going back resumes it as it was.[/dim]")},
+            {"kind": "input", "id": "name", "label": "Name (letters, digits, - _ .):", "value": default},
+            {"kind": "select", "id": "which", "label": "Of:", "value": "both",
+             "options": [("Both VMs (the whole lab)", "both"), (f"Only {r['name']}", "one")]},
+        ], "📸 Make it", "success", lambda v: None if SP_RE.match(v["name"]) else "Use letters, digits, - _ . (no "
+                                                                                   "spaces), at most 40."), go)
+
+    def _pick_save_point(self, title: str, then) -> None:
+        r = self.vm_selected()
+        if not r:
+            return
+        if not r["snapshots"]:
+            self.notify(f"{r['name']} has no save points.", timeout=5)
+            return
+        self.push_screen(MenuModal([(s, s) for s in r["snapshots"]], f"{title} — {r['name']}"),
+                         lambda name: name and then(r, name))
+
+    def do_vm_revert(self) -> None:
+        def go(r: dict, name: str) -> None:
+            both = all(name in v["snapshots"] for v in self.vm_rows if v["exists"])
+            vms = [v["vm"] for v in self.vm_rows if v["exists"]] if both else [r["vm"]]
+
+            def run() -> None:
+                if self.cfg.get("store_kind") == "zvol":
+                    cmds = [c for vm in vms for c in save_point_cmds(vm, name, self.cfg, "revert")]
+                    self.run_in_terminal(cmds, f"↩ Going back to {name} (ZFS rollback — needs sudo):")
+                    self.refresh_vms()
+                else:
+                    self.vm_snap_worker(vms, name, "revert")
+            self.ask_agree("Go back to a save point?", f"{', '.join(dom(v) for v in vms)} go back to how they were at "
+                           f"'{name}'. Everything changed on them since is lost"
+                           + (" (on a ZFS lab, later save points too)" if self.cfg.get("store_kind") == "zvol" else "")
+                           + ".\n\nYour ticks in the lessons aren't changed.", "↩ Go back", run)
+        self._pick_save_point("↩ Go back to", go)
+
+    def do_vm_snap_delete(self) -> None:
+        def go(r: dict, name: str) -> None:
+            def run() -> None:
+                if self.cfg.get("store_kind") == "zvol":
+                    self.run_in_terminal(save_point_cmds(r["vm"], name, self.cfg, "delete"),
+                                         f"🗑 Deleting the save point {name}:")
+                    self.refresh_vms()
+                else:
+                    self.vm_snap_worker([r["vm"]], name, "delete")
+            self.ask("🗑 Delete the save point?", f"'{name}' of {r['name']} is deleted (the VM itself isn't "
+                     "changed).", "🗑 Delete", run, "error")
+        self._pick_save_point("🗑 Delete", go)
+
+    @work(thread=True, group="vm-snap")
+    def vm_snap_worker(self, vms: list[str], name: str, what: str) -> None:
+        self.call_from_thread(self.notify, {"create": "📸 Saving…", "revert": "↩ Going back…",
+                                            "delete": "🗑 Deleting…"}[what], timeout=4)
+        out, ok = [], True
+        for vm in vms:
+            good, msg = save_point(vm, name, self.cfg, what)
+            ok = ok and good
+            out.append(f"{dom(vm)}: {msg}")
+        self.call_from_thread(self.result, "📸 Save points", ok, "\n".join(out))
+        self.call_from_thread(self.refresh_vms)
+
+    def do_vm_resources(self) -> None:
+        r = self.vm_selected()
+        if not r:
+            return
+        if r["state"] != "shut off":
+            self.notify(f"Shut {r['name']} down first (⏹ Shut down).", timeout=6)
+            return
+
+        def check(v: dict) -> str | None:
+            if not (v["mem"].isdigit() and 512 <= int(v["mem"]) <= 16384):
+                return "Memory: a number of MB between 512 and 16384."
+            if not (v["cpus"].isdigit() and 1 <= int(v["cpus"]) <= 8):
+                return "CPUs: 1 to 8."
+            return None
+
+        def go(v: dict | None) -> None:
+            if v:
+                ok, msg = set_resources(r["vm"], int(v["mem"]), int(v["cpus"]))
+                self.notify(msg, severity="information" if ok else "error", timeout=8)
+                self.refresh_vms()
+        self.push_screen(FormModal(f"⚙ {r['name']}: memory & CPUs", [
+            {"kind": "note", "value": "Used from its next start. 1536 MB and 2 CPUs are enough for every module."},
+            {"kind": "input", "id": "mem", "label": "Memory (MB):", "value": str(r["mem_mb"] or 1536)},
+            {"kind": "input", "id": "cpus", "label": "CPUs:", "value": str(r["vcpus"] or 2)},
+        ], "Save", "primary", check), go)
+
+    def do_vm_rebuild(self) -> None:
+        r = self.vm_selected(need_built=False)
+        if not r:
+            return
+        d = lab_dir(self.cfg)
+        if not (d / "lab-down.sh").exists():
+            self.notify("The lab isn't set up yet — 🏗 Lab Setup.", timeout=5)
+            return
+
+        def run() -> None:
+            ok = self.run_in_terminal([["bash", "lab-down.sh", r["vm"]], ["bash", "lab-up.sh"]],
+                                      f"🧱 Rebuilding {r['name']}: removing it, then building a fresh one.", str(d))
+            self.refresh_vms()
+            if ok and self.prog["modules"]:
+                self.ask("🔧 Catch it up?", f"The new {r['name']} is like the first day. To carry on where you are, "
+                         "the lesson's 🔧 Catch up… sets the VMs up as if you'd done the modules before it.",
+                         "▶ Open the lesson", lambda: self.go("view-lesson"))
+        self.ask_agree(f"Rebuild {r['name']}?", f"{r['name']} and its disks are deleted, with its save points, and a "
+                       "fresh one is built from the system image (a few minutes; asks for sudo).\n\nYour progress in "
+                       "the lessons is kept.", "🧱 Rebuild", run)
+
+    def do_vm_details(self) -> None:
+        r = self.vm_selected(need_built=False)
+        if not r:
+            return
+        lines = [f"{r['name']}   {r['state']}", f"Address: {r['ip']}   (log in: ./lab-ssh.sh {r['vm']}, user lab, "
+                 f"password {PASSWORD})", f"Memory: {r['mem_mb'] or '?'} MB   CPUs: {r['vcpus'] or '?'}", "",
+                 "Disks:"] + [f"  • {x}" for x in r["disks"] or ["(none)"]] + ["", "Save points:"] + \
+            [f"  • {s}" for s in r["snapshots"] or ["(none)"]]
+        self.show_text(f"🔍 {r['name']}", "\n".join(lines))
+
+    def do_vm_refresh(self) -> None:
+        self.refresh_vms()
+
+    # ----- 💿 OS images: the cache of system images -----
+    def refresh_images(self) -> None:
+        self.reload()
+        self.img_items = list(IMAGES)
+        t = self.query_one("#img-table", DataTable)
+        t.clear()
+        uses = self.cfg.get("image", DEFAULT_IMAGE) if self.cfg.get("store") else ""
+        for iid in self.img_items:
+            st = image_status(iid, self.cfg)
+            if self.img_busy == iid:
+                state = "⏳ working…"
+            elif st["cached"]:
+                state = "⬆ newer one out" if st["newer"] else "✅ yes"
+            elif st["partial"]:
+                state = f"⏸ {human(st['partial'])} so far"
+            else:
+                state = "—"
+            t.add_row(IMAGES[iid]["name"], state, human(st["size"]) if st["size"] else "—", when(st["at"]),
+                      when(st["verified"]) if st["cached"] else "—", "★ the lab" if iid == uses else "")
+        d = image_cache(self.cfg)
+        ok = cache_writable(self.cfg)
+        self.query_one("#img-summary", Static).update(
+            f"Image cache: [b]{esc(str(d))}[/b] · {human(_free(str(d)))} free"
+            + ("" if ok else "  [yellow](not made yet — the first ⬇ Download makes it, with sudo)[/yellow]")
+            + "\n[dim]Images are downloaded once and checked against the publisher's checksum. The modules are "
+              "written for Ubuntu 24.04.[/dim]")
+
+    def img_selected(self) -> str | None:
+        iid = self.table_row("img-table", getattr(self, "img_items", []))
+        if iid is None:
+            self.notify("Pick a system in the list first.", timeout=4)
+        return iid
+
+    def menu_img_table(self) -> None:
+        iid = self.img_selected()
+        if not iid:
+            return
+        info = IMAGES[iid]
+        self.push_screen(MenuModal([("⬇ Download", "img-download"), ("✔ Verify", "img-verify"),
+                                    ("🗑 Delete…", "img-delete")],
+                                   f"💿 {info['name']}\n[dim]{esc(info['note'])}[/dim]"),
+                         lambda v: v and getattr(self, "do_" + v.replace("-", "_"))())
+
+    def _img_ready(self) -> bool:
+        """The cache folder exists and is yours; if not, make it (once, with sudo)."""
+        if cache_writable(self.cfg):
+            return True
+        d = image_cache(self.cfg)
+        if d.is_dir():
+            c = cache_setup_cmds(self.cfg)[0]
+            self.result("💿 Image cache", False, f"{d} is there but isn't writable by you. Make it yours:\n\n  "
+                        f"sudo chown {c[4]}:{c[6]} {shlex.quote(str(d))}\n\n(or pick another folder: 📁 Cache "
+                        "folder…)")
+            return False
+        self.run_in_terminal(cache_setup_cmds(self.cfg), f"💿 Making the image cache folder {d}, owned by you (once; "
+                             "libvirt must be able to read it, so it's outside your home folder):")
+        return cache_writable(self.cfg)
+
+    def do_img_download(self) -> None:
+        iid = self.img_selected()
+        if not iid:
+            return
+        if self.img_busy:
+            self.notify("Already busy with one — ⏹ Stop it first.", timeout=5)
+            return
+        if not self._img_ready():
+            return
+        self.img_start(iid, "download")
+
+    def do_img_verify(self) -> None:
+        iid = self.img_selected()
+        if not iid:
+            return
+        if self.img_busy:
+            self.notify("Already busy with one — ⏹ Stop it first.", timeout=5)
+            return
+        if not image_path(iid, self.cfg).is_file():
+            self.notify("It isn't in the cache — ⬇ Download it.", timeout=5)
+            return
+        self.img_start(iid, "verify")
+
+    def img_start(self, iid: str, what: str) -> None:
+        self.img_busy = iid
+        self.img_stop.clear()
+        self.query_one("#img-progress").display = True
+        self.query_one("#img-bar", ProgressBar).update(total=100, progress=0)
+        self.query_one("#img-msg", Label).update(f"{IMAGES[iid]['name']}: starting…")
+        self.refresh_images()
+        self.img_worker(iid, what)
+
+    @work(thread=True, exclusive=True, group="images")
+    def img_worker(self, iid: str, what: str) -> None:
+        last = [0.0]
+
+        def progress(done: int, total: int, phase: str) -> None:
+            if time.time() - last[0] < 0.3:
+                return
+            last[0] = time.time()
+            self.call_from_thread(self._img_progress, iid, done, total, phase)
+        fn = download_image if what == "download" else verify_image
+        ok, msg = fn(iid, self.cfg, progress, self.img_stop)
+        self.call_from_thread(self._img_done, iid, ok, msg)
+
+    def _img_progress(self, iid: str, done: int, total: int, phase: str) -> None:
+        self.query_one("#img-bar", ProgressBar).update(total=total or None, progress=done)
+        word = "Downloading" if phase == "downloading" else "Checking"
+        self.query_one("#img-msg", Label).update(f"  {word} {IMAGES[iid]['name']}: {human(done)}"
+                                                 + (f" of {human(total)}" if total else ""))
+
+    def _img_done(self, iid: str, ok: bool, msg: str) -> None:
+        self.img_busy = ""
+        self.query_one("#img-progress").display = False
+        if self.view == "view-images":
+            self.refresh_images()
+        self.notify(f"{IMAGES[iid]['name']}: {msg}", severity="information" if ok else "warning", timeout=10)
+
+    def do_img_stop(self) -> None:
+        if not self.img_busy:
+            self.notify("Nothing is running.", timeout=3)
+            return
+        self.img_stop.set()
+
+    def do_img_newer(self) -> None:
+        cached = [i for i in IMAGES if image_path(i, self.cfg).is_file()]
+        if not cached:
+            self.notify("No images in the cache yet.", timeout=4)
+            return
+        self.notify("Asking the publishers…", timeout=3)
+        self.img_newer_worker(cached)
+
+    @work(thread=True, exclusive=True, group="images-newer")
+    def img_newer_worker(self, ids: list[str]) -> None:
+        res = {i: check_newer(i, self.cfg) for i in ids}
+        lines = [f"{IMAGES[i]['name']}: " + {True: "⬆ a newer one is out — ⬇ Download gets it",
+                                             False: "✔ the newest", None: "couldn't ask"}[v] for i, v in res.items()]
+        self.call_from_thread(self.result, "🔍 Newer images", True, "\n".join(lines))
+        self.call_from_thread(self.refresh_images)
+
+    def do_img_delete(self) -> None:
+        iid = self.img_selected()
+        if not iid:
+            return
+        st = image_status(iid, self.cfg)
+        if not st["cached"] and not st["partial"]:
+            self.notify("It isn't in the cache.", timeout=4)
+            return
+        if self.img_busy == iid:
+            self.notify("Stop it first (⏹ Stop).", timeout=4)
+            return
+
+        def go() -> None:
+            ok, msg = delete_image(iid, self.cfg)
+            self.notify(msg, severity="information" if ok else "error", timeout=8)
+            self.refresh_images()
+        self.ask("🗑 Delete from the cache?", f"{IMAGES[iid]['name']} ({human(st['size'] or st['partial'])}) is "
+                 "deleted from the image cache. VMs already made from it keep working; building the lab with it "
+                 "again downloads it again.", "🗑 Delete", go, "error")
+
+    def do_img_folder(self) -> None:
+        cur = str(image_cache(self.cfg))
+
+        def check(v: dict) -> str | None:
+            p = os.path.expanduser(v["dir"])
+            if not p.startswith("/"):
+                return "Type a full path (starting with /)."
+            if p.startswith(str(HOME) + "/"):
+                return ("A folder in your home folder can't be read by libvirt (it runs the VMs as another user). "
+                        "Pick one outside it, e.g. /var/lib/libvirt/images/ll101-images or /srv/ll101-images.")
+            return None
+
+        def go(v: dict | None) -> None:
+            if not v:
+                return
+            self.cfg["image_cache"] = os.path.expanduser(v["dir"]).rstrip("/")
+            save_cfg(self.cfg)
+            if self.cfg.get("store"):
+                write_lab(self.cfg)       # lab-up.sh reads the cache from its own settings
+            self.refresh_images()
+            self.notify("Image cache folder changed. Images in the old one stay there (delete them yourself if "
+                        "you don't need them).", timeout=10)
+        self.push_screen(FormModal("📁 Image cache folder", [
+            {"kind": "note", "value": "Where the system images are kept. libvirt must be able to read it, so not in "
+                                      "your home folder. It's made (owned by you) the first time you download."},
+            {"kind": "input", "id": "dir", "label": "Folder:", "value": cur},
+        ], "Save", "primary", check), go)
+
+    # ----- 🏗 lab setup: where the VMs go, what they run; build, remove -----
+    def refresh_setup(self) -> None:
+        self.reload()
+        self.query_one("#setup-status", Static).update(self.setup_text(None, None))
+        self.setup_worker()
+
+    @work(thread=True, exclusive=True, group="setup")
+    def setup_worker(self) -> None:
+        problems = preflight()
+        vms = lab_vms(self.cfg) if shutil.which("virsh") else []
+        self.call_from_thread(lambda: self.view == "view-setup" and
+                              self.query_one("#setup-status", Static).update(self.setup_text(problems, vms)))
+
+    def setup_text(self, problems: list[str] | None, vms: list[dict] | None) -> str:
+        c = self.cfg
+        lines = ["[b]The lab[/b]", ""]
+        if not c.get("store"):
+            lines += ["Not set up yet. [b]🏗 Set up the lab…[/b] asks where the VMs go and what they run, and writes "
+                      "the lab's scripts.", ""]
+        else:
+            img = IMAGES.get(c.get("image", DEFAULT_IMAGE), {})
+            kind = {"zvol": "ZFS zvols in", "btrfs": "a Btrfs subvolume:", "dir": "the folder"}.get(c["store_kind"], "")
+            lines += [f"Lab folder:   {esc(str(lab_dir(c)))}   [dim](the scripts and the SSH key)[/dim]",
+                      f"System:       {img.get('name', '?')}" + ("" if image_path(c.get('image', DEFAULT_IMAGE), c)
+                                                                 .is_file() else "  [dim](not in the image cache "
+                                                                                 "yet — building downloads it)[/dim]"),
+                      f"VM disks:     {kind} {esc(c['store'])}",
+                      f"Memory:       {c.get('ram', 1536)} MB per VM", ""]
+        if vms is None:
+            lines.append("[dim]Looking at this computer…[/dim]")
+        else:
+            lines.append("[b]The VMs[/b]   " + ("  ".join(f"{v['name']}: {self.state_icon(v['state'])} {v['state']}"
+                                                         for v in vms) or "—"))
+            lines += ["", "[b]This computer[/b]"]
+            lines += [f"[yellow]⚠ {esc(p)}[/yellow]" for p in problems or []] or \
+                ["✔ libvirt/KVM, virt-install, qemu-img, curl and ssh are all there, and you may use libvirt."]
+        return "\n".join(lines)
+
+    def do_setup_refresh(self) -> None:
+        self.refresh_setup()
+
+    def do_setup_form(self) -> None:
+        c = self.cfg
+        opts = storage_options()
+        self.setup_opts = opts
+        cur = next((str(i) for i, o in enumerate(opts) if o["where"] and o["where"] == c.get("store")), None)
+        if cur is None and c.get("store"):
+            cur = str(len(opts) - 1)        # their own folder
+        custom = c.get("store", "") if cur == str(len(opts) - 1) else ""
+        img_opts = [(f"{v['name']} — {v['note']}" + (" (in the cache)" if image_path(k, c).is_file() else ""), k)
+                    for k, v in IMAGES.items()]
+        fields = [
+            {"kind": "note", "value": "Two small VMs, [b]server[/b] and [b]client[/b], on a private network only "
+                                      "this computer can reach. About 6 GB of disk is used (up to 34 GB if they "
+                                      "fill up)."},
+            {"kind": "input", "id": "dir", "label": "Lab folder (its scripts and SSH key):",
+             "value": str(lab_dir(c))},
+            {"kind": "select", "id": "image", "label": "System in the VMs:", "value": c.get("image", DEFAULT_IMAGE),
+             "options": img_opts},
+            {"kind": "select", "id": "store", "label": "Where the VMs' disks go (there's no default — pick one):",
+             "value": cur or "", "options": [("— pick one —", "")] + [(o["label"], str(i)) for i, o in enumerate(opts)]},
+            {"kind": "input", "id": "custom", "label": "…if you picked 'Another folder': which one",
+             "value": custom, "placeholder": "/srv/ll101-vms"},
+            {"kind": "select", "id": "ram", "label": "Memory per VM:", "value": str(c.get("ram", 1536)),
+             "options": [("1.5 GB (enough for every module)", "1536"), ("2 GB", "2048"), ("3 GB", "3072")]},
+        ]
+
+        def where_of(v: dict) -> tuple[str, str]:
+            o = opts[int(v["store"])]
+            return o["kind"], (o["where"] or os.path.expanduser(v["custom"]).rstrip("/"))
+
+        def check(v: dict) -> str | None:
+            if not v["store"]:
+                return "Pick where the VMs' disks go."
+            if not os.path.expanduser(v["dir"]).startswith("/"):
+                return "The lab folder: a full path, please."
+            kind, where = where_of(v)
+            if not where.startswith("/") and kind != "zvol":
+                return "Type the folder for the disks (a full path)."
+            if v["image"] != DEFAULT_IMAGE and not self.cfg.get("_warned_image"):
+                self.cfg["_warned_image"] = True
+                return (f"Note: the modules are written for {IMAGES[DEFAULT_IMAGE]['name']}; with "
+                        f"{IMAGES[v['image']]['name']} some steps and checks won't work. Press the button again to "
+                        "use it anyway.")
+            return None
+
+        def go(v: dict | None) -> None:
+            self.cfg.pop("_warned_image", None)
+            if not v:
+                return
+            kind, where = where_of(v)
+            free = opts[int(v["store"])]["free"] if opts[int(v["store"])]["where"] else _free(where)
+            built = any(r["exists"] for r in lab_vms(self.cfg)) if shutil.which("virsh") else False
+
+            def write() -> None:
+                self.cfg.update(dir=os.path.expanduser(v["dir"]).rstrip("/"), store_kind=kind, store=where,
+                                ram=int(v["ram"]), image=v["image"])
+                save_cfg(self.cfg)
+                d = write_lab(self.cfg)
+                self.refresh_setup()
+                if built:
+                    self.result("🏗 Lab setup", True, f"The scripts in {d} are updated. The VMs you have keep running "
+                                "as they are; a new system or memory size is used when a VM is (re)built.")
+                else:
+                    self.ask("🏗 The lab is set up", f"Its scripts are in {d} — plain bash you can read and run "
+                             "without this app.\n\nBuild the VMs now? It asks for your sudo password, downloads the "
+                             "system image once (if it isn't in the cache) and takes 10–20 minutes the first time.",
+                             "▶ Build it now", self.do_setup_up, "success")
+            warn = []
+            if free is not None and free < 10 * 1024 ** 3:
+                warn.append(f"Only {human(free)} is free there — the lab wants at least 10 GB.")
+            if built and self.cfg.get("store") and (kind, where) != (self.cfg.get("store_kind"), self.cfg.get("store")):
+                warn.append(f"Your VMs' disks are in {self.cfg['store']}. With new scripts, removing the lab won't "
+                            "find them any more — 🧹 Remove the lab first, then set it up again.")
+            if warn:
+                self.ask("⚠ Are you sure?", "\n\n".join(warn), "Use it anyway", write, "warning")
+            else:
+                write()
+        self.push_screen(FormModal("🏗 Set up the lab", fields, "Write the scripts", "success", check), go)
+
+    def do_setup_up(self) -> None:
+        d = lab_dir(self.cfg)
+        if not (d / "lab-up.sh").exists():
+            self.do_setup_form()
+            return
+        problems = preflight()
+        if problems:
+            self.result("🏗 Not yet", False, "This computer needs something first:\n\n" + "\n\n".join(problems))
+            return
+        self.cfg = load_cfg()
+        write_lab(self.cfg)          # the scripts of this version (and the image cache folder in use)
+        ok = self.run_in_terminal([["bash", "lab-up.sh"]], "🏗 Building / starting the lab (lab-up.sh). It asks for "
+                                  "your sudo password; the first build takes 10–20 minutes.", str(d))
+        self.refresh_setup()
+        if ok:
+            self.notify("The lab is up. ▶ Continue learning!", timeout=8)
+
+    def do_setup_down(self) -> None:
+        d = lab_dir(self.cfg)
+        if not (d / "lab-down.sh").exists():
+            self.notify("There's no lab to remove.", timeout=4)
+            return
+
+        def go() -> None:
+            self.run_in_terminal([["bash", "lab-down.sh"]], "🧹 Removing the lab's VMs, their disks and their "
+                                 "network:", str(d))
+            self.refresh_setup()
+        self.ask_agree("Remove the lab?", "ll-server and ll-client are deleted, with their disks, save points and "
+                       "everything you did on them, and the lab network.\n\nKept: your progress, the lab's "
+                       "scripts and the image cache. ▶ Build / Start the lab makes fresh VMs.", "🧹 Remove", go)
+
+    def do_setup_scripts(self) -> None:
+        d = lab_dir(self.cfg)
+        f = d / "lab-up.sh"
+        if not f.exists():
+            self.notify("Not set up yet — 🏗 Set up the lab…", timeout=4)
+            return
+        self.show_text("📜 The lab's scripts", f"They're in {d}:\n\n  ./lab-up.sh          build the VMs, or start "
+                       "them\n  ./lab-down.sh        remove them (./lab-down.sh client: just that one)\n  "
+                       "./lab-ssh.sh server  log in\n\n──── lab-up.sh ────\n\n" + f.read_text())
+
+    # ----- ⬆ updates -----
+    def refresh_updates(self) -> None:
+        i = self.update_info
+        lines = [f"[b]This version:[/b] {APP_VERSION}   [dim]({esc(str(SCRIPT))})[/dim]",
+                 "[dim]This copy is a git clone: updating runs git pull.[/dim]" if git_checkout() else "", ""]
+        if not i:
+            lines.append("Not checked yet — 🔍 Check now.")
+        elif i.get("error"):
+            lines.append(f"[yellow]Couldn't check: {esc(i['error'])}[/yellow]")
+        elif i.get("newer"):
+            lines += [f"[b green]⬆ Version {i['latest']} is out.[/b green]  ⬆ Install the update.", "",
+                      "[b]What's new[/b]", "", esc(i.get("changelog") or "(no notes)")]
+        else:
+            lines.append(f"✔ You have the newest version (checked {when(i.get('at'))}).")
+        n_upd = sum(r["state"] == "update" for r in module_rows(self.mods, self.catalog, self.prog))
+        if n_upd:
+            lines += ["", f"🧩 {n_upd} installed module(s) have a newer version — 🧩 Modules › ⬆ Update."]
+        self.query_one("#upd-status", Static).update("\n".join(lines))
+        self.query_one("#upd-install", Button).disabled = not i.get("newer")
+
+    def do_upd_check(self) -> None:
+        self.query_one("#upd-status", Static).update("[dim]Asking GitHub…[/dim]")
+        self.bg_update_check()
+
+    def do_upd_install(self) -> None:
+        i = self.update_info
+        if not i.get("newer"):
+            return
+        self.ask("⬆ Install the update?", f"learn-linux-101 {APP_VERSION} → {i['latest']}. "
+                 + ("This copy is a git clone, so it runs git pull." if git_checkout() else
+                    f"The current version is kept as {SCRIPT.name}.bak-{APP_VERSION}.")
+                 + " Then restart the app to use it.", "⬆ Install", self.upd_install_worker, "success")
+
+    @work(thread=True, exclusive=True, group="update")
+    def upd_install_worker(self) -> None:
+        ok, msg = install_update(self.update_info.get("latest", ""))
+        self.call_from_thread(self._upd_installed, ok, msg)
+
+    def _upd_installed(self, ok: bool, msg: str) -> None:
+        if ok:
+            self.update_info = {}
+            self.query_one("#top-update", Button).set_class(True, "hidden")
+            self.ask("⬆ Updated", msg + "\n\nRestart now to use the new version?", "🔁 Restart", self.do_upd_restart,
+                     "success")
+        else:
+            self.result("⬆ Update", False, msg)
+        self.refresh_updates()
+
+    def do_upd_restart(self) -> None:
+        self.exit(return_code=75)      # main() starts the script again
+
+
+# =========================================================================================
+# --- START ---
+# =========================================================================================
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="learn-linux-101", description="Learn Linux by doing, on practice VMs.")
-    p.add_argument("--version", action="version", version=VERSION)
+    p = argparse.ArgumentParser(prog="learn-linux-101", description="Learn Linux by doing, on practice VMs. "
+                                "Without a command: the app.")
     sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("setup", help="where the VMs go and how big; writes the lab's scripts")
-    sub.add_parser("up", help="build the VMs (first time) or start them")
-    s = sub.add_parser("start", help="work through a module (default: the next one)")
-    s.add_argument("module", nargs="?")
-    sub.add_parser("modules", help="the modules and your progress")
-    s = sub.add_parser("ssh", help="log in to a VM")
-    s.add_argument("vm", nargs="?", default="server")
-    s = sub.add_parser("down", help="remove the VMs and their disks")
-    s.add_argument("--all", action="store_true", help="also the downloaded image")
+    s = sub.add_parser("ssh", help="log in to a VM (server or client)")
+    s.add_argument("vm", nargs="?", default="server", choices=list(VMS))
+    sub.add_parser("up", help="build the VMs (first time) or start them — runs lab-up.sh")
+    s = sub.add_parser("down", help="remove the VMs and their disks — runs lab-down.sh")
+    s.add_argument("--all", action="store_true", help="also the copy of the system image next to them")
     a = p.parse_args(argv)
-    fn = {"setup": cmd_setup, "up": cmd_up, "start": cmd_start, "modules": cmd_modules, "ssh": cmd_ssh,
-          "down": cmd_down}.get(a.cmd, cmd_menu)
-    try:
-        return fn(a) or 0
-    except KeyboardInterrupt:
-        print("\nStopped. Progress is kept.")
-        return 130
+    d = lab_dir()
+    if a.cmd:
+        script = {"ssh": "lab-ssh.sh", "up": "lab-up.sh", "down": "lab-down.sh"}[a.cmd]
+        if not (d / script).exists():
+            print("The lab isn't set up yet: start the app (./learn-linux-101.py) › 🏗 Lab Setup.")
+            return 1
+        args = [a.vm] if a.cmd == "ssh" else (["--all"] if a.cmd == "down" and a.all else [])
+        return subprocess.run(["bash", script, *args], cwd=str(d)).returncode
+    app = LearnLinuxApp()
+    app.run()
+    if app.return_code == 75:          # ⬆ Updates › Restart
+        os.execv(sys.executable, [sys.executable, str(SCRIPT)])
+    return app.return_code or 0
 
 
 if __name__ == "__main__":

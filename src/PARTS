@@ -1,0 +1,20 @@
+# The pieces of learn-linux-101.py, in order: file<TAB>its first line with letters in it (tools/build.py)
+lib/00_header_bootstrap.py	#!/usr/bin/env python3
+lib/01_paths_progress.py	# --- PATHS, SETTINGS & PROGRESS ---
+lib/02_modules.py	# --- LAB MODULES: one TOML file each (format: modules/README.md); installed and removed one by one ---
+lib/03_images.py	# --- 💿 OS IMAGES: the cloud images the VMs are made from, downloaded once into a cache and checked ---
+lib/04_lab_scripts.py	# --- 🏗 THE LAB'S SCRIPTS: plain bash (lab-up.sh, lab-down.sh, lab-ssh.sh) you can read and run without the app ---
+lib/05_vms.py	# --- 🖥 THE LAB'S VMs: state, start/stop, save points, memory & CPUs, logging in, running checks ---
+lib/06_updates.py	# --- ⬆ UPDATES: a newer learn-linux-101 from GitHub (and newer versions of installed modules) ---
+lib/07_dialogs.py	# --- DIALOGS: forms, menus, confirmations, text ---
+lib/08_help.py	# --- ❓ HELP: one text per page (❓ Help or F1) ---
+app/00_app_core.py	class LearnLinuxApp(App):
+app/01_home.py	    # ----- 🏠 home -----
+app/02_lesson.py	    # ----- ▶ lesson: the exercise you're on, checked every few seconds -----
+app/03_progress.py	    # ----- 📈 progress: every module, how far, where you left off -----
+app/04_modules.py	    # ----- 🧩 modules: install, update and remove them one by one -----
+app/05_vms.py	    # ----- 🖥 lab VMs: only ll-server and ll-client -----
+app/06_images.py	    # ----- 💿 OS images: the cache of system images -----
+app/07_setup.py	    # ----- 🏗 lab setup: where the VMs go, what they run; build, remove -----
+app/08_updates.py	    # ----- ⬆ updates -----
+main.py	# --- START ---

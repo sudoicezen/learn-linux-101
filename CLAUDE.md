@@ -20,6 +20,13 @@ A Textual app laid out like its sister project **backupmanager** (whose practice
   (typed "I agree" before anything that deletes). Helpers: `self.ask`, `self.ask_agree`, `self.result`,
   `self.show_text`, `self.run_in_terminal` (suspends the app; for sudo / lab-up.sh), `self.ssh_into`.
   Background work: `@work(thread=True, …)` + `self.call_from_thread`.
+- **The app is feature-frozen (owner's decision, 2026-12-08).** The modules are the product; the TUI is a
+  convenience. Fix bugs, but add nothing to the app unless it makes a module better. Time goes to a real run of
+  the lab and to modules 3–10.
+- Plain terminal: `start [N]`, `modules` (`src/lib/09_cli.py`), plus `ssh`, `up`, `down` — these skip the
+  Textual bootstrap and run without Textual (stand-in classes in the header when the import fails). Keep the
+  lesson working there too: engine logic belongs in `src/lib/`, shared by the app and the CLI
+  (e.g. `modules_for_catchup`).
 - Data: settings `~/.config/learn-linux-101/config.json`; progress `…/progress.json` (done, modules, touched =
   where they left off, current, broken); catalog cache `…/catalog.json`; installed modules
   `~/.local/share/learn-linux-101/modules/`; lab folder (scripts + SSH key) `~/learn-linux-101-lab`; image cache
@@ -39,7 +46,7 @@ A Textual app laid out like its sister project **backupmanager** (whose practice
 - `python -m pytest -q tests` (needs `textual pytest`; `LL101_OFFLINE=1` is set by conftest — no network):
   `test_modules.py` (format, valid bash, Module 1's checks for real — only with CI=1 / LL101_REAL_LINUX=1, it
   changes real users), `test_engine.py` (lab scripts for every store and image, checksum parsing, image
-  download/resume/verify with fakes, install/update/remove, progress, build/split), `test_app.py` (every page
+  download/resume/verify with fakes, install/update/remove, progress, build/split), `test_cli.py` (plain-terminal lesson with fake VMs; runs with Textual blocked), `test_app.py` (every page
   and every button with fake VMs; working through Module 1 in the lesson page; removing a module keeps progress).
 - GitHub Actions: build --check, compile, tests.
 

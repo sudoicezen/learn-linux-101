@@ -7,6 +7,8 @@ purpose for you to fix. Nothing touches your own system except the VMs, their di
 cache.
 
     ./learn-linux-101.py              the app (start here)
+    ./learn-linux-101.py start [N]    do a module in this terminal, no app (no Textual needed)
+    ./learn-linux-101.py modules      the modules and your progress, no app
     ./learn-linux-101.py ssh server   log in to a VM (or: client) without the app
     ./learn-linux-101.py up | down    build/start the VMs, or remove them, without the app
 
@@ -21,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.07.4"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.08.1"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -111,13 +113,18 @@ def _bootstrap_textual() -> None:
     sys.exit(1)
 
 
-_bootstrap_textual()
+# The plain-terminal commands work without Textual (on a bare server, or when it won't install).
+CLI_COMMANDS = ("start", "modules", "ssh", "up", "down")
+_ARGS = [a for a in sys.argv[1:] if not a.startswith("-")]
+if not (_ARGS and _ARGS[0] in CLI_COMMANDS):
+    _bootstrap_textual()
 sys.argv = [a for a in sys.argv if a != "--bootstrapped"]
 
 import argparse
 import hashlib
 import json
 import re
+import select
 import shlex
 import socket
 import threading
@@ -126,15 +133,38 @@ import tomllib
 import urllib.request
 from datetime import datetime
 
-from rich.text import Text
-from textual import events, work
-from textual.app import App, ComposeResult
-from textual.binding import Binding
-from textual.containers import Container, Horizontal, Vertical, VerticalScroll
-from textual.markup import escape as esc
-from textual.screen import ModalScreen
-from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, Footer, Header, Input, Label, Markdown,
-                             ProgressBar, Select, Static)
+try:
+    from rich.text import Text
+    from textual import events, work
+    from textual.app import App, ComposeResult
+    from textual.binding import Binding
+    from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+    from textual.markup import escape as esc
+    from textual.screen import ModalScreen
+    from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, Footer, Header, Input, Label,
+                                 Markdown, ProgressBar, Select, Static)
+    HAVE_TEXTUAL = True
+except ImportError:    # only a plain-terminal command gets here: stand-ins so the app's classes can be defined
+    HAVE_TEXTUAL = False
+
+    class _NoTextual:
+        def __init__(self, *_a, **_k) -> None:
+            pass
+
+        def __class_getitem__(cls, _item):
+            return cls
+
+    Text = App = Binding = Container = Horizontal = Vertical = VerticalScroll = ModalScreen = _NoTextual
+    Button = Checkbox = ContentSwitcher = DataTable = Footer = Header = Input = Label = _NoTextual
+    Markdown = ProgressBar = Select = Static = _NoTextual
+    events = ComposeResult = None
+
+    def work(*_a, **_k):
+        return lambda f: f
+
+    def esc(s: str) -> str:
+        return s
+
 
 # Debian/Ubuntu give non-root users a PATH without the sbin folders, where zfs lives.
 for _sbin in ("/usr/local/sbin", "/usr/sbin", "/sbin"):

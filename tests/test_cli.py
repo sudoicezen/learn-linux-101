@@ -1,0 +1,94 @@
+"""The plain-terminal lesson (start, modules): fake VMs, typed input, and without Textual at all."""
+import io
+import os
+import subprocess
+import sys
+
+import pytest
+from conftest import MODS, ROOT
+
+M1 = MODS[0]
+
+
+@pytest.fixture
+def lab(ll, tmp_path, monkeypatch):
+    """Module 1 installed, the lab 'built', no windows; run_on: the VMs answer (state['up']), checks exit state['rc']."""
+    (tmp_path / "lab").mkdir()
+    (tmp_path / "lab" / "id_lab").write_text("key")
+    (tmp_path / "modules").mkdir()
+    (tmp_path / "modules" / "01.toml").write_bytes(open(M1["_file"], "rb").read())
+    monkeypatch.setattr(ll, "graphical", lambda: False)
+    calls, state = [], {"rc": 0, "up": True}
+
+    def fake_run_on(vm, script, cfg=None, timeout=60):
+        calls.append((vm, script))
+        if script == "true":                          # reachable()
+            return (0 if state["up"] else 255), ""
+        return state["rc"], ""
+    monkeypatch.setattr(ll, "run_on", fake_run_on)
+    return ll, calls, state
+
+
+def typed(monkeypatch, text):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(text))
+
+
+def test_start_works_through_module_1(lab, monkeypatch, capsys):
+    ll, calls, _state = lab
+    typed(monkeypatch, "c\n" * 40)
+    assert ll.cli_start() == 0
+    p = ll.load_progress()
+    assert M1["id"] in p["modules"] and not p["broken"]
+    assert all(ll.ex_key(M1, e) in p["done"] for e in M1["exercise"])
+    bf = next(e for e in M1["exercise"] if e.get("kind") == "breakfix")
+    assert any(script == bf["break"].get(vm) for vm, script in calls)        # the break-fix really broke something
+    out = capsys.readouterr().out
+    assert "done! 🎉" in out and "Module 2" not in out.split("done! 🎉")[0][-40:]
+
+
+def test_quit_keeps_the_place_and_start_carries_on(lab, monkeypatch, capsys):
+    ll, _calls, state = lab
+    state["rc"] = 1                                   # nothing done on the VMs yet
+    typed(monkeypatch, "h\nq\n")
+    assert ll.cli_start("1") == 0
+    p = ll.load_progress()
+    assert p["current"] == {"module": M1["id"], "exercise": M1["exercise"][0]["id"]} and not p["done"]
+    assert "Hint" in capsys.readouterr().out
+    # done in the app (or by hand) meanwhile: the next start opens the second exercise
+    ll.mark_done(p, M1, M1["exercise"][0])
+    ll.save_progress(p)
+    state["rc"] = 0
+    typed(monkeypatch, "q\n" * 3)
+    monkeypatch.setattr(ll, "_cli_exercise", lambda m, i, cfg, prog: (seen.append(i), "quit")[1])
+    seen = []
+    assert ll.cli_start() == 0 and seen == [1]
+
+
+def test_start_needs_the_lab_and_the_vms(lab, tmp_path, monkeypatch, capsys):
+    ll, _calls, state = lab
+    state["up"] = False
+    assert ll.cli_start() == 1 and "not answering" in capsys.readouterr().out
+    (tmp_path / "lab" / "id_lab").unlink()
+    assert ll.cli_start() == 1 and "isn't built" in capsys.readouterr().out
+    assert ll.cli_start("99") == 1 and "no module 99" in capsys.readouterr().out
+
+
+def test_modules_lists_installed_and_available(lab, capsys):
+    ll, _calls, _state = lab
+    ll._write_json(ll.CATALOG_CACHE, ll.local_catalog())
+    assert ll.cli_modules() == 0
+    out = capsys.readouterr().out
+    assert "▶   1." in out and "Not installed yet" in out and "2. Files & text" in out
+
+
+def test_plain_commands_run_without_textual(tmp_path):
+    """No Textual, no rich: `modules` and `start` still work (and don't try to install anything)."""
+    env = dict(os.environ, HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path / "c"), XDG_DATA_HOME=str(tmp_path / "d"),
+               LL101_MODULES=str(ROOT / "modules"))
+    code = ("import runpy, sys; sys.modules.update(textual=None, rich=None); sys.argv = ['ll', sys.argv[1]]; "
+            "runpy.run_path(%r, run_name='__main__')" % str(ROOT / "learn-linux-101.py"))
+    r = subprocess.run([sys.executable, "-c", code, "modules"], capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 0 and "1. Introduction" in r.stdout, r.stderr
+    r = subprocess.run([sys.executable, "-c", code, "start"], capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 1 and "isn't built" in r.stdout, r.stderr
+    assert not (tmp_path / "c" / "learn-linux-101" / "venv").exists()

@@ -8,6 +8,7 @@ lib/05_vms.py	# --- 🖥 THE LAB'S VMs: state, start/stop, save points, memory &
 lib/06_updates.py	# --- ⬆ UPDATES: a newer learn-linux-101 from GitHub (and newer versions of installed modules) ---
 lib/07_dialogs.py	# --- DIALOGS: forms, menus, confirmations, text ---
 lib/08_help.py	# --- ❓ HELP: one text per page (❓ Help or F1) ---
+lib/09_cli.py	# --- ⌨ PLAIN TERMINAL: start, modules — the lesson without the app (no Textual needed) ---
 app/00_app_core.py	class LearnLinuxApp(App):
 app/01_home.py	    # ----- 🏠 home -----
 app/02_lesson.py	    # ----- ▶ lesson: the exercise you're on, checked every few seconds -----

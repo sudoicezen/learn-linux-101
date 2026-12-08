@@ -218,3 +218,19 @@ def module_text_for(entry: dict) -> dict | None:
     return parse_module(data, entry["file"])[0] if ok else None
 
 
+
+
+def modules_for_catchup(m: dict, installed: list[dict], cat: dict) -> tuple[list[dict], list[str]]:
+    """Every module before m, in order — installed, or read from the catalog (not installed) — for a catch-up.
+    → (modules, the ones that couldn't be read)."""
+    by_id = {x["id"]: x for x in installed}
+    need, missing = [], []
+    entries = sorted({e["id"]: e for e in cat.get("modules", [])}.values(), key=lambda e: e["number"])
+    known = {e["id"] for e in entries}
+    for e in entries:
+        if e["number"] >= m["number"]:
+            continue
+        mod = by_id.get(e["id"]) or module_text_for(e)
+        (need.append(mod) if mod else missing.append(f"module {e['number']}"))
+    need += [x for x in installed if x["number"] < m["number"] and x["id"] not in known]
+    return sorted(need, key=lambda x: x["number"]), missing

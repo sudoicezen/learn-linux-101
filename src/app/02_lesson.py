@@ -356,17 +356,7 @@
 
     @work(thread=True, exclusive=True, group="lesson-catchup")
     def lesson_catchup_worker(self, m: dict) -> None:
-        installed = {x["id"]: x for x in self.mods}
-        need, missing = [], []
-        ids = sorted({e["id"]: e for e in self.catalog.get("modules", [])}.values(), key=lambda e: e["number"])
-        known = {e["id"] for e in ids}
-        for e in ids:
-            if e["number"] >= m["number"]:
-                continue
-            mod = installed.get(e["id"]) or module_text_for(e)
-            (need.append(mod) if mod else missing.append(f"module {e['number']}"))
-        need += [x for x in self.mods if x["number"] < m["number"] and x["id"] not in known]
-        need.sort(key=lambda x: x["number"])
+        need, missing = modules_for_catchup(m, self.mods, self.catalog)
         if missing:
             self.call_from_thread(self.result, "🔧 Catch-up", False, "Couldn't read " + ", ".join(missing) +
                                   " (no internet?). Install those modules first, then try again.")

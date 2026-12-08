@@ -67,6 +67,17 @@ The lab is plain bash scripts in the lab folder (`~/learn-linux-101-lab` unless 
 `./lab-up.sh`, `./lab-down.sh [server|client] [--all]`, `./lab-ssh.sh server|client`. Or:
 `./learn-linux-101.py up | down | ssh server`.
 
+The lessons work without the app too — plain text in a terminal, no Textual needed (a bare server, SSH, tmux):
+
+| Command | |
+|---|---|
+| `./learn-linux-101.py start [N]` | do module N (default: where you left off); the checks tick off as you go |
+| `./learn-linux-101.py modules` | the modules and how far you are |
+
+Same modules, same checks, same progress as the app: switch between them whenever you like. While a lesson
+runs, type a letter and Enter: **h** hint · **s** solution · **c** check now · **t** a terminal into the VM ·
+**n** skip · **u** put a break-fix back · **q** quit.
+
 ## OS images
 
 The VMs are made from official cloud images, kept in a cache (`/var/lib/libvirt/images/ll101-images` — libvirt
@@ -106,6 +117,10 @@ module files, the lab scripts, the image cache, installing and removing modules,
 CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
+
+### 2026.12.08.1
+- ⌨ The lessons work without the app again: `./learn-linux-101.py start [N]` and `modules` run in a plain
+  terminal and don't need Textual. Same progress as the app.
 
 ### 2026.12.07.4
 - learn-linux-101 is now an app (Textual) with a home page and a menu, like backupmanager.

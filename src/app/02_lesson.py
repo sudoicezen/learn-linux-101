@@ -90,7 +90,8 @@
                     f"{s['done']}/{s['total']}" + ("   [green]✅ module done[/green]" if m["id"] in p["modules"] else ""))
         t = Text()
         t.append(f"{tag}: {e['title']}", style="bold")
-        t.append(f"   (on: {e.get('where', 'server')})" + ("   ✅ done" if done else ""), style="dim")
+        t.append("   ✅ done" if done else "", style="green")
+        t.append(f"\n🖥 Do this on: {e.get('where', 'server')}", style="bold yellow")
         t.append("\n\n")
         if self.lesson_idx == 0 and not done:
             t.append(reflow(fill(m["intro"])) + "\n\n", style="italic")
@@ -99,6 +100,8 @@
         t.append(fill(e["steps"]).rstrip() + "\n")
         if done and e.get("done"):
             t.append("\n✔ " + reflow(fill(e["done"])) + "\n", style="green")
+        if done and self.lesson_idx < len(m["exercise"]) - 1:
+            t.append("\n✔ The checks pass. Finish any steps that are left, then ▶ Next.\n", style="bold green")
         body.update(t)
         self.query_one("#lesson-text", VerticalScroll).scroll_home(animate=False)
         bf = e.get("kind") == "breakfix"
@@ -180,17 +183,19 @@
             return
         self.render_checks()
 
-    def exercise_done(self, m: dict, idx: int) -> None:
+    def exercise_done(self, m: dict, idx: int, advance: bool = False) -> None:
+        """Tick it off. The lesson stays on it (the checks can pass before the last steps are done) unless
+        advance (⏭ Skip): the learner moves on with ▶ Next when they've finished."""
         e = m["exercise"][idx]
         finished = mark_done(self.prog, m, e)
         save_progress(self.prog)
-        self.notify(f"✔ {e['title']} — done!" + (f"\n{fill(e['done']).strip()}" if e.get("done") else ""),
+        self.notify(f"✔ {e['title']} — the checks pass!\nFinish any steps that are left, then ▶ Next.",
                     timeout=10)
         if finished:
             self.render_lesson()
             self.module_finished(m)
             return
-        nxt = first_open(m, self.prog)
+        nxt = first_open(m, self.prog) if advance else None
         if nxt is not None:
             self.lesson_idx, self.lesson_results = nxt, []
             set_position(self.prog, m, m["exercise"][nxt])
@@ -263,9 +268,9 @@
         if e.get("check"):
             self.ask("⏭ Skip this exercise?", "It's marked done without being checked. Later exercises may "
                      "depend on what it sets up (🔧 Catch up… can do that for you).", "⏭ Skip it",
-                     lambda: self.exercise_done(m, self.lesson_idx), "warning")
+                     lambda: self.exercise_done(m, self.lesson_idx, advance=True), "warning")
         else:
-            self.exercise_done(m, self.lesson_idx)
+            self.exercise_done(m, self.lesson_idx, advance=True)
 
     def do_lesson_break(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()

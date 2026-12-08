@@ -64,10 +64,21 @@ client = '''…'''
 
 In any text or command, `{server_ip}`, `{client_ip}` and `{password}` are filled in.
 
-Rules of thumb:
+Rules of thumb (from the first real run of Module 1 — the learner may never have used a terminal):
 
-- Explain the idea before the command. Assume nothing beyond the earlier modules.
-- One command per step, with what it does. Point out the classic mistake before they make it.
+- Explain the idea before the command. Assume nothing beyond the earlier modules — not even how to use an
+  editor, a pager or Tab. Introduce a tool (nano, less, sudo -u …) the first time it's needed, with its keys.
+- One command per step. The explanation first, then the command on its own line, indented, with a blank line
+  above and below, so the two don't blend. Then what they should see (→ …).
+- Say WHERE, every time: a header line `── On: server · as: lab · in: ~/practice ──` at the start and wherever
+  the machine, the user or the folder changes, plus the prompt they should see. Every `su -` gets its own
+  `exit` step, and the next block says which prompt to check. Prefer `sudo -u NAME command` for one command as
+  someone else.
+- `where` names every VM the exercise uses ("server, then client").
+- Checks look at the final RESULT of the exercise, where possible its last steps. (The lesson no longer moves on
+  by itself when they pass, but an early tick still confuses.)
+- Don't promise output you haven't seen on the real VM (an error that won't appear, an exact listing).
+- Point out the classic mistake before they make it.
 - Checks look at the *result* (the file, the setting, the service), not at which command was typed.
 - The break-fix uses what this module taught, and has one clear cause.
 - `catchup` must be safe to run twice.

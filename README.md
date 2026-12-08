@@ -94,7 +94,7 @@ must be able to read it) so they're downloaded once:
 
 | # | Module | Time |
 |---|---|---|
-| 1 | **Introduction** — your way around, users and groups, file permissions and a shared folder, network settings, installing software, a basic firewall. 💥 *"We can't get into the team folder!"* | 1–2 h |
+| 1 | **Introduction** — your way around, files and nano, users and groups, file permissions and a shared folder, network settings, installing software, a basic firewall. 💥 *"We can't get into the team folder!"* | 2–3 h |
 | 2 | **Files & text** — find files, grep, pipes, nano and vim, links, archives and a restore test. 💥 *"The website is down!"* | 1–2 h |
 | 3 | Users & security — sudo, password rules, SSH keys, safer SSH | coming |
 | 4 | Software & services — packages, systemd, logs | coming |
@@ -117,6 +117,16 @@ module files, the lab scripts, the image cache, installing and removing modules,
 CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
+
+### 2026.12.08.2
+- Module 1 rewritten after its first real run: written for someone who's never used a terminal. Every exercise
+  says which machine, which user and which folder; commands stand apart from the explanations; reading the
+  prompt, paths and moving around get their own exercise; nano and less are taught before they're used; users,
+  groups, permissions and owners go deeper (sudo -u, chown); hostname and DNS are separate exercises, with
+  netplan try explained step by step. 2–3 hours now.
+- The lesson no longer jumps to the next exercise as soon as the checks pass: it ticks it off and waits until
+  you've done the rest (▶ Next in the app, Enter in the plain terminal).
+- The exercise shows which VM to work on in big letters.
 
 ### 2026.12.08.1
 - ⌨ The lessons work without the app again: `./learn-linux-101.py start [N]` and `modules` run in a plain

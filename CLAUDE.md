@@ -52,8 +52,10 @@ A Textual app laid out like its sister project **backupmanager** (whose practice
 
 ## Modules — each 1–2 hours, each builds on the one before
 
-1. ✅ Introduction — terminal, users, groups/sudo, permissions, shared folder (setgid), network (hostname,
-   /etc/hosts, DNS via netplan try), apt (nginx), ufw basics. 💥 team folder's group changed.
+1. ✅ Introduction (2–3 h, rewritten after the owner's first real run) — the prompt and paths, files + nano/less,
+   users (su -/exit), groups/sudo, permissions & owners (/tmp/secret.txt, sudo -u, chown), shared folder
+   (setgid), hostname + /etc/hosts, DNS via netplan try, apt (nginx), ufw. 💥 team folder's group changed.
+   How lessons must be written (where/who/which folder every time, tools taught before use): modules/README.md.
 2. ✅ Files & text — find, less/head/tail, grep, pipes (nginx access log), nano/vim, links, tar + restore test.
    💥 nginx's sites-available/default renamed → broken sites-enabled symlink.
 3. Users & security — sudo/sudoers, password rules, SSH keys, safer SSH

@@ -87,7 +87,8 @@ def test_every_page_and_button(app_env):
 
 
 def test_work_through_module_1(app_env):
-    """The lesson opens at module 1, ticks every exercise off as its checks pass, breaks and fixes the break-fix,
+    """The lesson opens at module 1, ticks every exercise off as its checks pass (and waits for ▶ Next), breaks
+    and fixes the break-fix,
     and remembers where you are."""
     calls = app_env
 
@@ -105,10 +106,16 @@ def test_work_through_module_1(app_env):
                 if e.get("kind") == "breakfix" and LL.ex_key(m, e) not in app.prog["broken"]:
                     app.lesson_run_fault(m, e, "break")
                     await settle(app, pilot)
+                idx = app.lesson_idx
                 app.lesson_tick(force=True)
                 await settle(app, pilot)
                 if m["id"] in app.prog["modules"]:
                     break
+                assert LL.ex_key(m, e) in app.prog["done"] and app.lesson_idx == idx, \
+                    "ticked off, but it waits for the learner (the checks can pass before the last steps)"
+                await close_modals(app, pilot)
+                app.do_lesson_next()
+                await settle(app, pilot)
             assert m["id"] in LL.load_progress()["modules"], "module 1 is done"
             assert any(s == m["exercise"][-1]["break"]["server"] for _vm, s in calls), "it really broke something"
             await close_modals(app, pilot)

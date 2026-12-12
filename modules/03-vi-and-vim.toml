@@ -1,0 +1,626 @@
+# learn-linux-101 — Module 3. The format is explained in modules/README.md.
+id = "03-vi-and-vim"
+number = 3
+title = "vi and vim: the editor on every server"
+time = "1–2 hours"
+about = "Modes, moving around, changing text, search and replace, visual blocks, several files, sudoedit and your own .vimrc."
+intro = '''
+vi is on almost every Linux and Unix machine ever made — including tiny rescue systems and a server's
+emergency mode, where nano often isn't. vim ("vi improved") is the version you'll usually meet. Commands such as
+visudo and crontab -e may open it for you. From module 4 on you'll edit settings files all the time, so this
+module makes you comfortable in it.
+
+vim feels strange at first because it has MODES: in NORMAL mode every key is a command, in INSERT mode keys are
+text. After an hour it turns into the fastest way to change a file over SSH.
+
+How this module checks your work: most exercises have you copy a real system file into ~/vim-lab and change
+the COPY. The check compares your copy with what the change should give — so any keys that get there pass. The real
+files are never touched.
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: switch between vim's modes, move by words, lines and line numbers, delete, copy, paste, change and
+undo, search and replace across a file, work with visual blocks, read other files and command output into a
+file, edit system files safely with sudoedit, set up your own ~/.vimrc — and recover work from a swap file after
+a dropped connection. Module 4 is about software and services: packages, systemd and logs.
+'''
+
+[[exercise]]
+id = "modes"
+title = "Modes: in, type, out"
+where = "server"
+intro = '''
+vim has three modes you'll use all the time:
+  • NORMAL mode — where vim starts. Keys are commands: move, delete, copy. Esc always brings you back here.
+  • INSERT mode — keys are text, like any editor. i gets you in ("insert").
+  • COMMAND-LINE mode — a colon (:) in normal mode opens a command line at the bottom: :w saves, :q quits.
+
+Module 2 showed you the way out. Now you'll do it on purpose, and learn the different ways to start typing.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Make a folder for this module's files:
+
+        mkdir ~/vim-lab
+
+  2. Go into it:
+
+        cd ~/vim-lab
+
+     Prompt:  lab@server:~/vim-lab$ . Every exercise in this module works in here.
+
+  3. Is vim installed? This prints its version (the first line is enough):
+
+        vim --version
+
+     "command not found"? Install it:  sudo apt install vim
+
+  4. Start a new file:
+
+        vim first.txt
+
+     You're in NORMAL mode. The ~ marks lines that don't exist yet.
+
+  5. Press  i  (-- INSERT -- at the bottom) and type these three lines, Enter after each:
+
+        Normal mode: keys are commands
+        Insert mode: keys are text
+        Command-line mode: starts with a colon
+
+  6. Press Esc (back to normal mode). Type  :w  and Enter — saved, and you're still in vim.
+
+  7. Ways into insert mode. Try each, typing a word and pressing Esc after it:
+       i = insert before the cursor · a = append after it · A = append at the END of the line
+       o = open a new line below · O = open a new line above
+
+  8. Now undo all of that: press  u  (in normal mode) until only your three lines are left.
+     u undoes one change at a time; Ctrl+R redoes.
+
+  9. Save and quit in one go:
+
+        :wq
+
+ 10. Check:
+
+        cat first.txt
+
+     Three lines. (If you see more, open it again, delete them with dd — next exercises — and :wq.)
+
+ 11. Optional, and worth it: vim comes with a 30-minute hands-on lesson. Run it now or later:
+
+        vimtutor
+
+     (Inside it, :q! leaves.)
+'''
+hint = "i to type, Esc to stop, u to undo. ~/vim-lab/first.txt should hold exactly your three lines. If it has extra lines: vim first.txt, move onto one, dd deletes it, :wq."
+solution = '''
+mkdir -p ~/vim-lab && cd ~/vim-lab
+printf 'Normal mode: keys are commands\nInsert mode: keys are text\nCommand-line mode: starts with a colon\n' > first.txt
+'''
+done = "Esc → normal mode; i, a, A, o, O → insert mode; : → a command. u undoes, Ctrl+R redoes."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/vim-lab/first.txt; test \"$(grep -c . $f)\" -eq 3 && grep -qi '^ *normal mode' $f && grep -qi '^ *insert mode' $f && grep -qi '^ *command-line mode' $f"
+says = "~/vim-lab/first.txt holds your three lines"
+
+[[exercise]]
+id = "moving"
+title = "Moving around without the arrow keys"
+where = "server"
+intro = '''
+The arrow keys work, but vim's own keys are faster because your hands stay where they are, and they can jump:
+by word, to the start or end of a line, to the top or bottom of the file, to a line number.
+
+You'll practise on a copy of /etc/passwd (the list of accounts from module 1). It's a copy — you can't harm the
+real one.
+'''
+steps = '''
+── On: server · as: lab · in: ~/vim-lab ──────────────────────────────────────
+
+  1. Copy the file to practise on:
+
+        cp /etc/passwd passwd
+
+  2. Open it:
+
+        vim passwd
+
+  3. In normal mode, try each of these keys a few times and watch the cursor:
+       h j k l   = left, down, up, right (j looks like an arrow down)
+       w  b  e   = next word, back a word, end of the word
+       0  $      = start of the line, end of the line
+       Ctrl+D  Ctrl+U = half a page down, half a page up
+
+  4. Jumps:
+       gg = first line · G = last line · :10 and Enter = line 10
+
+     Now make three changes. Each one: jump, A (append at the end of the line), type, Esc.
+
+  5. Go to the LAST line with  G , press  A , type   # last   and press Esc.
+
+  6. Go to the FIRST line with  gg , press  A , type   # first   and Esc.
+
+  7. Go to line 10: type  :10  and Enter. Press  A , type   # ten   and Esc.
+
+  8. Want to see line numbers while you work?  :set number  (and  :set nonumber  to hide them again).
+
+  9. Save and quit:
+
+        :wq
+
+ 10. Compare your copy with the real file. diff (module 2) shows only the lines that differ:
+
+        diff /etc/passwd passwd
+
+     → three changed lines: 1, 10 and the last one.
+'''
+hint = "G = last line, gg = first line, :10 = line 10; A starts typing at the end of the line; Esc when done. diff /etc/passwd passwd should show exactly lines 1, 10 and the last."
+solution = '''
+cd ~/vim-lab
+cp /etc/passwd passwd
+sed -i -e '1s/$/ # first/' -e '10s/$/ # ten/' -e '$s/$/ # last/' passwd
+'''
+done = "w b e by word, 0 $ in a line, gg G :N through the file — and A to type at the end of a line."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/vim-lab/passwd; o=/etc/passwd; n=$(wc -l < $o); sed -n 1p $f | grep -q '# *first *$' && sed -n 10p $f | grep -q '# *ten *$' && sed -n ${n}p $f | grep -q '# *last *$' && test $(wc -l < $f) -eq $n && diff <(sed -E 's/ *# *(first|ten|last) *$//' $f) $o >/dev/null"
+says = "~/vim-lab/passwd has # first, # ten and # last in the right places"
+
+[[exercise]]
+id = "changing"
+title = "Delete, copy, paste, change — and undo"
+where = "server"
+intro = '''
+In normal mode, d means delete, y means yank (vim's word for copy), c means change, p means paste. They combine
+with the moves you know: dw deletes a word, d$ to the end of the line, cw changes a word. Doubled, they work on
+the whole line: dd deletes it, yy copies it. A number in front repeats: 3dd deletes three lines.
+
+Two keys make this safe: u undoes, Ctrl+R redoes. And . (a dot) repeats your last change.
+'''
+steps = '''
+── On: server · as: lab · in: ~/vim-lab ──────────────────────────────────────
+
+  1. A fresh copy to work on:
+
+        cp /etc/passwd passwd2
+
+  2. Open it:
+
+        vim passwd2
+
+  3. Practise first, then undo it all:
+       x deletes the letter under the cursor · dd deletes the line · dw deletes a word
+       u undoes each one. Press u until the file is as it was (vim says "Already at oldest change").
+
+     Now the real changes:
+
+  4. Go to the top ( gg ) and delete the first THREE lines at once:
+
+        3dd
+
+  5. Copy the line the cursor is on now (it used to be line 4):
+
+        yy
+
+  6. Go to the last line ( G ) and paste it below:
+
+        p
+
+     (P pastes ABOVE the cursor.)
+
+  7. Back to the top ( gg ). The cursor is on the first word. Change it: type  cw , then  changed , then Esc.
+
+  8. Save and quit:
+
+        :wq
+
+  9. Compare with the real file:
+
+        diff /etc/passwd passwd2
+'''
+hint = "From the original: the first 3 lines deleted (gg 3dd), the new first line copied to the end (yy G p), and the first word of line 1 changed to 'changed' (gg cw changed Esc). Made a mess? Start again: cp /etc/passwd passwd2"
+solution = '''
+cd ~/vim-lab
+{ sed '1,3d' /etc/passwd | sed '1s/^[^:]*/changed/'; sed -n 4p /etc/passwd; } > passwd2
+'''
+done = "d delete, y yank, c change, p paste — plus a move (w, $) or doubled for a line (dd, yy). A number repeats, u undoes, . repeats the last change."
+[[exercise.check]]
+vm = "server"
+run = "diff <( { sed '1,3d' /etc/passwd | sed '1s/^[^:]*/changed/'; sed -n 4p /etc/passwd; } ) /home/lab/vim-lab/passwd2 >/dev/null"
+says = "~/vim-lab/passwd2: 3 lines gone, one copied to the end, the first word changed"
+
+[[exercise]]
+id = "search"
+title = "Search and replace"
+where = "server"
+intro = '''
+In a long settings file you don't scroll — you search. In normal mode / searches forward, ? backward, n jumps to
+the next match, N to the one before. * searches for the word under the cursor.
+
+To REPLACE, vim uses a command:  :%s/old/new/g  — % = every line, s = substitute, g = every match on the line
+(not just the first). Add c at the end and vim asks before each one. And :g/pattern/d deletes every line that
+matches.
+
+You'll practise on a copy of the web server's site settings from module 2.
+'''
+steps = '''
+── On: server · as: lab · in: ~/vim-lab ──────────────────────────────────────
+
+  1. Copy nginx's site file:
+
+        cp /etc/nginx/sites-available/default site.conf
+
+  2. Open it:
+
+        vim site.conf
+
+  3. Search for server_name: type  /server_name  and Enter. Press n a few times (it wraps around at the
+     end), then N to go back.
+
+  4. Every 80 (the web's port) becomes 8080:
+
+        :%s/80/8080/g
+
+     vim says how many it changed.
+
+  5. Now with c, so it asks each time. Change the "any name" _ into a real name:
+
+        :%s/server_name _/server_name lab.example/gc
+
+     It shows each match and asks "replace with server_name lab.example (y/n/a/q/l/^E/^Y)?" — press y.
+
+  6. Remove every comment line. :g/PATTERN/d deletes the lines that match; ^\s*# means "the line starts
+     with a #, maybe after some spaces":
+
+        :g/^\s*#/d
+
+     Much shorter now. (Too much gone? u undoes it in one go.)
+
+  7. Save and quit:
+
+        :wq
+
+  8. Compare with the real file:
+
+        diff /etc/nginx/sites-available/default site.conf
+'''
+hint = "Three changes: :%s/80/8080/g, then :%s/server_name _/server_name lab.example/gc (y), then :g/^\\s*#/d. If a replace ran twice (808080), u undoes. Start again with cp /etc/nginx/sites-available/default site.conf"
+solution = '''
+cd ~/vim-lab
+sed -E 's/80/8080/g; s/server_name _/server_name lab.example/g; /^[[:space:]]*#/d' /etc/nginx/sites-available/default > site.conf
+'''
+done = "/word and n to find, :%s/old/new/g to replace everywhere (c to confirm), :g/pattern/d to delete matching lines."
+[[exercise.check]]
+vm = "server"
+run = "diff <(sed -E 's/80/8080/g; s/server_name _/server_name lab.example/g; /^[[:space:]]*#/d' /etc/nginx/sites-available/default) /home/lab/vim-lab/site.conf >/dev/null"
+says = "~/vim-lab/site.conf: port 8080, server_name lab.example, no comment lines"
+
+[[exercise]]
+id = "visual"
+title = "Visual mode: select, then act"
+where = "server"
+intro = '''
+Sometimes it's easier to SELECT first and then say what to do. That's VISUAL mode:
+  • v selects letter by letter, V whole lines, Ctrl+V a BLOCK (a rectangle — columns across several lines).
+  • Move to grow the selection, then a command acts on it: d deletes, y copies, > indents, < un-indents.
+
+The block is the trick admins love: put a # in front of several lines at once to switch them off.
+'''
+steps = '''
+── On: server · as: lab · in: ~/vim-lab ──────────────────────────────────────
+
+  1. Copy the file that says which Linux this is:
+
+        cp /etc/os-release os-release
+
+  2. Open it:
+
+        vim os-release
+
+  3. Try  V  and press j a few times: whole lines light up. Esc cancels.
+
+  4. Comment out the first three lines with a block. Go to the top:  gg
+
+  5. Press  Ctrl+V  (-- VISUAL BLOCK -- at the bottom), then  jj  — the first letter of three lines.
+     (If Ctrl+V pastes in your terminal instead, Ctrl+Q does the same in vim.)
+
+  6. Press  I  (capital i: insert in front of the block), type  #  and press Esc.
+     The # appears on the first line at once — and on all three after Esc.
+
+  7. Indent the last two lines. Go to the last line:  G
+
+  8. Press  V , then  k  — two lines selected.
+
+  9. Press  >  — both move to the right.
+
+ 10. Save and quit:
+
+        :wq
+
+ 11. Look at the result:
+
+        cat os-release
+'''
+hint = "The first three lines start with # (gg, Ctrl+V, jj, I, #, Esc), the last two are indented (G, V, k, >), and nothing else changed. Start again: cp /etc/os-release os-release"
+solution = '''
+cd ~/vim-lab
+n=$(wc -l < /etc/os-release)
+sed -e '1,3s/^/#/' -e "$((n - 1)),\$s/^/\t/" /etc/os-release > os-release
+'''
+done = "v, V and Ctrl+V select; d, y, > and < act on the selection; Ctrl+V then I types in front of every line of the block."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/vim-lab/os-release; o=/etc/os-release; test \"$(head -3 $f | grep -c '^#')\" -eq 3 && test \"$(tail -2 $f | grep -c '^[[:space:]]')\" -eq 2 && diff <(sed -E '1,3s/^#//; s/^[[:space:]]+//' $f) $o >/dev/null"
+says = "~/vim-lab/os-release: 3 lines commented out, the last 2 indented"
+
+[[exercise]]
+id = "files"
+title = "Several files, and command output"
+where = "server"
+intro = '''
+vim can hold several files at once, and bring text in from other files and from commands:
+  • :split FILE shows another file in a second window above. Ctrl+W then w jumps between windows.
+  • :r FILE reads a whole file in below the cursor. :r !COMMAND reads in what a command prints.
+  • :wqa saves every changed file and quits everything ("all").
+
+Handy for notes and reports: the output of a command goes straight into your file, no copying by hand.
+'''
+steps = '''
+── On: server · as: lab · in: ~/vim-lab ──────────────────────────────────────
+
+  1. Start a new file:
+
+        vim report.txt
+
+  2. Press  i , type   Server report   and press Esc.
+
+  3. Read in what the command hostname prints — it lands below the cursor:
+
+        :r !hostname
+
+  4. Open your first file in a second window:
+
+        :split first.txt
+
+     Two windows now; the cursor is in first.txt. (vim reopens a file where you last left the cursor.)
+
+  5. Go to its first line with  gg , and copy that line:  yy
+
+  6. Jump to the other window: press Ctrl+W, then w.
+
+  7. Paste it below the hostname: go to the last line with  G , then  p .
+
+  8. Save everything and quit both windows:
+
+        :wqa
+
+  9. Check:
+
+        cat report.txt
+
+     Three lines: your title, the server's name, and the line from first.txt.
+
+Also good to know: :e FILE opens another file in the same window; :ls lists the files vim has open.
+'''
+hint = "Line 1 must be exactly: Server report. Then :r !hostname, and a line copied from first.txt (:split first.txt, yy, Ctrl+W w, G, p). :wqa saves and quits all."
+solution = '''
+cd ~/vim-lab
+printf 'Server report\n%s\n%s\n' "$(hostname)" "$(head -1 first.txt)" > report.txt
+'''
+done = ":r !command and :r file bring text in, :split shows two files, Ctrl+W w moves between them, :wqa saves and quits all."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/vim-lab/report.txt; test \"$(head -1 $f | sed 's/ *$//')\" = 'Server report' && grep -qxF \"$(hostname)\" $f && grep -qxFf <(grep . /home/lab/vim-lab/first.txt) $f"
+says = "~/vim-lab/report.txt has the title, the hostname and a line from first.txt"
+
+[[exercise]]
+id = "config"
+title = "Real settings files: EDITOR, sudoedit and your .vimrc"
+where = "server"
+intro = '''
+Three things make vim pleasant for real work:
+
+  • The EDITOR variable (variables: module 2). Programs that open "the editor" for you — sudoedit, crontab -e,
+    git and more — look at it. Set it once in ~/.bashrc, the file bash reads every time you log in.
+  • sudoedit, for system files. sudo vim /etc/… runs the WHOLE editor as root. sudoedit instead copies the file,
+    opens the copy in YOUR editor as you, and puts it back as root when you quit. Safer, and your settings work.
+  • ~/.vimrc, your own settings, read every time vim starts.
+'''
+steps = '''
+── On: server · as: lab · in: ~/vim-lab ──────────────────────────────────────
+
+── EDITOR ────────────────────────────────────────────────────────────────────
+
+  1. Which editor is set now?
+
+        echo $EDITOR
+
+     Probably nothing — then programs pick one themselves (on Ubuntu usually nano).
+
+  2. Open bash's settings file in vim:
+
+        vim ~/.bashrc
+
+  3. Go to the last line ( G ), open a new line below ( o ) and type:
+
+        export EDITOR=vim
+
+     export passes the variable on to every program you start. Esc, then  :wq .
+
+  4. bash reads ~/.bashrc when you log in. Read it NOW, in this window:
+
+        source ~/.bashrc
+
+  5. Check:
+
+        echo $EDITOR
+
+     → vim
+
+── sudoedit ──────────────────────────────────────────────────────────────────
+
+  6. /etc/motd is the "message of the day", shown when someone logs in. It belongs to root. Edit it
+     safely:
+
+        sudoedit /etc/motd
+
+     It opens in vim (thanks to EDITOR) — possibly empty. Press i, type:
+
+        Welcome to the lab server. Be nice.
+
+     Esc,  :wq . sudoedit copies it back into place.
+
+  7. Check:
+
+        cat /etc/motd
+
+     You should see it the next time you log in over SSH.
+
+── Your own ~/.vimrc ─────────────────────────────────────────────────────────
+
+  8. Make your settings file:
+
+        vim ~/.vimrc
+
+  9. Type these lines (i first). The first two keep vim's good default settings, which it otherwise skips
+     as soon as you have a .vimrc of your own:
+
+        unlet! skip_defaults_vim
+        source $VIMRUNTIME/defaults.vim
+        set number
+        set expandtab
+        set shiftwidth=4
+
+     number = show line numbers · expandtab = Tab types spaces · shiftwidth=4 = > indents by 4.
+     Esc,  :wq .
+
+ 10. Open any file to see the line numbers:
+
+        vim site.conf
+
+ 11. One more view while you're in there — show tabs (^I) and the ends of lines ($):
+
+        :set list
+
+     :set nolist hides them again. Leave with  :q .
+'''
+hint = "Three results: a line  export EDITOR=vim  in ~/.bashrc, a welcome line in /etc/motd (sudoedit /etc/motd), and  set number  in ~/.vimrc."
+solution = '''
+echo 'export EDITOR=vim' >> ~/.bashrc
+echo "Welcome to the lab server. Be nice." | sudo tee -a /etc/motd
+printf 'unlet! skip_defaults_vim\nsource $VIMRUNTIME/defaults.vim\nset number\nset expandtab\nset shiftwidth=4\n' > ~/.vimrc
+'''
+done = "EDITOR picks the editor programs open for you, sudoedit edits system files without running vim as root, ~/.vimrc holds your settings."
+[[exercise.check]]
+vm = "server"
+run = "grep -Eq '^\\s*export\\s+EDITOR=.*vim\\b' /home/lab/.bashrc"
+says = "~/.bashrc sets EDITOR to vim"
+[[exercise.check]]
+vm = "server"
+run = "grep -qi 'lab server' /etc/motd"
+says = "/etc/motd welcomes people to the lab server"
+[[exercise.check]]
+vm = "server"
+run = "grep -Eq '^\\s*set\\s+(number|nu)\\b' /home/lab/.vimrc"
+says = "~/.vimrc turns on line numbers"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "\"My SSH connection dropped in the middle of an edit!\""
+where = "server"
+intro = '''
+Earlier today someone (logged in as lab) was changing the demo app's settings in ~/vim-lab/app.conf when their
+SSH connection dropped. Nothing was saved. They'd changed several things — among them the port (9090) and the
+log level (debug) — and they're fairly sure they made a typo somewhere. They can't remember the rest.
+
+The team wants ALL of their changes back, without the typo (backups belong in /srv/backups). Recover the work,
+fix it, save it, and leave no mess behind. (Something on the server was set up when you
+started this exercise.)
+'''
+steps = '''
+── On: server · as: lab · in: ~/vim-lab ──────────────────────────────────────
+
+Where to start:
+
+  • What's in the folder — including hidden files (module 1)?
+
+        ls -la
+
+  • What does the saved file say?
+
+        cat app.conf
+
+  • Open it in vim and READ the message it shows before you press anything:
+
+        vim app.conf
+
+     vim keeps unsaved changes in a SWAP file next to the file. Its message offers:
+     [O]pen Read-Only, (E)dit anyway, (R)ecover, (D)elete it, (Q)uit, (A)bort.
+
+  • Once you've got the changes back: search (/) for the typo, fix it, save.
+
+  • vim doesn't delete the swap file after recovering. When the file is right and saved, remove it
+    yourself (or press D for Delete the next time vim asks).
+'''
+hint = "Press R (Recover) at vim's ATTENTION message: the unsaved changes come back. /backpus finds the typo; cw changes the word. :wq, then rm ~/vim-lab/.app.conf.swp"
+solution = '''
+cd ~/vim-lab
+vim -r app.conf          # recover: port 9090, log_level debug, workers = 4 — and backup_dir /srv/backpus
+                         # in vim: /backpus  cw backups  Esc  :wq
+rm .app.conf.swp
+'''
+done = "vim's swap file saved the work. R recovers it, but vim leaves the .swp behind — remove it once the file is right, or vim asks again every time."
+[exercise.break]
+server = '''
+command -v vim >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq vim
+d=/home/lab/vim-lab
+mkdir -p $d && chown lab:lab $d
+rm -f $d/.app.conf.sw?
+printf '# app.conf - settings for the demo app\nname = demo\nport = 8080\nlog_level = info\nbackup_dir = /srv/backups\n' > $d/app.conf
+chown lab:lab $d/app.conf
+# Edit as lab, push the unsaved changes into the swap file (:preserve), then kill vim like a dropped connection.
+cd $d && runuser -u lab -- env HOME=/home/lab timeout -s KILL 5 vim -N -u NONE -i NONE -es -c '%s/^port = 8080/port = 9090/' -c '%s/^log_level = info/log_level = debug/' -c '%s/backups/backpus/' -c 'call append(line("$"), "workers = 4")' -c preserve -c 'sleep 30' app.conf </dev/null
+test -e $d/.app.conf.swp
+'''
+[exercise.undo]
+server = '''
+d=/home/lab/vim-lab
+printf '# app.conf - settings for the demo app\nname = demo\nport = 9090\nlog_level = debug\nbackup_dir = /srv/backups\nworkers = 4\n' > $d/app.conf
+chown lab:lab $d/app.conf
+rm -f $d/.app.conf.sw?
+'''
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/vim-lab/app.conf; grep -qx 'name = demo' $f && grep -qx 'port = 9090' $f && grep -qx 'log_level = debug' $f && grep -qx 'backup_dir = /srv/backups' $f && grep -qx 'workers = 4' $f"
+says = "app.conf has the recovered changes, without the typo"
+[[exercise.check]]
+vm = "server"
+run = "! compgen -G '/home/lab/vim-lab/.app.conf.sw?' >/dev/null"
+says = "no swap file left behind"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 4, or getting back on track.
+[catchup]
+server = '''
+set -e
+command -v vim >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq vim
+d=/home/lab/vim-lab
+mkdir -p $d
+printf 'Normal mode: keys are commands\nInsert mode: keys are text\nCommand-line mode: starts with a colon\n' > $d/first.txt
+sed -e '1s/$/ # first/' -e '10s/$/ # ten/' -e '$s/$/ # last/' /etc/passwd > $d/passwd
+{ sed '1,3d' /etc/passwd | sed '1s/^[^:]*/changed/'; sed -n 4p /etc/passwd; } > $d/passwd2
+if [ -e /etc/nginx/sites-available/default ]; then
+  sed -E 's/80/8080/g; s/server_name _/server_name lab.example/g; /^[[:space:]]*#/d' /etc/nginx/sites-available/default > $d/site.conf
+fi
+n=$(wc -l < /etc/os-release)
+sed -e '1,3s/^/#/' -e "$((n - 1)),\$s/^/\t/" /etc/os-release > $d/os-release
+printf 'Server report\n%s\n%s\n' "$(hostname)" "Normal mode: keys are commands" > $d/report.txt
+printf '# app.conf - settings for the demo app\nname = demo\nport = 9090\nlog_level = debug\nbackup_dir = /srv/backups\nworkers = 4\n' > $d/app.conf
+rm -f $d/.app.conf.sw?
+grep -q 'EDITOR=vim' /home/lab/.bashrc || echo 'export EDITOR=vim' >> /home/lab/.bashrc
+grep -qi 'lab server' /etc/motd 2>/dev/null || echo "Welcome to the lab server. Be nice." >> /etc/motd
+[ -e /home/lab/.vimrc ] || printf 'unlet! skip_defaults_vim\nsource $VIMRUNTIME/defaults.vim\nset number\nset expandtab\nset shiftwidth=4\n' > /home/lab/.vimrc
+chown -R lab:lab $d /home/lab/.vimrc /home/lab/.bashrc
+'''

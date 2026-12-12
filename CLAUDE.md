@@ -65,17 +65,19 @@ The plan the owner approved on 2026-12-12 (all four decisions + a whole vi/vim m
 exercise-by-exercise detail and a distro-differences table. Distros: lessons for Ubuntu with "On Rocky/Alma" notes,
 checks on Ubuntu (option A).
 
-1. ✅ Introduction — the prompt and paths, files + nano/less, users (su -/exit), groups/sudo, permissions & owners
-   (/tmp/secret.txt, sudo -u, chown), shared folder (setgid), apt (nginx). 💥 team folder's group changed.
-   TO DO: add "Get help" (man, --help, apropos); MOVE hostname + /etc/hosts, DNS via netplan try and ufw to
-   Module 7 (learners keep progress). How lessons must be written: modules/README.md.
-2. ✅ Files, text and the shell — find, less/head/tail, grep, pipes (nginx access log), nano/vim, links, tar +
-   restore test. 💥 broken sites-enabled symlink. TO DO: add "Shell skills" (history, variables, quoting, $?)
-   and redirection (> >> 2> 2>&1); shrink vim to survival (i, Esc, :wq, :q!).
-3. vi and vim (new, owner asked) — modes, motions, operators + counts, search/replace, visual/block mode,
-   sudoedit/visudo/EDITOR, buffers/splits, ~/.vimrc. Checks compare practice files in ~/vim-lab/ with the expected
-   result. 💥 half-edited config + stale swap file (vim -r). Rocky/Alma: vi only (vim-minimal) → catch-up installs
-   vim-enhanced; check what Ubuntu/Debian images ship.
+1. ✅ Introduction (2026.12.12.1: lightened) — the prompt and paths, files + nano/less, getting help (--help, man,
+   apropos), users (su -/exit), groups/sudo (wheel on Rocky/Alma), permissions & owners (/tmp/secret.txt, sudo -u,
+   chown), shared folder (setgid), apt (nginx). 💥 team folder's group changed. Hostname, DNS (netplan try) and
+   ufw moved OUT to Module 7 (their old text is in git history before 2026.12.12.1). The client reaches the
+   server as `server` (lab /etc/hosts), not web01. How lessons must be written: modules/README.md.
+2. ✅ Files, text and the shell (2026.12.12.1: rewritten in M1's style) — shell (history, variables, quotes, $?),
+   find, less/head/tail, grep, redirection (> 2> 2>&1) + pipes (nginx access log), nano + vim survival, links,
+   tar + restore test. 💥 broken sites-enabled symlink.
+3. ✅ vi and vim (2026.12.12.1, new) — modes, motions, operators + counts, search/replace, visual/block mode,
+   :split/:r, EDITOR + sudoedit + ~/.vimrc. Each exercise copies a real system file into ~/vim-lab; checks compare
+   it with a sed transform of the original (any keys pass). 💥 swap file made by killing a `vim -es … :preserve`
+   run as lab; recover with R / vim -r, fix the typo, rm the .swp. Checks and the swap trick tested with vim 9.1
+   (Ubuntu 24.04) in a scratch HOME, not yet on the lab VMs.
 4. Software & services — repos (apt/dnf), updates, signed repos, systemctl, journalctl, nginx -t, own unit.
    💥 nginx config typo.
 5. Users & security — sudoers.d + visudo, password ageing/locking, SSH keys, sshd_config.d hardening (sshd -t),
@@ -97,7 +99,7 @@ be started directly. Test new checks against real Linux where possible.
 
 ## Not yet verified on real VMs
 
-Building the VMs, Module 1's network (netplan on `enp1s0`) and firewall exercises, Module 2's checks, save
+Building the VMs, Module 2's checks, Module 3 (is vim installed on the cloud images? the swap break-fix as root via runuser), save
 points, rebuild, and the non-Ubuntu images booting with the lab's cloud-init — the first real run is the
 owner's. Expect fixes there.
 

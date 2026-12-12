@@ -78,7 +78,7 @@ def test_modules_lists_installed_and_available(lab, capsys):
     ll._write_json(ll.CATALOG_CACHE, ll.local_catalog())
     assert ll.cli_modules() == 0
     out = capsys.readouterr().out
-    assert "▶   1." in out and "Not installed yet" in out and "2. Files & text" in out
+    assert "▶   1." in out and "Not installed yet" in out and "2. Files, text and the shell" in out
 
 
 def test_plain_commands_run_without_textual(tmp_path):

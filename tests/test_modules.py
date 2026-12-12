@@ -66,8 +66,8 @@ def test_module1_checks_against_real_linux():
         run("useradd -m -s /bin/bash lab")
         cleanup += "; userdel -r lab"
     try:
-        assert run(m["catchup"]["server"].split("hostnamectl")[0]) == 0
-        for eid in ("around", "files", "users", "groups", "perms", "shared", "breakfix"):
+        assert run(m["catchup"]["server"].split("DEBIAN_FRONTEND")[0]) == 0
+        for eid in ("around", "files", "help", "users", "groups", "perms", "shared", "breakfix"):
             for c in ex[eid]["check"]:
                 assert run(c["run"]) == 0, (eid, c["says"])
         assert run(ex["breakfix"]["break"]["server"]) == 0

@@ -94,9 +94,9 @@ must be able to read it) so they're downloaded once:
 
 | # | Module | Time |
 |---|---|---|
-| 1 | **Introduction** — your way around, files and nano, users and groups, file permissions and a shared folder, network settings, installing software, a basic firewall. 💥 *"We can't get into the team folder!"* | 2–3 h |
-| 2 | **Files & text** — find files, grep, pipes, nano and vim, links, archives and a restore test. 💥 *"The website is down!"* | 1–2 h |
-| 3 | vi and vim — the editor on every server: modes, moving, editing, search and replace, your own settings | coming |
+| 1 | **Introduction** — your way around, files and nano, getting help (man, --help), users and groups, file permissions and a shared folder, installing software. 💥 *"We can't get into the team folder!"* | about 2 h |
+| 2 | **Files, text and the shell** — history, variables, quotes and exit codes, find, grep, redirection and pipes, nano and a first taste of vim, links, archives and a restore test. 💥 *"The website is down!"* | about 2 h |
+| 3 | **vi and vim** — modes, moving around, delete/copy/change/undo, search and replace, visual blocks, several files, sudoedit and your own .vimrc. 💥 *"My SSH connection dropped in the middle of an edit!"* | 1–2 h |
 | 4 | Software & services — packages and repositories, systemd, logs | coming |
 | 5 | Users & security — sudo, password rules, SSH keys, safer SSH, AppArmor and SELinux | coming |
 | 6 | Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, datasets, snapshots) and Btrfs | coming |
@@ -118,6 +118,21 @@ module files, the lab scripts, the image cache, installing and removing modules,
 CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
+
+### 2026.12.12.1
+- New course plan: 11 modules. vi and vim get a module of their own (Module 3), and software & services now
+  come before users & security, because hardening SSH means restarting a service and reading its log.
+- **Module 3 — vi and vim (new).** Seven exercises and a break-fix: recover unsaved work from vim's swap file
+  after a dropped SSH connection. Each exercise has you change a COPY of a real system file in ~/vim-lab, and the
+  check compares it with what the change should give, so any keys that get there pass. Tested against vim 9.1
+  from Ubuntu 24.04; not yet on the lab VMs.
+- **Module 1** is lighter (about 2 hours): a new exercise on getting help (--help, man, apropos). Machine names,
+  DNS and the firewall move to the Networking module (7). Why: changing DNS or the firewall on day one is where
+  a beginner most easily locks themselves out, and they're network topics. If you're partway through, your
+  progress is kept; those three exercises come back in Module 7.
+- **Module 2** rewritten in Module 1's step-by-step style, with two new parts: the shell (history, variables,
+  quotes, exit codes) and redirection (2>, 2>&1). vim is down to the essentials here (Module 3 has the rest).
+  The client now reaches the server by its lab name, server, instead of web01.
 
 ### 2026.12.08.2
 - Module 1 rewritten after its first real run: written for someone who's never used a terminal. Every exercise

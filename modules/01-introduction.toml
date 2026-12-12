@@ -1,13 +1,12 @@
 # learn-linux-101 — Module 1. The format is explained in modules/README.md.
 id = "01-introduction"
 number = 1
-title = "Introduction: your way around, users, permissions, network and firewall"
-time = "2–3 hours"
+title = "Introduction: your way around, help, users, groups and permissions"
+time = "about 2 hours"
 intro = '''
 You have two Linux machines: "server" and "client". In this module you'll learn to find your way around on the
-command line, make and edit files, make user accounts and groups, decide who may open which files, give a
-machine a name, set its DNS servers, install software, and switch on a firewall. At the end something breaks,
-and you fix it.
+command line, make and edit files, look things up in the manual, make user accounts and groups, decide who may
+open which files, and install software. At the end something breaks, and you fix it.
 
 How it works. You type commands in a terminal that's logged in to one of the VMs. At the top of every exercise
 it says which one: "Do this on: server". Open a terminal on it with the 🖥 Server terminal / 🖥 Client terminal
@@ -21,10 +20,10 @@ terminal).
 Every password in this lab is: {password}
 '''
 summary = '''
-You can now: read your prompt and move around the file tree, make, edit, copy, move and remove files, make users
-and groups, decide who may use sudo, read and set permissions and owners (including a shared folder), name a
-machine, set its DNS servers safely, install software, and run a basic firewall — and you've tracked down a real
-permissions problem. Module 2 goes deeper into files and text: finding things, grep, pipes and editors.
+You can now: read your prompt and move around the file tree, make, edit, copy, move and remove files, look up
+any command in its manual, make users and groups, decide who may use sudo, read and set permissions and owners
+(including a shared folder), and install software — and you've tracked down a real permissions problem.
+Module 2 goes deeper into files and text (finding things, grep, pipes) and into the shell itself.
 '''
 
 [[exercise]]
@@ -142,7 +141,7 @@ Two kinds of path — worth reading twice:
     (that one only works when you're in /home/lab — the folder that contains practice)
 
 Tips: Tab completes names (type  cd /et  then press Tab). The Up arrow brings back earlier commands.
-Lost? Type  cd  to go home, and start from there. man ls shows the manual for ls (q to leave it).
+Lost? Type  cd  to go home, and start from there. (How to look up any command: exercise 3.)
 '''
 hint = "mkdir makes the folder but doesn't take you there: cd practice does. If you're not sure where you are, pwd tells you, and cd on its own takes you home."
 solution = '''
@@ -268,6 +267,86 @@ run = "test -s /home/lab/practice/archive/notes-backup.txt && ! test -e /home/la
 says = "archive/ holds only notes-backup.txt"
 
 [[exercise]]
+id = "help"
+title = "Get help: --help, man and apropos"
+where = "server"
+intro = '''
+Nobody remembers every option of every command — admins look them up all day. The help is built in: most
+commands print a short summary with --help, almost every command has a MANUAL PAGE (man), and apropos finds a
+command when you only know what it should do. Learning to read these is what lets you keep learning on your own.
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+  1. The short help. Most commands print a summary of their options with --help:
+
+        mkdir --help
+
+     The first line is the USAGE:  mkdir [OPTION]... DIRECTORY...
+     [square brackets] = optional · ... = you may give more than one. Then one line per option: the
+     short form, the long form, what it does.
+
+  2. The full manual for ls:
+
+        man ls
+
+     man uses the same keys as less: Space = next page · b = back a page · q = quit.
+     NAME says what it does, SYNOPSIS how to type it, DESCRIPTION lists every option.
+
+  3. Still in the manual: search it. Type  /size  and press Enter. n jumps to the next match, N back.
+     Find the option that sorts by file size, largest first. Then press q to leave.
+
+     (The answer is -S — a capital S. Upper and lower case are different options.)
+
+  4. Use what you found. -l for the long list, -S to sort by size — and save the list in a file:
+
+        ls -lS /etc > by-size.txt
+
+  5. Read the file. The 5th column is the size in bytes: biggest first.
+
+        less by-size.txt
+
+     q to leave.
+
+  6. The manual has SECTIONS: 1 = commands, 5 = file formats, 8 = admin commands. In exercise 1 you
+     read /etc/os-release — its format is described in section 5:
+
+        man 5 os-release
+
+     q to leave.  (man man explains man itself.)
+
+  7. Don't know a command's name? apropos searches the one-line descriptions of every manual page:
+
+        apropos "list directory"
+
+     → ls is among them. (If it says "nothing appropriate", the search index isn't built yet on this
+     new machine:  sudo mandb  builds it, then try again.)
+
+  8. A few commands are part of the shell itself, not separate programs. type tells you which:
+
+        type cd
+
+     → "cd is a shell builtin". Those have no man page of their own; help shows theirs:
+
+        help cd
+
+The order to remember: COMMAND --help for a quick look, man COMMAND for everything, apropos WORD when you don't
+know the command.
+'''
+hint = "In man ls, type /size and Enter to search. The option is -S (capital). The file must be /home/lab/practice/by-size.txt, made with ls -lS /etc."
+solution = '''
+cd ~/practice
+ls -lS /etc > by-size.txt
+'''
+done = "--help for a quick look, man for everything (/ searches, q quits), apropos when you don't know the name. You never have to remember every option."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/practice/by-size.txt; test -s $f && test $(wc -l < $f) -gt 5 && awk 'NR>1{print $5}' $f | sort -nrc"
+says = "~/practice/by-size.txt lists /etc, biggest first"
+
+[[exercise]]
 id = "users"
 title = "Make user accounts"
 where = "server"
@@ -377,7 +456,8 @@ intro = '''
 A GROUP is a named set of users. Instead of giving ten people access to something one by one, you give it to a
 group and put the people in it. Everyone has one primary group (their own) and can be in any number of others.
 
-On Ubuntu, being in the group called "sudo" is what allows someone to use sudo — to be an admin.
+On Ubuntu and Debian, being in the group called "sudo" is what allows someone to use sudo — to be an admin.
+(On Rocky, Alma and Fedora the same group is called "wheel".)
 '''
 steps = '''
 ── On: server · as: lab ──────────────────────────────────────────────────────
@@ -443,7 +523,8 @@ Prompt:  lab@server:…$   — if it says maria@ or sam@, type exit first.
 
         sudo cat /etc/shadow
 
-     Her password ({password}) → it works. maria is an admin.
+     Her password ({password}) → it works. maria is an admin. (The first time someone uses sudo it may
+     print a short warning first — "We trust you have received the usual lecture…". That's normal.)
 
  13. Back to lab — check that the prompt says lab@server:
 
@@ -458,7 +539,7 @@ sudo usermod -aG team maria
 sudo usermod -aG team sam
 sudo usermod -aG sudo maria
 '''
-done = "Groups give rights to many people at once. On Ubuntu, the group sudo makes someone an admin — and usermod -aG adds without removing."
+done = "Groups give rights to many people at once. On Ubuntu, the group sudo makes someone an admin (wheel on Rocky/Alma) — and usermod -aG adds without removing."
 [[exercise.check]]
 vm = "server"
 run = "id -nG maria | tr ' ' '\\n' | grep -qx team && id -nG sam | tr ' ' '\\n' | grep -qx team"
@@ -500,6 +581,8 @@ Prompt:  lab@server:…$   — if it says maria@ or sam@, type exit first.
      To try permissions on a file, use /tmp, a folder everyone may use.
 
   2. Make a file in /tmp. (Doing this exercise again? First:  sudo rm -f /tmp/secret.txt )
+     /tmp is emptied every time the VM restarts: if this exercise's tick disappears after a restart,
+     do steps 2–9 again.
 
         echo "my bank PIN is 1234" > /tmp/secret.txt
 
@@ -710,208 +793,6 @@ run = "test \"$(stat -c '%U %G' /srv/team/plan.txt)\" = 'maria team' && grep -q 
 says = "plan.txt is maria's, group team, and sam has added to it"
 
 [[exercise]]
-id = "names"
-title = "Machine names: hostname and /etc/hosts"
-where = "server, then client"
-intro = '''
-Every machine on a network has an ADDRESS (an IP address, like {server_ip}) and a NAME (its hostname). People
-use names; the network uses addresses. Something has to turn one into the other.
-
-In a real network that's a DNS server: you set a name ONCE there, and every machine can look it up. There's also
-a small file on every machine, /etc/hosts, that is read BEFORE DNS. It's handy for a lab, for a quick test, or
-when DNS is down — but it's per machine, easy to forget, and it quietly overrides DNS. A forgotten line in
-/etc/hosts is a classic cause of "it works on my machine". So in a real network, editing /etc/hosts is one of
-the last things you reach for.
-
-This lab has no DNS server of its own (module 6 looks at DNS more), so here /etc/hosts is the right tool.
-'''
-steps = '''
-── On: server · as: lab ──────────────────────────────────────────────────────
-
-  1. The server's name now:
-
-        hostname
-
-  2. Its network cards and their addresses (-br = brief):
-
-        ip -br a
-
-     lo is the "loopback": the machine talking to itself (127.0.0.1). The other card has {server_ip}.
-
-  3. Can it reach the client by name? -c 3 = three tries, then stop (without it, ping goes on until
-     you press Ctrl+C):
-
-        ping -c 3 client
-
-  4. How did it know the address of "client"? From /etc/hosts:
-
-        cat /etc/hosts
-
-  5. Rename the server to web01:
-
-        sudo hostnamectl set-hostname web01
-
-  6. Check:
-
-        hostname
-
-     → web01. Your prompt still says lab@server: bash reads the name when you log in. You'll see the
-     new name at your next login.
-
-  7. /etc/hosts still calls this machine "server". Open it in nano — with sudo, it's a system file:
-
-        sudo nano /etc/hosts
-
-     Find the line   {server_ip} server   and add web01 at the end of it. One line can hold
-     several names for the same address:
-
-        {server_ip} server web01
-
-     Ctrl+O, Enter to save · Ctrl+X to leave.
-
-  8. Check:
-
-        ping -c 3 web01
-
-     (Ubuntu knows its OWN name even without that line — but other programs, and the habit of keeping
-     /etc/hosts right, are why you add it.)
-
-── On: client · as: lab ──────────────────────────────────────────────────────
-
-  9. Open a terminal on the CLIENT (🖥 Client terminal in the app; t in the plain-terminal lesson
-     asks for the VM of the exercise — or ./lab-ssh.sh client). Its prompt:  lab@client:~$
-
- 10. The client doesn't know the name web01 yet:
-
-        ping -c 3 web01
-
-     → most likely "Name or service not known".
-
- 11. Add the name on the client too:
-
-        sudo nano /etc/hosts
-
-     Change the line   {server_ip} server   into   {server_ip} server web01  — save and leave.
-
- 12. Try again:
-
-        ping -c 3 web01
-
-── Optional, on the server ───────────────────────────────────────────────────
-
- 13. In the SERVER terminal: exit, and log in again. The prompt says  lab@web01  now.
-'''
-hint = "The name goes at the END of the existing line with the server's address: {server_ip} server web01. On the server AND on the client."
-solution = '''
-# on the server
-sudo hostnamectl set-hostname web01
-sudo sed -i 's/^{server_ip} server$/{server_ip} server web01/' /etc/hosts
-# on the client
-sudo sed -i 's/^{server_ip} server$/{server_ip} server web01/' /etc/hosts
-'''
-done = "Names come from DNS in a real network; /etc/hosts is the local exception, read first. Keep it short, and remember it's there."
-[[exercise.check]]
-vm = "server"
-run = "test \"$(hostname)\" = web01 && grep -qw web01 /etc/hosts"
-says = "the server is called web01 (and /etc/hosts says so)"
-[[exercise.check]]
-vm = "client"
-run = "getent hosts web01 | grep -q '{server_ip}'"
-says = "the client finds web01"
-
-[[exercise]]
-id = "network"
-title = "DNS servers, set safely with netplan"
-where = "server"
-intro = '''
-To look up names it doesn't have in /etc/hosts (like ubuntu.com), a machine asks DNS SERVERS. Which ones it asks
-is a network setting. On Ubuntu, network settings live in small text files in /etc/netplan/, written in a
-format called YAML.
-
-Changing network settings on a machine you're logged in to over the network is risky: one mistake and you've
-cut yourself off. That's why netplan has  netplan try : it applies the change, and if you don't confirm within
-two minutes — because you can't, you're cut off — it puts the old settings back by itself.
-'''
-steps = '''
-── On: server · as: lab ──────────────────────────────────────────────────────
-
-  1. Which DNS servers does the server ask now?
-
-        resolvectl dns
-
-     Something like   Link 2 (enp1s0): 192.168.124.1  — the lab's own network (libvirt) handed that
-     out along with the address. (That's called DHCP.)
-
-  2. You need the name of the network card for the file. Find it next to {server_ip}:
-
-        ip -br a
-
-     For example enp1s0. Remember it.
-
-  3. Netplan's files:
-
-        ls -l /etc/netplan/
-
-     50-cloud-init.yaml was written when the VM was built. You'll ADD a file of your own; netplan
-     reads them all, in the order of their names — so 60-… comes after 50-….
-
-  4. Make your file with nano:
-
-        sudo nano /etc/netplan/60-dns.yaml
-
-     Type this. In YAML the indentation is part of the meaning: use SPACES, two per level — never
-     Tab. If your card isn't called enp1s0, write its name instead:
-
-        network:
-          version: 2
-          ethernets:
-            enp1s0:
-              nameservers:
-                addresses: [1.1.1.1, 9.9.9.9]
-
-     (1.1.1.1 is Cloudflare's public DNS, 9.9.9.9 is Quad9's.)  Ctrl+O, Enter · Ctrl+X.
-
-  5. Netplan wants its files readable by root only (they can hold Wi-Fi passwords). Remember 600?
-
-        sudo chmod 600 /etc/netplan/60-dns.yaml
-
-  6. Try the change:
-
-        sudo netplan try
-
-     What you'll see, and what to do:
-       • If there's a mistake in the file, netplan says so and names the line. Fix it with
-         sudo nano /etc/netplan/60-dns.yaml  and run  sudo netplan try  again.
-       • Otherwise it applies the settings and asks "Do you want to keep these settings?",
-         counting down from 120 seconds.
-       • You can still type — so the change didn't cut you off. Press Enter to KEEP it.
-       • (Had it cut you off, you couldn't press Enter, and after 120 seconds netplan would put
-         the old settings back by itself. That's why "try" beats "apply" over the network.)
-
-  7. Check:
-
-        resolvectl dns
-
-     Now: 192.168.124.1 AND 1.1.1.1 AND 9.9.9.9. Netplan ADDS your servers to the one the network
-     handed out. (To use only yours you'd also tell it to ignore DHCP's — not needed here.)
-
-  8. Look up a name through DNS:
-
-        resolvectl query ubuntu.com
-'''
-hint = "YAML is picky: spaces, two per level, exactly like the example — and the card's real name (ip -br a). sudo netplan try names the line it doesn't like."
-solution = '''
-printf 'network:\n  version: 2\n  ethernets:\n    enp1s0:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' | sudo tee /etc/netplan/60-dns.yaml
-sudo chmod 600 /etc/netplan/60-dns.yaml
-sudo netplan apply
-'''
-done = "Network settings on Ubuntu are netplan files; netplan try is the safe way to change them while you're logged in over the network."
-[[exercise.check]]
-vm = "server"
-run = "resolvectl dns | grep -q 1.1.1.1 && test \"$(stat -c %a /etc/netplan/60-dns.yaml)\" = 600"
-says = "it uses 1.1.1.1 for DNS, from a private netplan file"
-
-[[exercise]]
 id = "software"
 title = "Install software"
 where = "server, then client"
@@ -920,12 +801,15 @@ Software on Ubuntu comes in PACKAGES, downloaded from Ubuntu's online repositori
 also installs whatever else a package needs, and keeps everything up to date.
 
 You'll install a web server, nginx. It's a SERVICE: a program that runs in the background all the time, waiting
-for visitors. (The firewall exercise next needs something to protect.)
+for visitors. (Module 2 reads its logs.)
+
+On Rocky, Alma and Fedora (the Red Hat family) the same job is done by dnf:  sudo dnf install nginx .
+Module 4 shows both.
 '''
 steps = '''
 ── On: server · as: lab ──────────────────────────────────────────────────────
 
-Prompt:  lab@server or lab@web01 (if you logged in again) — both are this machine.
+Prompt:  lab@server:…$
 
   1. Fetch the latest list of what's available. This installs nothing:
 
@@ -957,9 +841,10 @@ Prompt:  lab@server or lab@web01 (if you logged in again) — both are this mach
 
 ── On: client · as: lab ──────────────────────────────────────────────────────
 
-  7. Now over the network, from the client, by the name you gave the server:
+  7. Now over the network, from the client. The lab gave the server the name "server" (Module 7 shows how
+     names work):
 
-        curl http://web01
+        curl http://server
 
      The same page: the web server works.
 '''
@@ -975,101 +860,8 @@ run = "dpkg -s nginx >/dev/null 2>&1 && systemctl is-active --quiet nginx"
 says = "nginx is installed and running"
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://web01 | grep -qi nginx"
+run = "curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client can open the server's web page"
-
-[[exercise]]
-id = "firewall"
-title = "A basic firewall"
-where = "client, then server, then client"
-intro = '''
-A FIREWALL decides which network connections may come in. The usual rule: block everything coming in, then
-open only what's needed. Ubuntu's simple firewall is ufw.
-
-⚠ The order matters: ALLOW SSH BEFORE switching it on. You're logged in over SSH — switch the firewall on first
-and you've locked yourself out of the server. (If that happens anyway: 🖥 Lab VMs › Screen shows the VM's own
-screen, where you can log in as lab and run  sudo ufw allow OpenSSH .)
-
-You'll watch the effect from the client: the web page works now, then the firewall blocks it, then you open it
-again — but only for the client.
-'''
-steps = '''
-── On: client · as: lab ──────────────────────────────────────────────────────
-
-  1. In the last exercise the client could open the web page. Check it still can — there's no
-     firewall yet:
-
-        curl http://web01
-
-── On: server · as: lab ──────────────────────────────────────────────────────
-
-  2. The firewall's state:
-
-        sudo ufw status
-
-     → inactive: everything may come in.
-
-  3. FIRST, keep SSH open:
-
-        sudo ufw allow OpenSSH
-
-  4. Switch it on. It warns that it may disrupt SSH — you've just allowed it, so: y and Enter.
-
-        sudo ufw enable
-
-     You're still logged in — good.
-
-  5. The rules and the defaults. (ufw takes words here, not dashes: verbose = more detail.)
-
-        sudo ufw status verbose
-
-     "Default: deny (incoming)" — whatever isn't allowed is blocked. SSH (port 22) is allowed.
-
-── On: client · as: lab ──────────────────────────────────────────────────────
-
-  6. The same request as in step 1. --max-time 5 = give up after 5 seconds:
-
-        curl --max-time 5 http://web01
-
-     → it times out now: the firewall drops the web server's traffic.
-
-── On: server · as: lab ──────────────────────────────────────────────────────
-
-  7. Open port 80 (the web) — but only to the client's address:
-
-        sudo ufw allow from {client_ip} to any port 80 proto tcp
-
-  8. The rules, numbered:
-
-        sudo ufw status numbered
-
-── On: client · as: lab ──────────────────────────────────────────────────────
-
-  9. Once more:
-
-        curl http://web01
-
-     → the page again. From any other address it would still be blocked.
-'''
-hint = "ufw rules are read top to bottom. sudo ufw status numbered lists them; sudo ufw delete N removes rule N."
-solution = '''
-sudo ufw allow OpenSSH
-sudo ufw --force enable
-sudo ufw allow from {client_ip} to any port 80 proto tcp
-'''
-done = "Block by default, allow what's needed, as narrowly as you can — and SSH first."
-[[exercise.check]]
-vm = "server"
-run = "ufw status | grep -q 'Status: active' && ufw status | grep -qi openssh"
-says = "the firewall is on, SSH is allowed"
-[[exercise.check]]
-vm = "server"
-run = "ufw status | grep -E '^80/tcp|80/tcp' | grep -q '{client_ip}'"
-says = "port 80 is open to the client only"
-[[exercise.check]]
-vm = "client"
-run = "curl -s --max-time 5 http://web01 | grep -qi nginx"
-says = "the client reaches the web page through the firewall"
 
 [[exercise]]
 id = "breakfix"
@@ -1133,21 +925,14 @@ mkdir -p /home/lab/practice/archive
 printf 'my first file\nwritten with nano\nadded with echo\n' > /home/lab/practice/notes.txt
 cp /home/lab/practice/notes.txt /home/lab/practice/archive/notes-backup.txt
 echo 'echo "Hello from my first script"' > /home/lab/practice/hello.sh; chmod +x /home/lab/practice/hello.sh
+ls -lS /etc > /home/lab/practice/by-size.txt
 chown -R lab:lab /home/lab/practice
 rm -f /tmp/secret.txt; echo "my bank PIN is 1234" > /tmp/secret.txt; chown sam:lab /tmp/secret.txt; chmod 600 /tmp/secret.txt
 mkdir -p /srv/team; chown root:team /srv/team; chmod 2770 /srv/team
 echo "Agenda for Monday" > /srv/team/plan.txt; echo "- coffee" >> /srv/team/plan.txt
 chown maria:team /srv/team/plan.txt; chmod 664 /srv/team/plan.txt
-hostnamectl set-hostname web01
-grep -qw web01 /etc/hosts || sed -i 's/^{server_ip}[[:space:]].*/& web01/' /etc/hosts
-grep -qw web01 /etc/hosts || echo "{server_ip} web01" >> /etc/hosts
-nic=$(ip -o -4 addr show | awk '/{server_ip}/{print $2; exit}')
-printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' "$nic" > /etc/netplan/60-dns.yaml
-chmod 600 /etc/netplan/60-dns.yaml; netplan apply
 DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx
-ufw allow OpenSSH; ufw allow from {client_ip} to any port 80 proto tcp; ufw --force enable
 '''
 client = '''
-grep -qw web01 /etc/hosts || sed -i 's/^{server_ip}[[:space:]].*/& web01/' /etc/hosts
-grep -qw web01 /etc/hosts || echo "{server_ip} web01" >> /etc/hosts
+true
 '''

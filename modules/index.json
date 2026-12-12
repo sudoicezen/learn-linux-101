@@ -4,30 +4,44 @@
     {
       "id": "01-introduction",
       "number": 1,
-      "title": "Introduction: your way around, users, permissions, network and firewall",
-      "time": "2–3 hours",
+      "title": "Introduction: your way around, help, users, groups and permissions",
+      "time": "about 2 hours",
       "about": "You have two Linux machines: \"server\" and \"client\".",
       "systems": [
         "ubuntu-24.04"
       ],
       "requires": "",
-      "exercises": 11,
+      "exercises": 9,
       "file": "01-introduction.toml",
-      "sha256": "5a4a33367627678210135f8cdf969c77d01949041f9daab01b9b7908dca85c22"
+      "sha256": "4bdc514fc916a832eb3ca263fc399cc8e847bb56195a644a4491a6d5ac0a27bf"
     },
     {
       "id": "02-files-and-text",
       "number": 2,
-      "title": "Files & text: find, grep, pipes, editors, links and archives",
-      "time": "1–2 hours",
+      "title": "Files, text and the shell: variables, find, grep, pipes, links and archives",
+      "time": "about 2 hours",
       "about": "Almost everything on a Linux server is a text file: settings, logs, lists of users.",
       "systems": [
         "ubuntu-24.04"
       ],
       "requires": "",
-      "exercises": 8,
+      "exercises": 9,
       "file": "02-files-and-text.toml",
-      "sha256": "8a213c4ced6e5da14a1786804b0519972296a9ffde70cd08dcfdee2aec7c4d71"
+      "sha256": "02ef2f0d25d608fbad95a77fc9305753c79955cb333735b197e40168b4ee257e"
+    },
+    {
+      "id": "03-vi-and-vim",
+      "number": 3,
+      "title": "vi and vim: the editor on every server",
+      "time": "1–2 hours",
+      "about": "Modes, moving around, changing text, search and replace, visual blocks, several files, sudoedit and your own .vimrc.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 8,
+      "file": "03-vi-and-vim.toml",
+      "sha256": "5d55d46cf2f327996dadc462b7991517bcc94bb269c7d3c756902e4fa800a26a"
     }
   ]
 }

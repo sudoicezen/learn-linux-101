@@ -1,48 +1,200 @@
 # learn-linux-101 — Module 2. The format is explained in modules/README.md.
 id = "02-files-and-text"
 number = 2
-title = "Files & text: find, grep, pipes, editors, links and archives"
-time = "1–2 hours"
+title = "Files, text and the shell: variables, find, grep, pipes, links and archives"
+time = "about 2 hours"
 intro = '''
-Almost everything on a Linux server is a text file: settings, logs, lists of users. In this module you'll learn
-to FIND files, SEARCH inside them, chain small commands together with pipes to answer real questions, edit files
-with nano and vim, use links, and pack folders into an archive and unpack them again (your first backup).
+Almost everything on a Linux server is a text file: settings, logs, lists of users. In this module you'll get to
+know the shell you type into (history, variables, quotes, exit codes), FIND files, SEARCH inside them, send a
+command's output where you want it, chain small commands together with pipes to answer real questions, get in
+and out of vim, use links, and pack folders into an archive and unpack them again (your first backup).
 At the end the web server stops working, and you use all of it to find out why.
 
-You'll work on the server you set up in module 1 (web01). Do everything as the user lab unless a step says sudo.
+You'll work on the server you set up in module 1, as the user lab, in the folder ~/practice you made there.
 Every password in this lab is: {password}
 '''
 summary = '''
-You can now: find files by name, size and age, search inside files with grep, answer questions by chaining
-commands with pipes, edit files in nano and vim, tell symbolic links from hard links, and pack and unpack
-archives — and you've fixed a web server that broke over a missing file. Module 3 is about users and security:
-sudo rules, password rules, SSH keys and a safer SSH server.
+You can now: use the shell's history, variables and quotes, read exit codes, find files by name, size and age,
+search inside files with grep, send output and errors into files, answer questions by chaining commands with
+pipes, edit in nano and get in and out of vim, tell symbolic links from hard links, and pack and unpack archives —
+and you've fixed a web server that broke over a missing file. Module 3 is all about vi and vim, the editor you'll
+find on every server.
 '''
+
+[[exercise]]
+id = "shell"
+title = "The shell: history, variables, quotes and exit codes"
+where = "server"
+intro = '''
+The program you type your commands into is called the SHELL — on Linux it's usually bash. It does more than
+start commands: it remembers what you typed, keeps VARIABLES (names that hold a value), treats a few characters
+specially, and after every command it knows whether that command worked.
+
+These four things save you typing today, and they're what scripts are made of (module 9).
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+── History ───────────────────────────────────────────────────────────────────
+
+  1. bash keeps the commands you typed. List them:
+
+        history
+
+     Each has a number. The Up arrow walks back through them; Enter runs the one shown.
+
+  2. Search them: press Ctrl+R, then type  mkdir . bash shows the last command with mkdir in it.
+     Don't run it this time — press Ctrl+C to cancel. (Enter would run it.)
+     "failing reverse-i-search"? Your history doesn't have mkdir yet — try  cd  instead.
+
+── Variables ─────────────────────────────────────────────────────────────────
+
+  3. A VARIABLE is a name that holds a value. A $ in front means "the value of". Some are set for you:
+
+        echo $HOME
+
+     → /home/lab
+
+  4. Another one:
+
+        echo $USER
+
+     → lab
+
+  5. Make your own. NO spaces around the = :
+
+        city=Paris
+
+     ⚠ The classic mistake:  city = Paris  (with spaces). bash then looks for a COMMAND called city.
+
+  6. Use it:
+
+        echo "I live in $city"
+
+── Quotes ────────────────────────────────────────────────────────────────────
+
+  7. Double quotes "…" still fill in variables. Single quotes '…' take everything exactly as typed:
+
+        echo 'I live in $city'
+
+     → I live in $city
+
+  8. Write a line made from variables into a file (you know > from module 1):
+
+        echo "I am $USER and my home is $HOME" > me.txt
+
+  9. Read it:
+
+        cat me.txt
+
+     → I am lab and my home is /home/lab
+
+ 10. A dollar sign you MEAN needs single quotes. First with double quotes:
+
+        echo "This costs $5"
+
+     → This costs   — bash read $5 as a variable, which is empty.
+
+ 11. Now with single quotes, into a file:
+
+        echo 'This costs $5' > price.txt
+
+ 12. Check:
+
+        cat price.txt
+
+── Exit codes ────────────────────────────────────────────────────────────────
+
+ 13. Every command ends with a number, its EXIT CODE: 0 means it worked, anything else means something
+     went wrong. Run a command that works:
+
+        ls /etc/hostname
+
+ 14. $? holds the exit code of the command just before:
+
+        echo $?
+
+     → 0
+
+ 15. Now one that fails:
+
+        ls /no-such-folder
+
+ 16. And its exit code:
+
+        echo $?
+
+     → 2 — not 0, so something went wrong. (Every program picks its own numbers; only "0 = fine" is
+     the same everywhere.)
+'''
+hint = "No spaces around = when you set a variable. Double quotes fill in $HOME and $USER, single quotes keep $5 as it is. Both files go in ~/practice."
+solution = '''
+cd ~/practice
+echo "I am $USER and my home is $HOME" > me.txt
+echo 'This costs $5' > price.txt
+'''
+done = "$NAME is a variable's value; \"…\" fills variables in, '…' doesn't; $? is the last exit code, and 0 means it worked."
+[[exercise.check]]
+vm = "server"
+run = "grep -qx 'I am lab and my home is /home/lab' /home/lab/practice/me.txt"
+says = "~/practice/me.txt says who you are, from $USER and $HOME"
+[[exercise.check]]
+vm = "server"
+run = "grep -qF 'costs $5' /home/lab/practice/price.txt"
+says = "~/practice/price.txt kept its $5"
 
 [[exercise]]
 id = "find"
 title = "Find files"
 where = "server"
 intro = '''
-find walks through a folder and everything under it, and lists what matches. You say WHERE to look, then WHAT
-to look for:  find /etc -name "*.conf"  means "in /etc, every file whose name ends in .conf". The * is a
-wildcard: "anything". Put the name in quotes, so the shell passes the * to find instead of using it itself.
+find walks through a folder and everything below it, and lists what matches. You say WHERE to look, then WHAT
+to look for:  find /etc -name "*.conf"  means "in /etc, every file whose name ends in .conf".
+
+The * is a WILDCARD: "anything". Put the name in quotes, so the shell passes the * to find instead of using it
+itself (quotes again — they matter more often than you'd think).
 '''
 steps = '''
-  1. find ~/practice                          everything in your practice folder (from module 1)
-  2. find /etc/nginx -name "*.conf"           the web server's .conf files
-  3. find /var/log -size +100k                files bigger than 100 kB.  "Permission denied" lines? Those are
-                                              folders lab may not open. Hide them with  2>/dev/null :
-     find /var/log -size +100k 2>/dev/null    2> sends the error messages away ("/dev/null" is a bin)
-  4. find ~ -mmin -60                         what you changed in the last 60 minutes
-  5. find /etc -name "*.conf" | wc -l         how many .conf files /etc has (you'll learn the | in a bit)
-  6. Save the list from step 2 into a file:
-     find /etc/nginx -name "*.conf" > ~/practice/nginx-confs.txt
-     cat ~/practice/nginx-confs.txt
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+  1. Everything in your practice folder, and below it:
+
+        find ~/practice
+
+  2. The web server's settings files, by name:
+
+        find /etc/nginx -name "*.conf"
+
+  3. By size: files bigger than 100 kB in /var/log:
+
+        find /var/log -size +100k
+
+     Lines saying "Permission denied"? Those are folders lab may not open. They're error messages —
+     and the shell can send those somewhere else.
+
+  4. 2> sends the ERROR messages away (more about this in the redirection exercise). /dev/null is a
+     bin: whatever goes in, disappears:
+
+        find /var/log -size +100k 2>/dev/null
+
+  5. By age: what you changed in the last 60 minutes:
+
+        find ~ -mmin -60
+
+  6. Save the list from step 2 in a file:
+
+        find /etc/nginx -name "*.conf" > nginx-confs.txt
+
+  7. Read it:
+
+        cat nginx-confs.txt
 '''
 hint = "The list must be in /home/lab/practice/nginx-confs.txt, and /etc/nginx/nginx.conf must be one of its lines."
 solution = '''
-find /etc/nginx -name "*.conf" > ~/practice/nginx-confs.txt
+cd ~/practice
+find /etc/nginx -name "*.conf" > nginx-confs.txt
 '''
 done = "find WHERE WHAT: -name, -size and -mmin are the ones you'll use the most. 2>/dev/null hides the error messages."
 [[exercise.check]]
@@ -53,27 +205,57 @@ says = "~/practice/nginx-confs.txt lists nginx's .conf files"
 [[exercise]]
 id = "reading"
 title = "Read long files"
-where = "server"
+where = "server, and the client for one step"
 intro = '''
 cat shows a whole file at once, which is no good for a file with thousands of lines. less shows it a page at a
 time; head shows the start, tail the end. Many files grow at the end (logs, lists of accounts), so tail is the
-one admins use every day. tail -f keeps watching and shows new lines as they arrive.
+one admins use every day — and tail -f keeps watching, showing new lines as they arrive.
 '''
 steps = '''
-  1. less /etc/services        space = next page, b = back, /word = search (n = next match), q = quit
-  2. head /etc/passwd          the first 10 lines.   head -n 3 /etc/passwd   the first 3
-  3. tail -n 5 /etc/passwd     the last 5: the newest accounts (maria and sam are there)
-  4. wc -l /etc/passwd         wc = word count; -l counts lines: how many accounts are there?
-  5. sudo tail -f /var/log/nginx/access.log
-     then, in the CLIENT window:  curl web01     and watch a new line appear on the server.
-     Ctrl+C stops tail -f.
-  6. Save the newest accounts:  tail -n 5 /etc/passwd > ~/practice/newest-accounts.txt
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+  1. The first 10 lines of the list of accounts:
+
+        head /etc/passwd
+
+  2. -n says how many. The first 3:
+
+        head -n 3 /etc/passwd
+
+  3. The last 5 — the newest accounts, so maria and sam are there:
+
+        tail -n 5 /etc/passwd
+
+  4. wc = "word count"; -l counts lines. How many accounts are there?
+
+        wc -l /etc/passwd
+
+  5. Save the newest accounts in a file:
+
+        tail -n 5 /etc/passwd > newest-accounts.txt
+
+  6. Watch the web server's log live. Only root may read it, so: sudo.
+
+        sudo tail -f /var/log/nginx/access.log
+
+     It shows the last lines, then waits. Leave it running.
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  7. Open a terminal on the CLIENT (🖥 Client terminal in the app) and visit the web server:
+
+        curl http://server
+
+── On: server ────────────────────────────────────────────────────────────────
+
+  8. Back in the server window: a new line appeared — your visit. Stop tail -f with Ctrl+C.
 '''
 hint = "The file must come from tail (the END of /etc/passwd) — that's where the accounts you made in module 1 are."
 solution = '''
-tail -n 5 /etc/passwd > ~/practice/newest-accounts.txt
+cd ~/practice
+tail -n 5 /etc/passwd > newest-accounts.txt
 '''
-done = "less to read, head and tail for the start and the end, tail -f to watch a log live."
+done = "less to read, head and tail for the start and the end, tail -f to watch a log live (Ctrl+C stops it)."
 [[exercise.check]]
 vm = "server"
 run = "grep -q '^sam:' /home/lab/practice/newest-accounts.txt && test $(wc -l < /home/lab/practice/newest-accounts.txt) -eq 5"
@@ -89,19 +271,39 @@ after the - change what it does: -i ignores upper/lower case, -n shows line numb
 a folder and below, -v shows the lines that do NOT match, -c only counts.
 '''
 steps = '''
-  1. grep lab /etc/passwd                     the line about your own account
-  2. grep -i ROOT /etc/passwd                 -i: root, Root and ROOT all match
-  3. grep -c bash /etc/passwd                 how many accounts use bash as their shell?
-  4. grep -rn listen /etc/nginx/sites-available
-                                              which file tells nginx to listen on port 80, and on which line?
-  5. grep -v "#" /etc/nginx/sites-available/default
-                                              the file without its comment lines (those with a #). Much shorter!
-  6. Save the answer to step 4:
-     grep -rn listen /etc/nginx/sites-available > ~/practice/listen.txt
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+  1. The line about your own account:
+
+        grep lab /etc/passwd
+
+  2. -i ignores case: root, Root and ROOT all match:
+
+        grep -i ROOT /etc/passwd
+
+  3. -c only counts. How many accounts use bash as their shell?
+
+        grep -c bash /etc/passwd
+
+  4. Which file tells nginx to listen on port 80, and on which line? -r searches the whole folder,
+     -n adds line numbers:
+
+        grep -rn listen /etc/nginx/sites-available
+
+  5. -v shows the lines WITHOUT a match. The settings file without its comment lines (those with a #):
+
+        grep -v "#" /etc/nginx/sites-available/default
+
+     Much shorter — that's what nginx actually reads.
+
+  6. Save the answer to step 4 (Up arrow, add the end):
+
+        grep -rn listen /etc/nginx/sites-available > listen.txt
 '''
 hint = "Use -r (search the whole folder) and -n (line numbers) together, on /etc/nginx/sites-available."
 solution = '''
-grep -rn listen /etc/nginx/sites-available > ~/practice/listen.txt
+cd ~/practice
+grep -rn listen /etc/nginx/sites-available > listen.txt
 '''
 done = "grep -rn WORD FOLDER is how admins find which settings file sets something."
 [[exercise.check]]
@@ -111,38 +313,112 @@ says = "~/practice/listen.txt shows where nginx listens, with line numbers"
 
 [[exercise]]
 id = "pipes"
-title = "Pipes: small commands, big answers"
-where = "client, then server"
+title = "Redirection and pipes: send output where you want it"
+where = "server, then client, then server"
 intro = '''
-The | (pipe) sends what one command prints into the next command, instead of to the screen. Each command
-does one small thing (cut out a column, sort, count) and together they answer real questions. Today's question:
-who has been visiting the web server, and how often? Every visit is a line in nginx's access log, and the
-first word of each line is the visitor's address.
+A command has TWO outputs: its normal output ("standard output", number 1) and its error messages ("standard
+error", number 2). Both go to your screen unless you send them somewhere else. You know > and >> already; now
+you'll steer the errors too.
+
+Then the pipe, | : it sends what one command prints into the NEXT command instead of to the screen. Each
+command does one small thing (cut out a column, sort, count) and together they answer real questions. Today's
+question: who has been visiting the web server, and how often?
 '''
 steps = '''
-On the client — make some visits:
-  1. curl -s web01 > /dev/null        three times (Up arrow, Enter)
-  2. curl -s web01/no-such-page       a page that doesn't exist: the server answers 404 (not found)
-On the server:
-  3. sudo cat /var/log/nginx/access.log             the raw log. The first word is the visitor.
-  4. sudo cut -d' ' -f1 /var/log/nginx/access.log   cut: split each line at spaces (-d' '), keep field 1
-  5. ... | sort                       add  | sort  to the end of step 4 (Up arrow): the same addresses together
-  6. ... | sort | uniq -c             uniq -c counts each run of identical lines
-  7. ... | sort | uniq -c | sort -rn  the most frequent visitor first (-n numbers, -r biggest first)
-  8. Save it:
-     sudo cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c | sort -rn > ~/practice/visitors.txt
-  9. sudo grep -c '" 404 ' /var/log/nginx/access.log      how many "not found" answers?
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
 
-Why sudo only on the first command? Only reading the log needs it; sort and uniq just work on what comes in.
+── Redirection ───────────────────────────────────────────────────────────────
+
+  1. ls one file that exists and one that doesn't, and send the output to a file:
+
+        ls /etc/hostname /no-such-file > out.txt
+
+     The error still appears on your screen: > only catches the NORMAL output.
+
+  2. The normal part went into the file:
+
+        cat out.txt
+
+  3. 2> sends the errors to a file of their own:
+
+        ls /etc/hostname /no-such-file > out.txt 2> err.txt
+
+     Nothing on the screen this time.
+
+  4. The error message is in err.txt:
+
+        cat err.txt
+
+  5. 2>&1 means "errors go wherever the normal output goes" — both into one file. It comes AFTER the >:
+
+        ls /etc/hostname /no-such-file > all.txt 2>&1
+
+  6. Both lines:
+
+        cat all.txt
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  7. Make some visits to the web server. Run this three times (Up arrow, Enter). -s = silent (no
+     progress bar); > /dev/null throws the page away — you only want the visit:
+
+        curl -s http://server > /dev/null
+
+  8. Ask for a page that doesn't exist. The server answers 404, "not found":
+
+        curl -s http://server/no-such-page
+
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+── Pipes ─────────────────────────────────────────────────────────────────────
+
+  9. The raw log. The first word on every line is the visitor's address:
+
+        sudo cat /var/log/nginx/access.log
+
+ 10. cut splits every line at the spaces (-d' ') and keeps field 1:
+
+        sudo cut -d' ' -f1 /var/log/nginx/access.log
+
+ 11. Now pipe that into sort (Up arrow, add the end), so the same addresses end up together:
+
+        sudo cut -d' ' -f1 /var/log/nginx/access.log | sort
+
+ 12. uniq -c counts each run of identical lines:
+
+        sudo cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c
+
+ 13. sort -rn puts the biggest number first (-n = as numbers, -r = reversed):
+
+        sudo cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c | sort -rn
+
+ 14. Save the answer:
+
+        sudo cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c | sort -rn > visitors.txt
+
+ 15. One more question: how many "not found" answers were there?
+
+        sudo grep -c '" 404 ' /var/log/nginx/access.log
+
+Why sudo only on the first command? Only reading the log needs root; sort and uniq just work on what comes in
+through the pipe — and > visitors.txt is written by YOUR shell, as lab.
 '''
-hint = "Build it one step at a time with the Up arrow. If the client's address ({client_ip}) isn't in the list, make some visits from the client first."
+hint = "out.txt gets the normal output, err.txt the errors (2>), all.txt both (> all.txt 2>&1). For visitors.txt, build the pipe one step at a time with the Up arrow; make some visits from the client first."
 solution = '''
-# client
-curl -s web01 > /dev/null
 # server
-sudo cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c | sort -rn > ~/practice/visitors.txt
+cd ~/practice
+ls /etc/hostname /no-such-file > out.txt 2> err.txt
+ls /etc/hostname /no-such-file > all.txt 2>&1
+# client
+curl -s http://server > /dev/null
+# server
+sudo cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c | sort -rn > visitors.txt
 '''
-done = "cut | sort | uniq -c | sort -rn — that one line answers \"what happens most?\" for any log."
+done = "> and 2> split normal output from errors, 2>&1 joins them; cut | sort | uniq -c | sort -rn answers \"what happens most?\" for any log."
+[[exercise.check]]
+vm = "server"
+run = "cd /home/lab/practice && grep -qx /etc/hostname out.txt && grep -q no-such-file err.txt && ! grep -q no-such-file out.txt && grep -qx /etc/hostname all.txt && grep -q no-such-file all.txt"
+says = "out.txt, err.txt and all.txt hold the right output"
 [[exercise.check]]
 vm = "server"
 run = "grep -Eq '^ *[0-9]+ {client_ip}$' /home/lab/practice/visitors.txt"
@@ -150,37 +426,80 @@ says = "~/practice/visitors.txt counts the client's visits"
 
 [[exercise]]
 id = "editors"
-title = "Edit files: nano and vim"
+title = "Edit files: nano, and getting out of vim"
 where = "server"
 intro = '''
-You'll edit settings files all the time. nano is the easy one: it shows its keys at the bottom (^ means Ctrl).
-vim is on every Linux machine, even tiny rescue systems, and it's what you get when something opens "the
-editor" for you — so you need to know at least how to change a file in it and get out again.
-vim has MODES: it starts in normal mode, where keys are commands. i switches to insert mode (now you type
-text), Esc goes back. Then :w saves, :q quits, :wq does both, and :q! quits WITHOUT saving.
+You'll edit settings files all the time. nano is the easy one: it shows its keys at the bottom.
+
+vim is the other one, and it's on every Linux machine — sometimes it's the ONLY editor, and some commands open
+it for you. Module 3 is all about vim. Today you only need to survive it: get in, type, save, and get out.
+
+vim has MODES. It starts in NORMAL mode, where every key is a command (so typing there does strange things).
+i switches to INSERT mode: now you type text. Esc goes back to normal mode. Then a colon starts a command:
+:w saves, :q quits, :wq does both, :q! quits WITHOUT saving.
 '''
 steps = '''
-nano:
-  1. nano ~/practice/todo.txt         type two lines:   learn find   and   learn grep
-  2. Ctrl+O, Enter                    save ("Write Out").   Ctrl+X   leave
-vim:
-  3. vim ~/practice/todo.txt
-  4. G                                go to the last line (in normal mode)
-  5. o                                open a new line below and switch to insert mode
-  6. type:  learn vim
-  7. Esc   then   :wq   and Enter     back to normal mode, save, quit
-  8. cat ~/practice/todo.txt          three lines
-Lost in vim? Press Esc a few times, then type  :q!  and Enter: you're out, nothing changed.
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+── nano ──────────────────────────────────────────────────────────────────────
+
+  1. Open a new file in nano:
+
+        nano todo.txt
+
+     Type two lines:   learn find   and   learn grep
+     Ctrl+O, Enter = save ("Write Out") · Ctrl+X = leave.
+
+── vim ───────────────────────────────────────────────────────────────────────
+
+  2. Open a new file in vim:
+
+        vim hello-vim.txt
+
+     It looks empty, with ~ on the empty lines. You're in NORMAL mode.
+
+  3. Press  i . The bottom line says -- INSERT -- . Now type:   hello from vim
+
+  4. Press Esc. -- INSERT -- disappears: you're back in normal mode.
+
+  5. Type  :wq  and press Enter. You see the colon and the letters at the bottom; vim saves and quits.
+
+  6. Check:
+
+        cat hello-vim.txt
+
+  7. Now practise the emergency exit. Open the file again:
+
+        vim hello-vim.txt
+
+  8. Press  i , type some nonsense, press Esc.
+
+  9. Type  :q  and Enter. vim refuses: "No write since last change (add ! to override)" — it won't
+     lose your changes by accident.
+
+ 10. Type  :q!  and Enter. Out, and nothing was saved.
+
+ 11. Check that the nonsense isn't there:
+
+        cat hello-vim.txt
+
+Lost in vim? Press Esc a few times, then type  :q!  and Enter. You're out, and nothing changed.
 '''
-hint = "In vim, typing only works after i or o (insert mode). If the letters you typed turned into commands, press Esc, type :q! and start again."
+hint = "In vim, typing only works after i (-- INSERT -- at the bottom). If your letters turned into commands, press Esc, type :q! and start again. hello-vim.txt should hold exactly one line: hello from vim."
 solution = '''
-printf 'learn find\nlearn grep\nlearn vim\n' > ~/practice/todo.txt
+cd ~/practice
+printf 'learn find\nlearn grep\n' > todo.txt
+echo "hello from vim" > hello-vim.txt
 '''
-done = "nano for quick edits; in vim: i to type, Esc to stop, :wq to save and quit, :q! to get out."
+done = "nano for quick edits. vim: i to type, Esc to stop, :wq to save and quit, :q! to get out without saving."
 [[exercise.check]]
 vm = "server"
-run = "test $(grep -c . /home/lab/practice/todo.txt) -ge 3 && grep -qi vim /home/lab/practice/todo.txt"
-says = "~/practice/todo.txt has three lines, one of them about vim"
+run = "test $(grep -c . /home/lab/practice/todo.txt) -ge 2 && grep -qi grep /home/lab/practice/todo.txt"
+says = "~/practice/todo.txt has your two lines from nano"
+[[exercise.check]]
+vm = "server"
+run = "test \"$(grep -c . /home/lab/practice/hello-vim.txt)\" = 1 && grep -qix ' *hello from vim *' /home/lab/practice/hello-vim.txt"
+says = "~/practice/hello-vim.txt says hello from vim — and nothing else"
 
 [[exercise]]
 id = "links"
@@ -191,27 +510,68 @@ A SYMBOLIC link (symlink) is a signpost: a small file that says "the real file i
 file and the signpost points at nothing. Admins use them to switch between versions: programs use the name
 "current", and you just point it somewhere else. nginx does this too — the sites it runs are symlinks in
 /etc/nginx/sites-enabled pointing to files in sites-available.
-A HARD link is a second name for the very same file: same contents, same inode (the file's number on disk).
+
+A HARD link is a second name for the very same file: same contents, same INODE (the file's number on disk).
 '''
 steps = '''
-  1. ls -l /etc/nginx/sites-enabled           default -> /etc/nginx/sites-available/default: a symlink
-  2. cd ~/practice
-  3. echo "version 1" > config-v1.txt
-  4. ln -s config-v1.txt current.txt          a symlink called current.txt
-  5. ls -l   and   cat current.txt            current.txt -> config-v1.txt, and it shows "version 1"
-  6. echo "version 2" > config-v2.txt
-  7. ln -sfn config-v2.txt current.txt        point it at version 2 (-f replaces the old link)
-  8. cat current.txt                          "version 2" now
-  9. ln config-v1.txt config-hard.txt         a hard link: no -s
- 10. ls -li                                   -i shows inode numbers: config-v1.txt and config-hard.txt share one
- 11. ln -s /var/log/nginx ~/nginx-logs        a shortcut to the web server's logs, in your home folder
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+  1. nginx's enabled sites. The arrow shows where a symlink points:
+
+        ls -l /etc/nginx/sites-enabled
+
+     → default -> /etc/nginx/sites-available/default
+
+  2. Make a file to point at:
+
+        echo "version 1" > config-v1.txt
+
+  3. ln -s TARGET NAME makes a symlink. The real file first, then the new name:
+
+        ln -s config-v1.txt current.txt
+
+  4. Look — the first letter is l (link), and the arrow shows the target:
+
+        ls -l current.txt
+
+  5. Reading the link reads the file it points to:
+
+        cat current.txt
+
+     → version 1
+
+  6. A second version:
+
+        echo "version 2" > config-v2.txt
+
+  7. Point the link at it. -f ("force") replaces the old link:
+
+        ln -sf config-v2.txt current.txt
+
+  8. Read through the link again:
+
+        cat current.txt
+
+     → version 2
+
+  9. A HARD link: no -s.
+
+        ln config-v1.txt config-hard.txt
+
+ 10. -i shows inode numbers. config-v1.txt and config-hard.txt share one — they ARE the same file:
+
+        ls -li
+
+ 11. A shortcut to the web server's logs, in your home folder:
+
+        ln -s /var/log/nginx ~/nginx-logs
 '''
 hint = "ln -s TARGET LINKNAME — the real file first, then the new name. ls -l shows where each symlink points."
 solution = '''
 cd ~/practice
 echo "version 1" > config-v1.txt
 echo "version 2" > config-v2.txt
-ln -sfn config-v2.txt current.txt
+ln -sf config-v2.txt current.txt
 ln config-v1.txt config-hard.txt
 ln -s /var/log/nginx ~/nginx-logs
 '''
@@ -234,22 +594,55 @@ id = "archives"
 title = "Archives: pack a folder, unpack it, check it"
 where = "server"
 intro = '''
-An ARCHIVE packs a whole folder into one file, to copy it somewhere else or keep it as a backup. On Linux
-that's tar (for "tape archive"); add z and it's compressed with gzip too, which gives you a .tar.gz.
+An ARCHIVE packs a whole folder into one file, to copy it somewhere else or keep it as a backup. On Linux that's
+tar (for "tape archive"); add z and it's compressed with gzip too, which gives you a .tar.gz.
+
 The letters: c = create, t = list (what's in it), x = extract, z = gzip, f = the archive's file name follows.
-A backup you've never unpacked is only a hope: so you'll also restore it next to the original and compare.
+
+A backup you've never unpacked is only a hope. So you'll also restore it next to the original and compare.
 '''
 steps = '''
-  1. cd ~
-  2. mkdir backups
-  3. tar czf backups/practice.tar.gz practice      pack the folder practice into backups/practice.tar.gz
-  4. ls -lh backups   and   du -sh practice        the archive is smaller than the folder (-h: sizes in kB/MB)
-  5. tar tzf backups/practice.tar.gz               what's inside, without unpacking. The symlinks are kept.
-  6. mkdir restore-test
-  7. tar xzf backups/practice.tar.gz -C restore-test     unpack into restore-test (-C = into this folder)
-  8. diff -r practice restore-test/practice        compare: NO output means they're the same
+── On: server · as: lab · in: ~ (your home folder) ───────────────────────────
+
+  1. Go home — tar is run from here, so the archive holds practice/… rather than a long path:
+
+        cd
+
+  2. A folder for backups:
+
+        mkdir backups
+
+  3. Pack the folder practice into backups/practice.tar.gz:
+
+        tar czf backups/practice.tar.gz practice
+
+  4. How big is the archive? -h = sizes in kB and MB:
+
+        ls -lh backups
+
+  5. And the folder itself (du = disk usage, -s = one total):
+
+        du -sh practice
+
+     The archive is smaller: it's compressed.
+
+  6. What's inside, without unpacking. The symlinks are kept:
+
+        tar tzf backups/practice.tar.gz
+
+  7. A folder to test the restore in:
+
+        mkdir restore-test
+
+  8. Unpack into it. -C = "into this folder":
+
+        tar xzf backups/practice.tar.gz -C restore-test
+
+  9. Compare the original with the restored copy. NO output means they're the same:
+
+        diff -r practice restore-test/practice
 '''
-hint = "Run tar from your home folder (cd ~), so the archive holds practice/… and not a full path. -C goes before the folder to unpack into."
+hint = "Run tar from your home folder (cd), so the archive holds practice/… and not a full path. -C goes before the folder to unpack into."
 solution = '''
 cd ~
 mkdir -p backups restore-test
@@ -257,7 +650,7 @@ tar czf backups/practice.tar.gz practice
 tar xzf backups/practice.tar.gz -C restore-test
 diff -r practice restore-test/practice
 '''
-done = "tar czf to pack, tar tzf to look, tar xzf to unpack — and a restore test to know the backup works. Module 8 builds real backups on this."
+done = "tar czf to pack, tar tzf to look, tar xzf to unpack — and a restore test to know the backup works. Module 9 builds real backups on this."
 [[exercise.check]]
 vm = "server"
 run = "tar tzf /home/lab/backups/practice.tar.gz | grep -qx practice/notes.txt"
@@ -273,17 +666,36 @@ kind = "breakfix"
 title = "\"The website is down!\""
 where = "server, and the client to test"
 intro = '''
-The client reports that http://web01 doesn't answer any more. Someone "tidied up" the server's settings this
+The client reports that http://server doesn't answer any more. Someone "tidied up" the server's settings this
 morning. Find out what's wrong and fix it, so the client sees the nginx welcome page again. (Something on the
-server was changed when you pressed Enter.)
+server was changed when you started this exercise.)
 '''
 steps = '''
-Where to start:
-  • On the client: curl http://web01 — what exactly happens?
-  • On the server: systemctl status nginx — is it running?   sudo systemctl start nginx — what does it say?
-  • sudo nginx -t  tests nginx's settings and names the file and line it doesn't like.
-  • The links exercise: what does ls -l /etc/nginx/sites-enabled point to? Does that file exist?
-  • find  can look for files whose name STARTS with something: -name "default*"
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  • Reproduce it — what exactly happens?
+
+        curl http://server
+
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  • Is nginx running?  (q leaves the status page)
+
+        systemctl status nginx
+
+  • Try to start it — what does it say?
+
+        sudo systemctl start nginx
+
+  • nginx can test its own settings, and names the file and line it doesn't like:
+
+        sudo nginx -t
+
+  • From the links exercise: where does the site's symlink point — and does that file exist?
+
+        ls -l /etc/nginx/sites-enabled
+
+  • find can look for files whose name STARTS with something:  -name "default*"
 '''
 hint = "The site's symlink points to /etc/nginx/sites-available/default. Does that file still exist — or was it renamed? find /etc/nginx -name \"default*\""
 solution = '''
@@ -311,7 +723,7 @@ run = "test -e /etc/nginx/sites-enabled/default && nginx -t 2>/dev/null && syste
 says = "nginx's site is back and nginx is running"
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://web01 | grep -qi nginx"
+run = "curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client sees the welcome page again"
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 3, or getting back on track.
@@ -323,11 +735,16 @@ P=/home/lab/practice
 mkdir -p $P backups restore-test
 [ -e /etc/nginx/sites-available/default ] || mv /etc/nginx/sites-available/default.old-unused /etc/nginx/sites-available/default 2>/dev/null || true
 systemctl restart nginx || true
+echo "I am lab and my home is /home/lab" > $P/me.txt
+echo 'This costs $5' > $P/price.txt
 find /etc/nginx -name "*.conf" > $P/nginx-confs.txt
 tail -n 5 /etc/passwd > $P/newest-accounts.txt
 grep -rn listen /etc/nginx/sites-available > $P/listen.txt || true
-cut -d' ' -f1 /var/log/nginx/access.log 2>/dev/null | sort | uniq -c | sort -rn > $P/visitors.txt
-printf 'learn find\nlearn grep\nlearn vim\n' > $P/todo.txt
+(cd $P && { ls /etc/hostname /no-such-file > out.txt 2> err.txt || true; ls /etc/hostname /no-such-file > all.txt 2>&1 || true; })
+cut -d' ' -f1 /var/log/nginx/access.log 2>/dev/null | sort | uniq -c | sort -rn > $P/visitors.txt || true
+grep -q '{client_ip}' $P/visitors.txt || printf '      3 {client_ip}\n' >> $P/visitors.txt
+printf 'learn find\nlearn grep\n' > $P/todo.txt
+echo "hello from vim" > $P/hello-vim.txt
 echo "version 1" > $P/config-v1.txt
 echo "version 2" > $P/config-v2.txt
 ln -f $P/config-v1.txt $P/config-hard.txt
@@ -335,9 +752,10 @@ ln -sfn config-v2.txt $P/current.txt
 ln -sfn /var/log/nginx /home/lab/nginx-logs
 chown -R lab:lab $P; chown -h lab:lab /home/lab/nginx-logs
 tar czf backups/practice.tar.gz practice
+rm -rf restore-test/practice
 tar xzf backups/practice.tar.gz -C restore-test
 chown -R lab:lab backups restore-test
 '''
 client = '''
-for i in 1 2 3; do curl -s --max-time 5 http://web01 > /dev/null || true; done
+for i in 1 2 3; do curl -s --max-time 5 http://server > /dev/null || true; done
 '''

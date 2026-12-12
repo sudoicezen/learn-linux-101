@@ -81,11 +81,38 @@ Building the VMs, Module 1's network (netplan on `enp1s0`) and firewall exercise
 points, rebuild, and the non-Ubuntu images booting with the lab's cloud-init — the first real run is the
 owner's. Expect fixes there.
 
-## Rules (same as backupmanager)
+## Rules the owner set (copied from backupmanager 2026-12-12 — keep them)
 
-- No personal information (names, usernames, home paths, hostnames, domains) in code, docs or commits.
-- Never embed secrets. Destructive actions: warn and confirm (typed "I agree" for deletions). Plain,
-  beginner-friendly language.
-- Changes: bump `APP_VERSION` in `src/lib/00_header_bootstrap.py` (`YYYY.MM.DD.N`), add a README changelog entry,
-  `python3 tools/build.py`, run the tests, commit, push, check CI.
-- Don't call it "Linux+" (CompTIA trademark).
+- **Core logic: the learner's security and data come first** — above features, convenience and speed. The lab VMs
+  are throw-away; the learner's own computer is not. Anything that touches the host (sudo, libvirt networks, image
+  cache, disk location, ZFS/Btrfs, self-update) gets a clear warning and a safe default; a fix that stops data loss
+  or a leak goes before any new work.
+- **Don't block, warn:** "too child safe" is a complaint. Explain, pick the safe default, and let people override
+  with a typed "I agree" (`self.ask_agree` → AgreeModal) before anything that deletes.
+- **No personal information** anywhere in code, tests, docs or commits (names, usernames, home paths, hostnames,
+  domains). **Never embed secrets**; keep them off command lines (`ps`, sudo's log). The lab password is public on
+  purpose (throw-away VMs only).
+- **Host firewall:** never change the learner's own firewall rules without a clear warning and an opt-out (the lab
+  modules' ufw exercises run on the VMs, which is fine).
+- **Guide, don't own:** what the app makes (`lab-up.sh`, `lab-down.sh`, the SSH key) are plain files the learner can
+  read and run without the app. VM management touches ONLY the lab's own VMs.
+- **Use Linux's own tools first:** before building something, check whether a standard tool does it (and weigh how
+  it can hurt: GNU vs other flags, locale — force `LC_ALL=C` when parsing, missing on minimal images → `command -v`).
+  This matters twice here: lessons should teach the tools a real admin uses.
+- **Verify tool behaviour:** read man/--help/official docs before relying on a tool's behaviour; anything not
+  confirmed by a real run (libvirt, cloud-init on each image, netplan, ZFS) is marked unverified in a comment and
+  the changelog until it is.
+- Plain, short, beginner-friendly words; the idea before the command. Never describe something as "like <brand>" —
+  say what it does. Don't call it "Linux+" (CompTIA trademark).
+- **Audience:** people new to Linux (homelab beginners, desktop users). x86 first; don't break ARM needlessly.
+
+## Release routine (every change)
+
+1. Bump `APP_VERSION` in `src/lib/00_header_bootstrap.py` (`YYYY.MM.DD.N`, N keeps counting up).
+2. Add a README changelog entry (`### YYYY.MM.DD.N`), plain language; for a tough call, say why.
+3. `python3 tools/build.py && python3 tools/build.py --check` as the LAST step before committing (after any
+   README/module edit). Run the tests and read the "N passed" line yourself — never chain `pytest … | tail &&
+   git push` (the pipe hides a failure).
+4. Commit, tag the release commit (`git tag -a vYYYY.MM.DD.N -m "Release YYYY.MM.DD.N"`), push both
+   (`git push && git push origin vYYYY.MM.DD.N`), check CI went green. Never force-move a pushed tag (fix with a new
+   release). No GitHub release pages — the README changelog is the notes.

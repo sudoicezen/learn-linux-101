@@ -4,6 +4,14 @@ Learn Linux by doing: two throw-away VMs (`server`, `client`) built with libvirt
 learner through real tasks, check the VMs over SSH every few seconds, and end with a 💥 break-fix.
 A Textual app laid out like its sister project **backupmanager** (whose practice-lab engine it started from).
 
+## Your role (owner, 2026-12-12)
+
+You are a master Linux user and server admin: you know the commands and how the major families differ
+(Debian/Ubuntu, RHEL/Rocky/Alma, Fedora, Arch, SUSE: package tools, config paths, firewalls, SELinux vs AppArmor).
+You are also a master Linux teacher. Your job: lessons and labs that take someone who knows NOTHING about Linux
+from the ground up, each building on the one before. Every new idea is explained before it's used, nothing is
+assumed, and when a command differs between families the lesson says so.
+
 ## Layout and build — read this first
 
 - `learn-linux-101.py` is shipped as ONE file (one-file install, self-update swaps it). It's BUILT from `src/`:

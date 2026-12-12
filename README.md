@@ -96,14 +96,15 @@ must be able to read it) so they're downloaded once:
 |---|---|---|
 | 1 | **Introduction** — your way around, files and nano, users and groups, file permissions and a shared folder, network settings, installing software, a basic firewall. 💥 *"We can't get into the team folder!"* | 2–3 h |
 | 2 | **Files & text** — find files, grep, pipes, nano and vim, links, archives and a restore test. 💥 *"The website is down!"* | 1–2 h |
-| 3 | Users & security — sudo, password rules, SSH keys, safer SSH | coming |
-| 4 | Software & services — packages, systemd, logs | coming |
-| 5 | Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, datasets, snapshots) and Btrfs | coming |
-| 6 | Networking, deeper — routes, ports, DNS, troubleshooting | coming |
-| 7 | Processes & scheduling — ps/top, signals, cron and timers | coming |
-| 8 | Backups & scripting — the 3-2-1 rule, rsync, restic or borg to the other machine, ZFS send/receive, a scheduled backup script, and restore tests | coming |
-| 9 | Running a web server — nginx, HTTPS, logs, fixing 403s and 502s | coming |
-| 10 | Capstone — a server with several problems at once | coming |
+| 3 | vi and vim — the editor on every server: modes, moving, editing, search and replace, your own settings | coming |
+| 4 | Software & services — packages and repositories, systemd, logs | coming |
+| 5 | Users & security — sudo, password rules, SSH keys, safer SSH, AppArmor and SELinux | coming |
+| 6 | Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, datasets, snapshots) and Btrfs | coming |
+| 7 | Networking — addresses and routes, machine names, DNS, ports, the firewall, troubleshooting | coming |
+| 8 | Processes & scheduling — ps/top, signals, cron and timers | coming |
+| 9 | Scripting & backups — bash scripts, the 3-2-1 rule, rsync, restic to the other machine, ZFS send/receive, a scheduled backup, and restore tests | coming |
+| 10 | Running a web server — nginx, HTTPS, logs, fixing 403s and 502s | coming |
+| 11 | Capstone — a server with several problems at once | coming |
 
 Want to write a module? The format is in [modules/README.md](modules/README.md).
 

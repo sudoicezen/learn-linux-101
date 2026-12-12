@@ -30,7 +30,7 @@ assumed, and when a command differs between families the lesson says so.
   Background work: `@work(thread=True, …)` + `self.call_from_thread`.
 - **The app is feature-frozen (owner's decision, 2026-12-08).** The modules are the product; the TUI is a
   convenience. Fix bugs, but add nothing to the app unless it makes a module better. Time goes to a real run of
-  the lab and to modules 3–10.
+  the lab and to modules 3–11.
 - Plain terminal: `start [N]`, `modules` (`src/lib/09_cli.py`), plus `ssh`, `up`, `down` — these skip the
   Textual bootstrap and run without Textual (stand-in classes in the header when the import fails). Keep the
   lesson working there too: engine logic belongs in `src/lib/`, shared by the app and the CLI
@@ -60,24 +60,36 @@ assumed, and when a command differs between families the lesson says so.
 
 ## Modules — each 1–2 hours, each builds on the one before
 
-1. ✅ Introduction (2–3 h, rewritten after the owner's first real run) — the prompt and paths, files + nano/less,
-   users (su -/exit), groups/sudo, permissions & owners (/tmp/secret.txt, sudo -u, chown), shared folder
-   (setgid), hostname + /etc/hosts, DNS via netplan try, apt (nginx), ufw. 💥 team folder's group changed.
-   How lessons must be written (where/who/which folder every time, tools taught before use): modules/README.md.
-2. ✅ Files & text — find, less/head/tail, grep, pipes (nginx access log), nano/vim, links, tar + restore test.
-   💥 nginx's sites-available/default renamed → broken sites-enabled symlink.
-3. Users & security — sudo/sudoers, password rules, SSH keys, safer SSH
-4. Software & services — packages/repos, systemd, journalctl
-5. Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, mirror, datasets, snapshots, scrub,
-   replacing a failed disk) and Btrfs. Each VM has ONE 2 GB spare disk (serial `spare`) today; ZFS mirrors need
-   more: add small extra disks to lab-up.sh before writing this module. The owner chose to fold ZFS in here
-   rather than give it its own module; it may run past 2 hours.
-6. Networking, deeper — routes, ports, ss, DNS, troubleshooting
-7. Processes & scheduling — ps/top, signals, cron, timers
-8. Backups & scripting — 3-2-1 rule, rsync, restic/borg to the client VM, ZFS send/receive, a scheduled backup
-   script, restore tests (builds on module 2's tar exercise and module 5's ZFS; cf. backupmanager).
-9. Web server — nginx, self-signed HTTPS, logs, fixing 403/502
-10. Capstone — several problems at once
+The plan the owner approved on 2026-12-12 (all four decisions + a whole vi/vim module): the Claude Doc
+"learn-linux-101: the ten-module plan" (now 11) — https://claude.ai/artifact/S7oLMCeUJnig87B6Pmg4Le — has the
+exercise-by-exercise detail and a distro-differences table. Distros: lessons for Ubuntu with "On Rocky/Alma" notes,
+checks on Ubuntu (option A).
+
+1. ✅ Introduction — the prompt and paths, files + nano/less, users (su -/exit), groups/sudo, permissions & owners
+   (/tmp/secret.txt, sudo -u, chown), shared folder (setgid), apt (nginx). 💥 team folder's group changed.
+   TO DO: add "Get help" (man, --help, apropos); MOVE hostname + /etc/hosts, DNS via netplan try and ufw to
+   Module 7 (learners keep progress). How lessons must be written: modules/README.md.
+2. ✅ Files, text and the shell — find, less/head/tail, grep, pipes (nginx access log), nano/vim, links, tar +
+   restore test. 💥 broken sites-enabled symlink. TO DO: add "Shell skills" (history, variables, quoting, $?)
+   and redirection (> >> 2> 2>&1); shrink vim to survival (i, Esc, :wq, :q!).
+3. vi and vim (new, owner asked) — modes, motions, operators + counts, search/replace, visual/block mode,
+   sudoedit/visudo/EDITOR, buffers/splits, ~/.vimrc. Checks compare practice files in ~/vim-lab/ with the expected
+   result. 💥 half-edited config + stale swap file (vim -r). Rocky/Alma: vi only (vim-minimal) → catch-up installs
+   vim-enhanced; check what Ubuntu/Debian images ship.
+4. Software & services — repos (apt/dnf), updates, signed repos, systemctl, journalctl, nginx -t, own unit.
+   💥 nginx config typo.
+5. Users & security — sudoers.d + visudo, password ageing/locking, SSH keys, sshd_config.d hardening (sshd -t),
+   last/lastb, setuid files, AppArmor vs SELinux. 💥 bad sshd drop-in (lab check access must survive it).
+6. Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, mirror, datasets, snapshots, scrub,
+   replacing a failed disk) and Btrfs; ~3 h, a save point before ZFS. Each VM has ONE 2 GB spare disk (serial
+   `spare`) today: add small extra disks to lab-up.sh before writing this module. 💥 wrong UUID in fstab.
+7. Networking — ip addr/route, hostname + /etc/hosts, DNS (resolvectl, dig, netplan try), ss, ufw/firewalld,
+   a troubleshooting ladder. 💥 firewall rule + wrong /etc/hosts on the client.
+8. Processes & scheduling — ps/top, signals, jobs + tmux, nice, cron, systemd timers, lsof +L1. 💥 runaway timer job.
+9. Scripting & backups — bash scripts (if/for/exit codes, set -euo pipefail, shellcheck), 3-2-1, rsync, restic
+   to the client VM, ZFS send/receive, a timer-run backup, restore tests. 💥 backup silently failing.
+10. Web server — nginx layout, a second site, logs, self-signed HTTPS, fixing 403 (perms / SELinux) and 502.
+11. Capstone — several faults at once, one per earlier area, each checked on its own.
 
 Each module needs: an intro, 6–8 exercises (idea before command, one command per step), checks on the result
 (not the command typed), a break-fix with `break` + `undo`, and an idempotent `catchup` so the next module can

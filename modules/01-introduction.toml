@@ -931,7 +931,8 @@ rm -f /tmp/secret.txt; echo "my bank PIN is 1234" > /tmp/secret.txt; chown sam:l
 mkdir -p /srv/team; chown root:team /srv/team; chmod 2770 /srv/team
 echo "Agenda for Monday" > /srv/team/plan.txt; echo "- coffee" >> /srv/team/plan.txt
 chown maria:team /srv/team/plan.txt; chmod 664 /srv/team/plan.txt
-DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx
+DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update -qq
+DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq nginx
 '''
 client = '''
 true

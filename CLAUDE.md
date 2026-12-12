@@ -78,8 +78,10 @@ checks on Ubuntu (option A).
    it with a sed transform of the original (any keys pass). 💥 swap file made by killing a `vim -es … :preserve`
    run as lab; recover with R / vim -r, fix the typo, rm the .swp. Checks and the swap trick tested with vim 9.1
    (Ubuntu 24.04) in a scratch HOME, not yet on the lab VMs.
-4. Software & services — repos (apt/dnf), updates, signed repos, systemctl, journalctl, nginx -t, own unit.
-   💥 nginx config typo.
+4. ✅ Software & services (2026.12.12.2) — apt search/show/install/remove, dpkg -L/-S, sources + signing, updates,
+   apt-mark hold (tree), systemctl now vs boot, journalctl (lab isn't in adm → sudo), edit/nginx -t/reload
+   (add_header X-Lab "module4" in sites-available/default), own unit lab-app.service (python3 http.server on
+   127.0.0.1:8000, User=nobody, Restart=on-failure; Modules 8 and 10 build on it). 💥 `root` line without its ;.
 5. Users & security — sudoers.d + visudo, password ageing/locking, SSH keys, sshd_config.d hardening (sshd -t),
    last/lastb, setuid files, AppArmor vs SELinux. 💥 bad sshd drop-in (lab check access must survive it).
 6. Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, mirror, datasets, snapshots, scrub,
@@ -99,7 +101,7 @@ be started directly. Test new checks against real Linux where possible.
 
 ## Not yet verified on real VMs
 
-Building the VMs, Module 2's checks, Module 3 (is vim installed on the cloud images? the swap break-fix as root via runuser), save
+Building the VMs, Module 2's checks, Module 3 (is vim installed on the cloud images? the swap break-fix as root via runuser), Module 4, save
 points, rebuild, and the non-Ubuntu images booting with the lab's cloud-init — the first real run is the
 owner's. Expect fixes there.
 

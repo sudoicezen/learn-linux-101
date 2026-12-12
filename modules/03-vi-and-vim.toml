@@ -575,7 +575,7 @@ rm .app.conf.swp
 done = "vim's swap file saved the work. R recovers it, but vim leaves the .swp behind — remove it once the file is right, or vim asks again every time."
 [exercise.break]
 server = '''
-command -v vim >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq vim
+command -v vim >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq vim
 d=/home/lab/vim-lab
 mkdir -p $d && chown lab:lab $d
 rm -f $d/.app.conf.sw?
@@ -605,7 +605,7 @@ says = "no swap file left behind"
 [catchup]
 server = '''
 set -e
-command -v vim >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq vim
+command -v vim >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq vim
 d=/home/lab/vim-lab
 mkdir -p $d
 printf 'Normal mode: keys are commands\nInsert mode: keys are text\nCommand-line mode: starts with a colon\n' > $d/first.txt

@@ -1,0 +1,616 @@
+# learn-linux-101 — Module 4. The format is explained in modules/README.md.
+id = "04-software-and-services"
+number = 4
+title = "Software and services: packages, updates, systemd and logs"
+time = "1–2 hours"
+about = "apt in depth (search, install, remove, updates, holds), systemctl, journalctl, safe config changes with nginx -t and reload, and your own service."
+intro = '''
+A server is software that runs all the time. In this module you'll learn where that software comes from and how
+to keep it up to date, and then how Linux runs it: as SERVICES, looked after by systemd, writing what happens to
+a JOURNAL you can read. You'll change a running web server's settings safely, and turn a program of your own
+into a service that starts at boot and restarts itself when it crashes.
+
+You'll edit system files with sudoedit and vim (module 3).
+
+The Red Hat family (Rocky, Alma, Fedora) does the same jobs with different package tools; the "On Rocky/Alma"
+notes show the matching commands. systemctl and journalctl are the same everywhere.
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: find, inspect, install, remove and hold packages, read where they come from, update a server,
+start, stop, enable and disable services, read a service's journal, change a running service's settings
+safely with a test and a reload, and write a systemd service of your own — and you've brought back a web
+server that wouldn't start. Module 5 is about users and security: sudo rules, passwords, SSH keys and a safer
+SSH server.
+'''
+
+[[exercise]]
+id = "packages"
+title = "Packages: find, read about, install, remove"
+where = "server"
+intro = '''
+Module 1 installed nginx with apt. Now a closer look. A PACKAGE is a program plus everything that belongs with it
+(settings files, manual pages), packed into one file — a .deb on Ubuntu and Debian. apt fetches packages from
+the internet and installs whatever else they need. dpkg is the lower-level tool underneath: it knows which files
+belong to which installed package.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Fetch the latest list of what's available (installs nothing):
+
+        sudo apt update
+
+  2. Search for a tool that draws folders as a tree:
+
+        apt search "directory tree"
+
+  3. Read about the package called tree:
+
+        apt show tree
+
+  4. Install it:
+
+        sudo apt install tree
+
+  5. Use it on your practice folder from module 1:
+
+        tree ~/practice
+
+  6. Which files did the package put on the system? dpkg -L lists them:
+
+        dpkg -L tree
+
+     The program itself is /usr/bin/tree; the rest is documentation.
+
+  7. The other way round — which package does a file belong to?
+
+        dpkg -S /usr/bin/tree
+
+  8. Something to remove: figlet draws text in big letters.
+
+        sudo apt install figlet
+
+  9. Try it:
+
+        figlet hello
+
+ 10. Remove it again:
+
+        sudo apt remove figlet
+
+     remove leaves the package's settings files behind (if it had any); purge removes those too.
+     sudo apt autoremove  removes packages that were only installed as helpers and aren't needed any more.
+
+On Rocky/Alma: dnf search, dnf info, sudo dnf install, sudo dnf remove — and rpm -ql (files of a package),
+rpm -qf (which package owns a file).
+'''
+hint = "tree must be installed (sudo apt install tree) and figlet removed again (sudo apt remove figlet). 'Waiting for cache lock'? Automatic updates are busy on a new machine — let it wait."
+solution = '''
+sudo apt update
+sudo apt install -y tree figlet
+sudo apt remove -y figlet
+'''
+done = "apt search / show / install / remove; dpkg -L lists a package's files, dpkg -S finds a file's package."
+[[exercise.check]]
+vm = "server"
+run = "dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -q 'install ok installed'"
+says = "tree is installed"
+[[exercise.check]]
+vm = "server"
+run = "! dpkg-query -W -f='${Status}' figlet 2>/dev/null | grep -q 'install ok installed' && grep -q ' remove figlet:' /var/log/dpkg.log"
+says = "figlet was removed again"
+
+[[exercise]]
+id = "updates"
+title = "Where packages come from, and updates"
+where = "server"
+intro = '''
+apt downloads from REPOSITORIES: servers full of packages, listed in files under /etc/apt/. Every repository
+SIGNS its package lists with a key, and apt refuses lists that aren't signed by a key it trusts. That's what
+stops someone in between from slipping you a changed package.
+
+That's also why "paste this curl ... | sudo bash line to install" is risky: it runs someone's script as root,
+with no signature and no way to update or remove what it did. Prefer your distribution's packages, or a
+vendor's signed repository.
+
+Updates: apt update refreshes the LISTS. apt upgrade installs the newer versions. Sometimes you want one package
+to stay as it is (an update could change how it behaves) — that's a HOLD.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. The repository files:
+
+        ls /etc/apt/sources.list.d/
+
+     On Ubuntu 24.04: ubuntu.sources. (Older versions use one file, /etc/apt/sources.list.)
+
+  2. Read it:
+
+        cat /etc/apt/sources.list.d/ubuntu.sources
+
+     URIs = where packages come from · Suites = which release · Signed-By = the key the lists must be
+     signed with.
+
+  3. Where would nginx come from, and which version is installed?
+
+        apt policy nginx
+
+     Installed: the version you have · Candidate: the one apt would install now.
+
+  4. Refresh the lists:
+
+        sudo apt update
+
+     The last line says how many packages can be upgraded.
+
+  5. Which ones?
+
+        apt list --upgradable
+
+  6. Install the updates. This can take a few minutes:
+
+        sudo apt upgrade
+
+     Y and Enter. If a screen asks which services to restart, or says a kernel upgrade is pending, the
+     choices it offers are fine: Enter. "Deferred due to phasing" for some packages is normal too: Ubuntu
+     hands some updates out to a few machines at a time.
+
+  7. Some updates (a new kernel) only take effect after a restart. Ubuntu leaves a note when that's needed:
+
+        cat /var/run/reboot-required
+
+     "No such file" = no restart needed. Otherwise you can restart later with  sudo reboot  (and log in
+     again after a minute) — not now.
+
+  8. Hold tree at the version it has — upgrade will skip it from now on:
+
+        sudo apt-mark hold tree
+
+  9. List the held packages:
+
+        apt-mark showhold
+
+     (sudo apt-mark unhold tree  lets it be upgraded again.)
+
+On Rocky/Alma: repositories are files in /etc/yum.repos.d/; sudo dnf check-update, sudo dnf upgrade; a hold is
+dnf versionlock (a plugin); needs-restarting -r says whether a restart is needed.
+'''
+hint = "apt-mark hold tree, then apt-mark showhold should list it."
+solution = '''
+sudo apt update
+sudo apt upgrade -y
+sudo apt-mark hold tree
+'''
+done = "Repositories are signed lists of packages; apt update refreshes them, apt upgrade installs updates, apt-mark hold keeps one package as it is."
+[[exercise.check]]
+vm = "server"
+run = "apt-mark showhold | grep -qx tree"
+says = "tree is held"
+
+[[exercise]]
+id = "services"
+title = "Services: start, stop, enable, disable"
+where = "server"
+intro = '''
+A SERVICE is a program that runs in the background, waiting for work: nginx waiting for visitors, sshd waiting
+for logins. On almost every Linux today, services are looked after by systemd, and you talk to it with
+systemctl.
+
+Two separate questions about every service:
+  • Is it running NOW?  → start, stop, restart · is-active
+  • Does it start at BOOT?  → enable, disable · is-enabled
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+  1. nginx's state. "Active:" says whether it runs; in "Loaded: … ; enabled; preset: enabled)" the FIRST
+     enabled says it starts at boot. (With sudo in front you'd also see its newest log lines.) If it stops
+     with (END) or a : at the bottom, press q.
+
+        systemctl status nginx
+
+  2. Every service that's running:
+
+        systemctl list-units --type=service --state=running
+
+  3. Stop the web server:
+
+        sudo systemctl stop nginx
+
+  4. Ask for the page:
+
+        curl http://localhost
+
+     → "Failed to connect to localhost port 80 … Couldn't connect to server": nothing is listening any more.
+
+  5. Just the short answer:
+
+        systemctl is-active nginx
+
+     → inactive
+
+  6. Start it again:
+
+        sudo systemctl start nginx
+
+  7. Does it start at boot?
+
+        systemctl is-enabled nginx
+
+     → enabled
+
+  8. Switch that off — it keeps RUNNING, it just won't start next time:
+
+        sudo systemctl disable nginx
+
+     → a line or two about "Synchronizing state…" and "Removed …nginx.service" — that's the boot link going.
+
+  9. Look at both answers:
+
+        systemctl is-enabled nginx
+
+        systemctl is-active nginx
+
+     → disabled, but active.
+
+ 10. Switch it back on:
+
+        sudo systemctl enable nginx
+
+     (enable --now and disable --now do both: the boot setting AND start or stop it now.)
+
+ 11. Save nginx's status in a file. --no-pager prints it all at once instead of in a pager:
+
+        systemctl status nginx --no-pager > nginx-status.txt
+
+On Rocky/Alma it's the same — but packages there usually DON'T start or enable their service when they're
+installed: you do it yourself with  sudo systemctl enable --now nginx .
+'''
+hint = "End with nginx running AND enabled (sudo systemctl enable --now nginx), then save systemctl status nginx --no-pager into ~/practice/nginx-status.txt."
+solution = '''
+sudo systemctl enable --now nginx
+cd ~/practice
+systemctl status nginx --no-pager > nginx-status.txt
+'''
+done = "start/stop/restart = now; enable/disable = at boot; --now does both. is-active and is-enabled give the short answers."
+[[exercise.check]]
+vm = "server"
+run = "systemctl is-active --quiet nginx && systemctl is-enabled --quiet nginx"
+says = "nginx is running and starts at boot"
+[[exercise.check]]
+vm = "server"
+run = "grep -q 'Active: active (running)' /home/lab/practice/nginx-status.txt"
+says = "~/practice/nginx-status.txt shows it running"
+
+[[exercise]]
+id = "journal"
+title = "Reading logs: journalctl"
+where = "server"
+intro = '''
+Services write what they do — starting, stopping, errors — to the JOURNAL, systemd's log. journalctl reads it.
+On a server, "what does the journal say?" is the first question for almost every problem.
+
+Only root and members of some groups may read the whole journal, so: sudo. (Ubuntu puts its first user in the
+group adm, which may read it; lab isn't in adm here.)
+
+Some programs still write their own log files in /var/log too — nginx does (module 2).
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+  1. nginx's part of the journal. -u = this unit (service) only. It opens in a pager: G = the end, q leaves.
+
+        sudo journalctl -u nginx
+
+  2. Only since this boot (-b), and only the last 20 lines (-n 20):
+
+        sudo journalctl -u nginx -b -n 20
+
+     You should find the stop and start from the last exercise.
+
+  3. By time:
+
+        sudo journalctl --since "1 hour ago"
+
+  4. Only errors and worse, from the whole system (-p err = priority "error" or higher):
+
+        sudo journalctl -p err -b
+
+  5. Follow it live, like tail -f (module 2):
+
+        sudo journalctl -u nginx -f
+
+     Leave it running.
+
+  6. In a SECOND terminal on the server (🖥 Server terminal again), restart nginx:
+
+        sudo systemctl restart nginx
+
+     In the first window: new lines appeared. Ctrl+C stops following.
+
+  7. Save nginx's journal in a file. --no-pager again, so it all goes into the file:
+
+        sudo journalctl -u nginx --no-pager > nginx-journal.txt
+
+  8. The files in /var/log:
+
+        ls /var/log
+
+     syslog, auth.log (logins and sudo), nginx/ … journalctl is the newer way; both are used.
+'''
+hint = "sudo in front of journalctl, --no-pager, and > into ~/practice/nginx-journal.txt."
+solution = '''
+cd ~/practice
+sudo journalctl -u nginx --no-pager > nginx-journal.txt
+'''
+done = "journalctl -u SERVICE for one service, -b this boot, -n last lines, -f follow, -p err errors only, --since a time."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/practice/nginx-journal.txt; test -s $f && grep -qi nginx $f"
+says = "~/practice/nginx-journal.txt holds nginx's journal"
+
+[[exercise]]
+id = "config"
+title = "Change a running service's settings safely"
+where = "server, then client"
+intro = '''
+Changing a service's settings is the everyday job — and the everyday way to take a server down with a typo.
+The safe routine:
+  1. edit the settings file
+  2. TEST the settings, if the program can (nginx -t)
+  3. RELOAD: the service re-reads its settings without stopping. A restart stops and starts it, which
+     drops whoever is connected — and if the settings are broken, it doesn't come back.
+
+You'll make nginx add a small extra line, a HEADER, to every answer it sends.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Look at the headers nginx sends now. curl -I asks for the headers only:
+
+        curl -I http://localhost
+
+  2. Edit the site's settings. sites-enabled/default is a symlink (module 2), so edit the real file in
+     sites-available — sudoedit won't follow a symlink:
+
+        sudoedit /etc/nginx/sites-available/default
+
+  3. In vim: search for the server name with  /server_name _  and Enter.
+
+  4. Press  o  for a new line below it, and type (with the semicolon — nginx needs it):
+
+        add_header X-Lab "module4";
+
+     Esc, then  :wq .
+
+  5. Test the settings before using them:
+
+        sudo nginx -t
+
+     → "syntax is ok" and "test is successful". (A mistake? It names the file and line. Fix it with
+     sudoedit and test again.)
+
+  6. Reload — nginx keeps running and picks up the change:
+
+        sudo systemctl reload nginx
+
+  7. The headers again:
+
+        curl -I http://localhost
+
+     → a new line:  X-Lab: module4
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  8. From the other machine too:
+
+        curl -I http://server
+'''
+hint = "The line goes inside the server { … } block, e.g. right below  server_name _; . Test with sudo nginx -t, then sudo systemctl reload nginx."
+solution = '''
+sudo sed -i '/server_name _;/a\	add_header X-Lab "module4";' /etc/nginx/sites-available/default
+sudo nginx -t && sudo systemctl reload nginx
+'''
+done = "Edit, test (nginx -t), reload — never straight to restart. A reload keeps a running service running."
+[[exercise.check]]
+vm = "server"
+run = "curl -sI --max-time 5 http://localhost | grep -qi '^x-lab: *module4'"
+says = "nginx sends the X-Lab header"
+
+[[exercise]]
+id = "own-service"
+title = "Your own service"
+where = "server"
+intro = '''
+Any program can become a service. You write a UNIT FILE that tells systemd what to start, as which user, and
+what to do if it stops — then systemd starts it at boot, restarts it after a crash, and catches its output in
+the journal.
+
+Your program: a tiny web app on port 8000 (Python has one built in). It listens on 127.0.0.1 only — this
+machine — and runs as "nobody", an account with no rights, so a bug in it can't harm anything. Later modules
+put nginx in front of it.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. A folder for the app's page:
+
+        sudo mkdir -p /srv/app
+
+  2. The page:
+
+        echo "Hello from the lab app" | sudo tee /srv/app/index.html
+
+     tee writes what comes in through the pipe to a file — with sudo in front, as root. (sudo echo … >
+     wouldn't work: the > is done by YOUR shell, as lab.)
+
+  3. Write the unit file. Units you add yourself go in /etc/systemd/system/:
+
+        sudoedit /etc/systemd/system/lab-app.service
+
+     It's a new file. i, then type these lines, starting at the left edge:
+
+        [Unit]
+        Description=The lab's little web app
+
+        [Service]
+        ExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app
+        User=nobody
+        Restart=on-failure
+
+        [Install]
+        WantedBy=multi-user.target
+
+     Esc, :wq .
+     ExecStart = the command · User = who it runs as · Restart=on-failure = start it again if it dies ·
+     WantedBy=multi-user.target = "start it at boot" (when enabled).
+
+  4. systemd reads unit files when told to:
+
+        sudo systemctl daemon-reload
+
+  5. Start it now AND at every boot:
+
+        sudo systemctl enable --now lab-app
+
+  6. Is it running?
+
+        systemctl status lab-app
+
+     q leaves. Note the Main PID number.
+
+  7. Ask it for its page:
+
+        curl http://127.0.0.1:8000
+
+     → Hello from the lab app
+
+  8. Every visit is in the journal (the app writes it to its output, systemd catches it):
+
+        sudo journalctl -u lab-app -n 5
+
+  9. Crash it on purpose. -s KILL kills it the hard way (signals: module 8):
+
+        sudo systemctl kill -s KILL lab-app
+
+ 10. Look again:
+
+        systemctl status lab-app
+
+     Running again, with a NEW Main PID: systemd restarted it.
+
+ 11. The unit file as systemd sees it:
+
+        systemctl cat lab-app
+'''
+hint = "Unit in /etc/systemd/system/lab-app.service, then sudo systemctl daemon-reload and sudo systemctl enable --now lab-app. curl http://127.0.0.1:8000 should answer."
+solution = '''
+sudo mkdir -p /srv/app
+echo "Hello from the lab app" | sudo tee /srv/app/index.html
+printf '[Unit]\nDescription=The lab'"'"'s little web app\n\n[Service]\nExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app\nUser=nobody\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n' | sudo tee /etc/systemd/system/lab-app.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now lab-app
+'''
+done = "A unit file says what to run, as whom, and when; daemon-reload reads it, enable --now starts it now and at boot, Restart= brings it back."
+[[exercise.check]]
+vm = "server"
+run = "systemctl is-enabled --quiet lab-app && systemctl is-active --quiet lab-app && curl -s --max-time 5 http://127.0.0.1:8000/ | grep -q 'Hello from the lab app'"
+says = "lab-app runs, starts at boot, and answers on port 8000"
+[[exercise.check]]
+vm = "server"
+run = "test \"$(systemctl show -p Restart --value lab-app)\" = on-failure && test \"$(systemctl show -p NRestarts --value lab-app)\" -ge 1 && pid=$(systemctl show -p MainPID --value lab-app) && test \"$pid\" -gt 0 && test \"$(ps -o user= -p $pid | tr -d ' ')\" != root"
+says = "it came back after your crash test, and doesn't run as root"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "\"The website died after someone changed a setting!\""
+where = "server, and the client to test"
+intro = '''
+A colleague "quickly fixed something" in the web server's settings and restarted it — without testing first.
+Now http://server doesn't answer. Find what's wrong and fix it, so the client sees the welcome page again.
+(Something on the server was changed when you started this exercise.)
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+Where to start:
+
+  • Is it running?
+
+        systemctl status nginx
+
+  • What did nginx say when it failed? The journal keeps it:
+
+        sudo journalctl -u nginx -n 20
+
+  • Let nginx test its settings. It names the file, the directive and the line where it GAVE UP — which
+    isn't always the line with the mistake. Without a ; nginx keeps reading the next lines as part of the
+    same directive, so look UP from the line it names.
+
+        sudo nginx -t
+
+  • Fix the line with sudoedit (in sites-available — the real file, not the symlink), test again, then
+    start nginx.
+'''
+hint = "nginx -t says: invalid number of arguments in \"root\" directive … :NUMBER. That's where it GAVE UP: look up from that line for the root line — it has no ; at the end. sudoedit /etc/nginx/sites-available/default, :NUMBER jumps there, A appends at the end of a line."
+solution = '''
+sudo nginx -t                                      # names sites-enabled/default and the line
+sudoedit /etc/nginx/sites-available/default        # add the missing ; at the end of the root line
+sudo nginx -t
+sudo systemctl start nginx
+'''
+done = "Status said it failed, the journal and nginx -t said where. This is why it's edit, TEST, reload."
+[exercise.break]
+server = '''
+f=/etc/nginx/sites-available/default
+sed -i 's|^\([[:space:]]*root /var/www/html\);|\1|' $f
+grep -q '^[[:space:]]*root /var/www/html$' $f || exit 1
+systemctl restart nginx || true
+'''
+[exercise.undo]
+server = '''
+f=/etc/nginx/sites-available/default
+sed -i 's|^\([[:space:]]*root /var/www/html\)$|\1;|' $f
+systemctl restart nginx
+'''
+[[exercise.check]]
+vm = "server"
+run = "nginx -t 2>/dev/null && systemctl is-active --quiet nginx"
+says = "nginx's settings test fine and it's running"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://server | grep -qi nginx"
+says = "the client sees the welcome page again"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 5, or getting back on track.
+[catchup]
+server = '''
+set -e
+export DEBIAN_FRONTEND=noninteractive
+dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -q 'install ok installed' || { apt-get -o DPkg::Lock::Timeout=300 update -qq; apt-get -o DPkg::Lock::Timeout=300 install -y -qq tree; }
+apt-get -o DPkg::Lock::Timeout=300 remove -y -qq figlet >/dev/null 2>&1 || true
+apt-mark hold tree >/dev/null
+f=/etc/nginx/sites-available/default
+sed -i 's|^\([[:space:]]*root /var/www/html\)$|\1;|' $f
+grep -q 'X-Lab' $f || sed -i '/server_name _;/a\	add_header X-Lab "module4";' $f
+nginx -t
+systemctl enable --now nginx
+systemctl reload nginx
+P=/home/lab/practice; mkdir -p $P
+systemctl status nginx --no-pager > $P/nginx-status.txt || true
+journalctl -u nginx --no-pager > $P/nginx-journal.txt || true
+chown -R lab:lab $P
+mkdir -p /srv/app
+[ -e /srv/app/index.html ] || echo "Hello from the lab app" > /srv/app/index.html
+printf '[Unit]\nDescription=The lab'"'"'s little web app\n\n[Service]\nExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app\nUser=nobody\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/lab-app.service
+systemctl daemon-reload
+systemctl enable --now lab-app
+'''

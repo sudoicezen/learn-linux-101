@@ -13,7 +13,7 @@
       "requires": "",
       "exercises": 9,
       "file": "01-introduction.toml",
-      "sha256": "4bdc514fc916a832eb3ca263fc399cc8e847bb56195a644a4491a6d5ac0a27bf"
+      "sha256": "99b7c8415beece4d72cc7fc1268edd65a07e49f130a6e4e9ae52e8ab53a393a4"
     },
     {
       "id": "02-files-and-text",
@@ -41,7 +41,21 @@
       "requires": "",
       "exercises": 8,
       "file": "03-vi-and-vim.toml",
-      "sha256": "5d55d46cf2f327996dadc462b7991517bcc94bb269c7d3c756902e4fa800a26a"
+      "sha256": "760cc17f96873641e32323c0b2484fbaf3d6b2de6a2d26992e24dbb4e8ecb57b"
+    },
+    {
+      "id": "04-software-and-services",
+      "number": 4,
+      "title": "Software and services: packages, updates, systemd and logs",
+      "time": "1–2 hours",
+      "about": "apt in depth (search, install, remove, updates, holds), systemctl, journalctl, safe config changes with nginx -t and reload, and your own service.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 7,
+      "file": "04-software-and-services.toml",
+      "sha256": "ca727c7249d094feb3607d141b9d5f8b9baa5475d5f2c10e64bde2d3f023d132"
     }
   ]
 }

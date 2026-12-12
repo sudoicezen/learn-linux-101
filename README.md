@@ -97,7 +97,7 @@ must be able to read it) so they're downloaded once:
 | 1 | **Introduction** — your way around, files and nano, getting help (man, --help), users and groups, file permissions and a shared folder, installing software. 💥 *"We can't get into the team folder!"* | about 2 h |
 | 2 | **Files, text and the shell** — history, variables, quotes and exit codes, find, grep, redirection and pipes, nano and a first taste of vim, links, archives and a restore test. 💥 *"The website is down!"* | about 2 h |
 | 3 | **vi and vim** — modes, moving around, delete/copy/change/undo, search and replace, visual blocks, several files, sudoedit and your own .vimrc. 💥 *"My SSH connection dropped in the middle of an edit!"* | 1–2 h |
-| 4 | Software & services — packages and repositories, systemd, logs | coming |
+| 4 | **Software & services** — packages (search, install, remove, hold), repositories and updates, systemctl, journalctl, changing settings safely (test + reload), your own systemd service. 💥 *"The website died after someone changed a setting!"* | 1–2 h |
 | 5 | Users & security — sudo, password rules, SSH keys, safer SSH, AppArmor and SELinux | coming |
 | 6 | Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, datasets, snapshots) and Btrfs | coming |
 | 7 | Networking — addresses and routes, machine names, DNS, ports, the firewall, troubleshooting | coming |
@@ -118,6 +118,16 @@ module files, the lab scripts, the image cache, installing and removing modules,
 CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
+
+### 2026.12.12.2
+- **Module 4 — Software & services (new).** Packages in depth (apt search/show, dpkg -L/-S, remove, holds),
+  where packages come from and why repositories are signed, updates, systemctl (now vs at boot), journalctl,
+  the edit → test (nginx -t) → reload routine, and a service of your own: a small web app on port 8000 that runs
+  as nobody and comes back by itself after a crash (later modules put nginx in front of it). Break-fix: a
+  missing semicolon in nginx's settings. "On Rocky/Alma" notes give the dnf/rpm commands. Not yet run on the
+  lab VMs. nginx -t's message for the missing semicolon was checked with Ubuntu 24.04's own nginx: it names the
+  line where it gave up (3 lines below the mistake), so the lesson tells you to look up from there.
+- Catch-ups wait for automatic updates to finish instead of failing when apt is busy on a new VM.
 
 ### 2026.12.12.1
 - New course plan: 11 modules. vi and vim get a module of their own (Module 3), and software & services now

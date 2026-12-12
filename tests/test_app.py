@@ -143,7 +143,10 @@ def test_removing_a_module_keeps_progress(app_env):
             await settle(app, pilot)
             app.do_mod_remove()
             await pilot.pause()
-            app.screen.query_one("#text-ok").press()
+            assert app.screen.query_one("#agree-ok").disabled          # deleting needs a typed "I agree"
+            app.screen.query_one("#agree-input").value = "I agree"
+            await pilot.pause()
+            app.screen.query_one("#agree-ok").press()
             await settle(app, pilot)
             assert m["id"] not in [x["id"] for x in LL.load_modules()]
             assert LL.load_progress()["done"]

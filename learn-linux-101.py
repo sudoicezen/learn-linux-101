@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.12.3"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.12.4"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -126,7 +126,7 @@ import json
 import re
 import select
 import shlex
-import socket
+import tempfile
 import threading
 import time
 import tomllib
@@ -176,7 +176,7 @@ for _sbin in ("/usr/local/sbin", "/usr/sbin", "/sbin"):
 # --- PATHS, SETTINGS & PROGRESS ---
 # =========================================================================================
 HOME = Path.home()
-SCRIPT = Path(os.path.abspath(__file__))
+SCRIPT = Path(__file__).resolve()                 # resolved: an update replaces the real file, not a symlink to it
 HERE = SCRIPT.parent
 CONFIG = CONFIG_DIR / "config.json"
 PROGRESS = CONFIG_DIR / "progress.json"
@@ -204,10 +204,18 @@ def _read_json(p: Path) -> dict | None:
 
 
 def _write_json(p: Path, data: dict) -> None:
+    """Atomically: a unique temp file next to it, flushed to disk, then renamed over the old one."""
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2))
-    os.replace(tmp, p)
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(data, indent=2))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def load_cfg() -> dict:
@@ -262,6 +270,12 @@ def when(ts: float | None) -> str:
 # broken:   {"module-id/exercise-id": time}   break-fixes that have been broken and not fixed or put back yet
 def load_progress() -> dict:
     p = _read_json(PROGRESS)
+    if p is None and PROGRESS.exists():
+        # unreadable (cut off by a power cut, or edited by hand): keep it aside rather than overwrite it
+        try:
+            PROGRESS.rename(PROGRESS.with_name(f"progress.json.bad-{time.strftime('%Y%m%d-%H%M%S')}"))
+        except OSError:
+            pass
     if p is None:     # before version 2026.12.07.4 progress lived in the lab folder
         p = _read_json(lab_dir() / "progress.json") or {}
     p.setdefault("done", [])
@@ -366,8 +380,26 @@ CATALOG_CACHE = CONFIG_DIR / "catalog.json"       # the last catalog read from G
 
 def module_problems(m: dict) -> list[str]:
     out = [f"missing '{k}'" for k in sorted(REQUIRED - set(m))]
+    # the right KINDS of value too: one wrong type in a hand-edited file mustn't crash the app
+    if "number" in m and (not isinstance(m["number"], int) or isinstance(m["number"], bool)):
+        out.append("'number' must be a whole number")
+    for k in ("id", "title", "time", "intro"):
+        if k in m and not isinstance(m[k], str):
+            out.append(f"'{k}' must be text")
+    if not isinstance(m.get("exercise", []), list) or not all(isinstance(e, dict) for e in m.get("exercise", [])):
+        return out + ["'exercise' must be a list of [[exercise]] tables"]
+    if "exercise" in m and not m["exercise"]:
+        out.append("a module needs at least one exercise")
+    if not isinstance(m.get("catchup", {}), dict):
+        out.append("'catchup' must be a [catchup] table")
     ids = set()
     for i, e in enumerate(m.get("exercise", [])):
+        if not isinstance(e.get("check", []), list) or not all(isinstance(c, dict) for c in e.get("check", [])):
+            out.append(f"exercise {i + 1}: 'check' must be a list of [[exercise.check]] tables")
+            continue
+        for k in ("break", "undo"):
+            if k in e and not isinstance(e[k], dict):
+                out.append(f"exercise {i + 1}: '{k}' must be a table (server = …, client = …)")
         for k in ("id", "title", "steps"):
             if k not in e:
                 out.append(f"exercise {i + 1} has no '{k}'")
@@ -379,9 +411,10 @@ def module_problems(m: dict) -> list[str]:
                 out.append(f"exercise '{e.get('id')}': a check needs vm (server/client), run and says")
         if e.get("kind") == "breakfix" and not (e.get("break") and e.get("undo")):
             out.append(f"exercise '{e.get('id')}': a break-fix needs 'break' and 'undo'")
-    order = (m.get("catchup") or {}).get("order")
-    if order is not None and (not isinstance(order, list) or any(v not in VMS for v in order)):
-        out.append("catchup.order must list VMs (server, client)")
+    order = (m.get("catchup") or {}).get("order") if isinstance(m.get("catchup"), dict) else None
+    if order is not None and (not isinstance(order, list) or any(v not in VMS for v in order)
+                              or len(set(order)) != len(order)):
+        out.append("catchup.order must list VMs (server, client), each once")
     return out
 
 
@@ -407,7 +440,7 @@ def load_modules(dirs: list[Path] | None = None, problems: list[str] | None = No
         for f in sorted(d.glob("*.toml")) if d.is_dir() else []:
             try:
                 m, err = parse_module(f.read_bytes(), f.name)
-            except OSError as e:
+            except Exception as e:                # a broken file is reported, never fatal
                 m, err = None, f"{f.name}: {e}"
             if m is None:
                 if problems is not None:
@@ -526,15 +559,19 @@ def install_module(entry: dict) -> tuple[bool, str]:
     if m is None:
         return False, f"{name} can't be used: {err}"
     MODULES_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = MODULES_DIR / f".{name}.tmp"
+    try:                                         # the new file first; only then remove older copies
+        tmp.write_bytes(data)
+        os.replace(tmp, MODULES_DIR / name)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        return False, f"Couldn't save {name}: {e.strerror or e}"
     for old in MODULES_DIR.glob("*.toml"):      # an older copy of the same module under another file name
         try:
             if old.name != name and tomllib.loads(old.read_text()).get("id") == m["id"]:
                 old.unlink()
-        except (OSError, tomllib.TOMLDecodeError):
+        except (OSError, ValueError):            # ValueError covers TOMLDecodeError and UnicodeDecodeError
             pass
-    tmp = MODULES_DIR / f".{name}.tmp"
-    tmp.write_bytes(data)
-    os.replace(tmp, MODULES_DIR / name)
     return True, f"Module {m['number']}: {m['title']} — installed."
 
 
@@ -567,6 +604,8 @@ def module_rows(installed: list[dict], cat: dict, prog: dict) -> list[dict]:
 def module_text_for(entry: dict) -> dict | None:
     """A module that isn't installed, read without installing it (for a catch-up of earlier modules)."""
     ok, data = False, b""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.toml", str(entry.get("file", ""))):
+        return None
     local = HERE / "modules" / entry["file"]
     try:
         if local.is_file():
@@ -750,6 +789,9 @@ def download_image(iid: str, cfg: dict, progress=None, stop: threading.Event | N
                     done += len(chunk)
                     if progress:
                         progress(done, total, "downloading")
+    except urllib.error.HTTPError as e:
+        if not (e.code == 416 and have):         # 416 on a resume: the .part is already complete — check it
+            return False, f"The download stopped: {e.reason or e}. ⬇ Download again carries on."
     except Exception as e:
         return False, f"The download stopped: {getattr(e, 'reason', None) or e}. ⬇ Download again carries on."
     got = file_hash(part, want[0], progress, stop)
@@ -770,14 +812,15 @@ def verify_image(iid: str, cfg: dict, progress=None, stop: threading.Event | Non
     p, meta = image_path(iid, cfg), image_meta(iid, cfg)
     if not p.is_file():
         return False, "It isn't in the cache."
-    algo = meta.get("algo") or "sha256"
+    want = expected_hash(iid)
+    # an image lab-up.sh downloaded has no notes yet: hash it the way the publisher does (Debian: sha512)
+    algo = meta.get("algo") or (want[0] if want else "sha256")
     got = file_hash(p, algo, progress, stop)
     if got is None:
         return False, "Stopped."
     if meta.get("hash") and got != meta["hash"]:
         return False, "⚠ The cached file has changed since it was downloaded — delete it and download it again."
-    want = expected_hash(iid)
-    newer = bool(want and want[1] != got)
+    newer = bool(want and want[0] == algo and want[1] != got)
     meta.update(hash=got, algo=algo, verified=time.time(), newer=newer)
     _write_json(_meta_path(iid, cfg), meta)
     return True, ("✔ The cached file is intact." + (" A newer version is available upstream — ⬇ Download gets it."
@@ -791,8 +834,8 @@ def check_newer(iid: str, cfg: dict) -> bool | None:
     if not meta.get("hash"):
         return None
     want = expected_hash(iid)
-    if want is None:
-        return None
+    if want is None or meta.get("algo", "sha256") != want[0]:
+        return None                              # hashed another way: only a full ✔ Verify can tell
     meta["newer"] = want[1] != meta["hash"]
     _write_json(_meta_path(iid, cfg), meta)
     return meta["newer"]
@@ -841,13 +884,17 @@ disk_data() {   # NAME SIZE_GB: a blank extra disk
     else $SUDO qemu-img create -q -f qcow2 "$(disk_path "$1")" "$2G"; fi
 }
 disk_rm() { if [ "$STORE_KIND" = zvol ]; then $SUDO zfs destroy -r "$STORE/$1" 2>/dev/null; else $SUDO rm -f "$STORE/$1.qcow2"; fi; return 0; }
-store_destroy() {
+store_destroy() {   # removes the lab's OWN files only — the folder may be shared with other VMs or files
+    local n i
+    for n in $VMS; do disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done; done
+    $SUDO rm -f "$IMGDIR"/base-*.img "$IMGDIR"/base-*.img.part
+    $SUDO rmdir "$IMGDIR" 2>/dev/null
     case "$STORE_KIND" in
-        zvol)  $SUDO zfs destroy -r "$STORE" 2>/dev/null ;;
-        btrfs) $SUDO find "$STORE" -mindepth 1 -delete 2>/dev/null; $SUDO btrfs subvolume delete "$STORE" >/dev/null 2>&1 ;;
-        *)     $SUDO rm -rf "$STORE" ;;
+        zvol)  $SUDO zfs destroy "$STORE" 2>/dev/null ;;                     # no -r: only if nothing else is in it
+        btrfs) [ -z "$($SUDO ls -A "$STORE" 2>/dev/null)" ] && $SUDO btrfs subvolume delete "$STORE" >/dev/null 2>&1 ;;
+        *)     $SUDO rmdir "$STORE" 2>/dev/null ;;                            # only if empty
     esac
-    $SUDO rm -rf "$IMGDIR"
+    return 0
 }
 '''
 
@@ -866,15 +913,21 @@ def _free(path: str) -> int | None:
 def storage_options() -> list[dict]:
     out = []
     if shutil.which("zfs"):
-        r = subprocess.run(["zfs", "list", "-H", "-p", "-o", "name,avail", "-d", "0"], capture_output=True, text=True)
-        for line in r.stdout.splitlines() if r.returncode == 0 else []:
+        try:
+            r = subprocess.run(["zfs", "list", "-H", "-p", "-o", "name,avail", "-d", "0"], capture_output=True,
+                               text=True, timeout=20)
+        except (subprocess.TimeoutExpired, OSError):
+            r = None
+        for line in r.stdout.splitlines() if r and r.returncode == 0 else []:
             p = line.split("\t")
             if len(p) == 2 and p[1].isdigit():
                 out.append({"kind": "zvol", "where": f"{p[0]}/{NET_NAME}", "free": int(p[1]),
                             "label": f"ZFS pool {p[0]} — a zvol per disk ({human(int(p[1]))} free)"})
     seen = set()
     try:
-        mounts = [ln.split() for ln in Path("/proc/mounts").read_text().splitlines()]
+        # /proc/mounts writes a space in a path as \040 (and tab, newline, backslash as octal too)
+        unoct = lambda s: re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+        mounts = [[unoct(x) for x in ln.split()] for ln in Path("/proc/mounts").read_text().splitlines()]
     except OSError:
         mounts = []
     for f in mounts:
@@ -913,6 +966,8 @@ def network_xml() -> str:
 def lab_files(store_kind: str, store: str, ram_mb: int = 1536, image: str = DEFAULT_IMAGE,
               cache: str = IMAGE_CACHE_DEFAULT) -> dict[str, str]:
     q = shlex.quote
+    if store_kind not in ("dir", "zvol", "btrfs"):
+        raise ValueError(f"unknown disk location kind: {store_kind!r}")
     img = IMAGES.get(image) or IMAGES[DEFAULT_IMAGE]
     imgdir = f"/var/lib/libvirt/images/{NET_NAME}-base" if store_kind == "zvol" else store
     ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
@@ -943,15 +998,32 @@ fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
     done
     return 1
 }
+verify() {   # FILE: does it match the publisher's checksum list? (a damaged or changed download is deleted)
+    local sums file re want got
+    file=@@FILE@@; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
+    sums=$(curl -fsSL --retry 3 --connect-timeout 20 "@@SUMS@@") || { echo "Couldn't read the checksum list @@SUMS@@ — without it the download can't be checked."; return 1; }
+    want=$(printf '%s\n' "$sums" | grep -E "(^|[ *(/])$re([ )]|$)" | grep -oE '[0-9a-f]{128}|[0-9a-f]{64}' | head -n 1)
+    case ${#want} in
+        128) got=$(sha512sum < "$1" | cut -d' ' -f1) ;;
+        64)  got=$(sha256sum < "$1" | cut -d' ' -f1) ;;
+        *)   echo "The checksum list doesn't mention $file."; return 1 ;;
+    esac
+    if [ "$got" != "$want" ]; then
+        rm -f "$1"; echo "The download doesn't match the publisher's checksum, so it was deleted. Run this again."; return 1
+    fi
+    echo "    checked: it matches the publisher's checksum."
+}
 if ! sudo test -f "$BASE"; then
     if [ -n "${LAB_IMAGE:-}" ]; then
-        sudo cp "$LAB_IMAGE" "$BASE"
+        sudo cp "$LAB_IMAGE" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
     else
         if [ ! -f "$CACHED" ]; then
             [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
             echo ">>> Downloading @@NAME@@ into the image cache (once). Ctrl+C is safe: running this again resumes."
-            fetch "@@URL@@" "$CACHED" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
+            fetch "@@URL@@" "$CACHED.unverified" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
                                         echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
+            verify "$CACHED.unverified" || exit 1
+            mv "$CACHED.unverified" "$CACHED"
         fi
         echo ">>> Copying @@NAME@@ from the image cache"
         sudo cp "$CACHED" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
@@ -980,13 +1052,14 @@ build_vm() {   # name, mac byte
             extra+=(--disk "path=$(disk_path "ll-$n-data$i"),bus=virtio,serial=spare$i,$(disk_opts)")
         done
     fi
-    sed -e "s|%%PUBKEY%%|$PUB|" -e "s|%%PW%%|$PW|g" "user-data-$n.yaml" > "/tmp/ll101-$n.yaml"
+    local ud; ud=$(mktemp)                     # private (0600), unpredictable name
+    sed -e "s|%%PUBKEY%%|$PUB|" -e "s|%%PW%%|$PW|g" "user-data-$n.yaml" > "$ud"
     virt-install --connect qemu:///system --name "ll-$n" --memory @@RAM@@ --vcpus 2 --import \
         --disk "path=$(disk_path "ll-$n"),bus=virtio,$(disk_opts)" \
         --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" "${extra[@]}" \
         --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo "$OSI" \
-        --cloud-init "user-data=/tmp/ll101-$n.yaml" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole
-    rm -f "/tmp/ll101-$n.yaml"
+        --cloud-init "user-data=$ud" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole || { rm -f "$ud"; exit 1; }
+    rm -f "$ud"
 }
 ''' + builds + r'''
 echo ">>> Waiting for the first boot (a minute or two; progress below)..."
@@ -1014,7 +1087,7 @@ echo
 echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
 '''
     up = (up.replace("@@NAME@@", img["name"]).replace("@@URL@@", img["url"]).replace("@@OSINFO@@", img["osinfo"])
-          .replace("@@FILE@@", img["file"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
+          .replace("@@FILE@@", img["file"]).replace("@@SUMS@@", img["sums"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
           .replace("@@CACHE@@", q(cache)).replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb)))
           .replace("@@PW@@", PASSWORD))
     down = ("#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n"
@@ -1064,8 +1137,11 @@ def write_lab(cfg: dict) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     for name, text in lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)),
                                 cfg.get("image", DEFAULT_IMAGE), str(image_cache(cfg))).items():
-        (d / name).write_text(text)
-        (d / name).chmod(0o755 if name.endswith(".sh") else 0o644)
+        # a new file renamed into place: a lab-up.sh running in another window keeps reading the old one
+        tmp = d / f".{name}.new"
+        tmp.write_text(text)
+        tmp.chmod(0o755 if name.endswith(".sh") else 0o644)
+        os.replace(tmp, d / name)
     return d
 
 
@@ -1079,8 +1155,7 @@ def preflight() -> list[str]:
     if not os.path.exists("/dev/kvm"):
         out.append("/dev/kvm is missing: virtualization is switched off in the BIOS/UEFI (VT-x / AMD-V), so the VMs "
                    "would be very slow.")
-    if shutil.which("virsh") and subprocess.run(["virsh", "-c", "qemu:///system", "list"], capture_output=True,
-                                                 timeout=20).returncode != 0:
+    if shutil.which("virsh") and virsh("list", timeout=20)[0] != 0:
         out.append("You can't talk to libvirt yet. Add yourself to the libvirt group:  sudo usermod -aG libvirt "
                    "$USER  — then log out and back in.")
     return out
@@ -1091,6 +1166,7 @@ def preflight() -> list[str]:
 # =========================================================================================
 # Only the lab's own VMs (ll-server, ll-client) are ever touched — never other VMs on this computer.
 VIRSH = ["virsh", "-c", "qemu:///system"]
+C_LOCALE = {**os.environ, "LC_ALL": "C"}      # virsh translates "State:", "running"… — we parse the English
 
 
 def dom(vm: str) -> str:
@@ -1101,7 +1177,7 @@ def virsh(*args: str, timeout: int = 30) -> tuple[int, str]:
     if not shutil.which("virsh"):
         return 127, "virsh isn't installed"
     try:
-        r = subprocess.run(VIRSH + list(args), capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(VIRSH + list(args), capture_output=True, text=True, timeout=timeout, env=C_LOCALE)
         return r.returncode, (r.stdout + r.stderr).strip()
     except subprocess.TimeoutExpired:
         return 124, "virsh didn't answer in time"
@@ -1173,18 +1249,29 @@ def set_resources(vm: str, mem_mb: int, vcpus: int) -> tuple[bool, str]:
 SP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
 
 
+def _zfs_names(*args: str) -> list[str] | None:
+    """Names from `zfs list -H -o name …` (no sudo needed to list), or None when zfs can't answer."""
+    if not shutil.which("zfs"):
+        return None
+    try:
+        r = subprocess.run(["zfs", "list", "-H", "-o", "name", *args], capture_output=True, text=True, timeout=15)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return r.stdout.split() if r.returncode == 0 else None
+
+
 def _zvols(vm: str, cfg: dict) -> list[str]:
+    """The VM's zvols that exist: labs built before 2026.12.12.3 have no ll-server-data2…4."""
     extra = [2, 3, 4] if vm == "server" else []      # the server's extra disks for the storage module
-    return [f"{cfg['store']}/{dom(vm)}"] + [f"{cfg['store']}/{dom(vm)}-data{i}" for i in [1] + extra]
+    want = [f"{cfg['store']}/{dom(vm)}"] + [f"{cfg['store']}/{dom(vm)}-data{i}" for i in [1] + extra]
+    have = _zfs_names("-t", "volume", "-r", cfg["store"])
+    return want if have is None else [z for z in want if z in have] or want[:1]
 
 
 def save_points(vm: str, cfg: dict) -> list[str]:
     if cfg.get("store_kind") == "zvol":
-        if not shutil.which("zfs"):
-            return []
-        r = subprocess.run(["zfs", "list", "-H", "-t", "snapshot", "-o", "name", "-s", "creation",
-                            _zvols(vm, cfg)[0]], capture_output=True, text=True)
-        return [x.split("@", 1)[1] for x in r.stdout.split() if "@" in x] if r.returncode == 0 else []
+        names = _zfs_names("-t", "snapshot", "-s", "creation", f"{cfg['store']}/{dom(vm)}") or []
+        return [x.split("@", 1)[1] for x in names if "@" in x]
     rc, out = virsh("snapshot-list", dom(vm), "--name", timeout=15)
     return [x for x in out.split() if x] if rc == 0 else []
 
@@ -1194,10 +1281,13 @@ def save_point_cmds(vm: str, name: str, cfg: dict, what: str) -> list[list[str]]
     zv = _zvols(vm, cfg)
     if what == "create":
         return [["sudo", "zfs", "snapshot", *[f"{z}@{name}" for z in zv]]]
+    # going back / deleting: only the disks that have this save point (an older one may not cover the newer disks)
+    snaps = set(_zfs_names("-t", "snapshot", "-r", cfg["store"]) or [])
+    have = [z for z in zv if f"{z}@{name}" in snaps] or zv[:1]
     if what == "revert":
-        return _virsh_off(vm) + [["sudo", "zfs", "rollback", "-r", f"{z}@{name}"] for z in zv] + \
+        return _virsh_off(vm) + [["sudo", "zfs", "rollback", "-r", f"{z}@{name}"] for z in have] + \
             [VIRSH + ["start", dom(vm)]]
-    return [["sudo", "zfs", "destroy", f"{z}@{name}"] for z in zv]
+    return [["sudo", "zfs", "destroy", f"{z}@{name}"] for z in have]
 
 
 def _virsh_off(vm: str) -> list[list[str]]:
@@ -1228,7 +1318,10 @@ def ssh_base(cfg: dict | None = None, batch: bool = True) -> list[str]:
 
 # The script goes over stdin into a temporary file, and runs from there with stdin closed: a command in it that
 # reads stdin (ssh, a prompt, vim -es) can't swallow the rest of the script.
-REMOTE_RUNNER = "sudo bash -c " + shlex.quote('t=$(mktemp) && cat > "$t" && bash "$t" < /dev/null; r=$?; rm -f "$t"; exit $r')
+# A script's own 255 or 124 (a check that runs ssh or timeout) becomes 1, so on this side 255 always means "ssh
+# couldn't connect" and 124 "timed out" — never "the VMs aren't answering" for a check that simply failed.
+REMOTE_RUNNER = "sudo bash -c " + shlex.quote('t=$(mktemp) && cat > "$t" && bash "$t" < /dev/null; r=$?; rm -f "$t"; '
+                                              'case $r in 124|255) r=1 ;; esac; exit $r')
 
 
 def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
@@ -1240,22 +1333,18 @@ def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> 
     except subprocess.TimeoutExpired:
         return 124, "timed out"
     except OSError as e:
-        return 127, str(e)
+        return 255, f"couldn't run ssh: {e}"          # 255, like ssh itself when it can't connect
 
 
 def reachable(vm: str, cfg: dict | None = None) -> bool:
     return run_on(vm, "true", cfg, timeout=20)[0] == 0
 
 
-def check_exercise(e: dict, cfg: dict | None = None) -> list[tuple[bool, str]]:
-    return [(run_on(c["vm"], c["run"], cfg, timeout=40)[0] == 0, fill(c["says"])) for c in e.get("check", [])]
-
-
 def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
     """Run modules' catch-up scripts in order: the VMs then look as if those modules were done."""
     for m in mods:
         cu = m.get("catchup") or {}
-        for vm in cu.get("order") or list(VMS):      # "order": a module whose catch-up must do the client first
+        for vm in dict.fromkeys([*(cu.get("order") or []), *VMS]):   # "order" first (e.g. the client), then the rest
             if cu.get(vm):
                 say(f"Module {m['number']} — {vm}…")
                 rc, out = run_on(vm, cu[vm], cfg, timeout=900)
@@ -1353,7 +1442,13 @@ def install_update(expected: str) -> tuple[bool, str]:
     """Download the newest learn-linux-101.py and swap it in; the old one is kept as <name>.bak-<old version>.
     The download must carry the expected version and compile before anything on disk changes."""
     if git_checkout():
-        r = subprocess.run(["git", "-C", str(HERE), "pull", "--ff-only"], capture_output=True, text=True, timeout=120)
+        # never let git wait for a password or a host-key question behind the app's screen
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="ssh -o BatchMode=yes")
+        try:
+            r = subprocess.run(["git", "-C", str(HERE), "pull", "--ff-only"], capture_output=True, text=True,
+                               timeout=120, env=env)
+        except (subprocess.TimeoutExpired, OSError) as e:
+            return False, f"git pull didn't finish (this copy is a git clone): {e}"
         out = (r.stdout + r.stderr).strip()
         if r.returncode != 0:
             return False, f"git pull didn't work (this copy is a git clone):\n{out}"
@@ -1362,10 +1457,16 @@ def install_update(expected: str) -> tuple[bool, str]:
         data = _http_get(repo_url(SCRIPT_NAME), timeout=60)
     except Exception as e:
         return False, f"The download failed: {getattr(e, 'reason', None) or e}"
-    text = data.decode("utf-8", "replace")
+    try:
+        text = data.decode("utf-8")               # strict: the bytes checked here are the bytes written
+    except UnicodeDecodeError:
+        return False, "The downloaded file isn't valid text (cut off or damaged?). Nothing was changed."
     got = _version_in(text)
-    if not got or (expected and got != expected):
-        return False, f"The downloaded file says it's version '{got or '?'}', not {expected}. Nothing was changed."
+    if not got or (expected and got != expected) or version_tuple(got) <= version_tuple(APP_VERSION):
+        return False, (f"The downloaded file says it's version '{got or '?'}', not a newer one"
+                       + (f" ({expected})" if expected else "") + ". Nothing was changed.")
+    if not text.rstrip().endswith("sys.exit(main())"):
+        return False, "The downloaded file is incomplete (it doesn't end the way the app does). Nothing was changed."
     try:
         compile(text, str(SCRIPT), "exec")
     except SyntaxError as e:
@@ -1373,13 +1474,14 @@ def install_update(expected: str) -> tuple[bool, str]:
     if not os.access(SCRIPT, os.W_OK) or not os.access(SCRIPT.parent, os.W_OK):
         return False, f"{SCRIPT} isn't writable by you, so it can't be replaced. Nothing was changed."
     backup = SCRIPT.with_name(f"{SCRIPT.name}.bak-{APP_VERSION}")
+    tmp = SCRIPT.with_name(f".{SCRIPT.name}.update-tmp")
     try:
         shutil.copy2(SCRIPT, backup)
-        tmp = SCRIPT.with_name(f".{SCRIPT.name}.update-tmp")
         tmp.write_bytes(data)
         tmp.chmod(SCRIPT.stat().st_mode & 0o777 or 0o755)
         os.replace(tmp, SCRIPT)
     except OSError as e:
+        tmp.unlink(missing_ok=True)
         return False, f"Couldn't replace {SCRIPT}: {e.strerror or e}"
     return True, f"Updated to {got}. The old version is kept as {backup.name}."
 
@@ -1692,7 +1794,7 @@ Where the lab's VMs go and what they run:
   You can read and run the scripts without this app.
 - **The system** the VMs run (from 💿 OS Images).
 - **Where the disks go** — a folder, a ZFS pool (a zvol per disk) or a Btrfs subvolume. It's asked every time:
-  nothing is picked for you. About 6 GB is used, up to 34 GB if the VMs fill their disks.
+  nothing is picked for you. About 6 GB is used, up to about 40 GB if the VMs fill their disks.
 
 **▶ Build / Start** runs `lab-up.sh` in this terminal (it asks for your sudo password). **🧹 Remove the lab**
 deletes the VMs and their disks — your progress and the image cache are kept.
@@ -1790,14 +1892,18 @@ def _cli_terminal(vm: str, cfg: dict) -> None:
 
 
 def _cli_fault(e: dict, what: str, cfg: dict) -> bool:
-    ok = True
+    done_on = []
     for vm in VMS:
         if (e.get(what) or {}).get(vm):
             rc, out = run_on(vm, e[what][vm], cfg, timeout=120)
             if rc != 0:
                 print(f"{R}That didn't work on {vm}:{X} {out[-400:] or rc}")
-                ok = False
-    return ok
+                if what == "break":          # half broken: put back what did break, so nothing is left broken
+                    for v in done_on:
+                        run_on(v, (e.get("undo") or {}).get(v, "true"), cfg, timeout=120)
+                return False
+            done_on.append(vm)
+    return True
 
 
 def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
@@ -1835,10 +1941,10 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
         res, down = [], False
         for c in e.get("check", []):
             rc, _o = run_on(c["vm"], c["run"], cfg, timeout=40)
-            down = down or rc in (124, 127, 255)
+            down = down or rc in (124, 255)
             res.append((rc == 0, fill(c["says"])))
         if res and all(ok for ok, _s in res):
-            print(f"{G}✔ " + f"\n✔ ".join(s for _o, s in res) + f"{X}")
+            print(f"{G}✔ " + "\n✔ ".join(s for _o, s in res) + f"{X}")
             if e.get("done"):
                 print(f"\n{reflow(fill(e['done']))}")
             if i == len(m["exercise"]) - 1:
@@ -1889,6 +1995,14 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
 
 
 def cli_start(want: str | None = None) -> int:
+    try:
+        return _cli_start(want)
+    except KeyboardInterrupt:                 # Ctrl+C anywhere (checking the VMs, a catch-up…): no traceback
+        print(f"\nStopped. Your progress is saved — {B}./learn-linux-101.py start{X} carries on.")
+        return 130
+
+
+def _cli_start(want: str | None = None) -> int:
     cfg, prog, mods = load_cfg(), load_progress(), load_modules()
     m = _cli_pick(want, mods, prog)
     if m is None:
@@ -1906,8 +2020,7 @@ def cli_start(want: str | None = None) -> int:
         return 1
     print(f"{G}ok{X}")
     t = prog["touched"].get(m["id"], {})
-    behind = [x for x in mods if x["number"] < m["number"] and x["id"] not in prog["modules"]]
-    behind_ids = {x["id"] for x in behind} | {e["id"] for e in cached_catalog().get("modules", [])
+    behind_ids = {x["id"] for x in mods if x["number"] < m["number"] and x["id"] not in prog["modules"]} | {e["id"] for e in cached_catalog().get("modules", [])
                                               if e.get("number", 0) < m["number"] and e["id"] not in prog["modules"]}
     if behind_ids and not t.get("asked_catchup"):
         set_position(prog, m, None)
@@ -1927,6 +2040,8 @@ def cli_start(want: str | None = None) -> int:
     s = module_stats(m, prog)
     start = next((i for i, e in enumerate(m["exercise"]) if e["id"] == s["left_off_id"]), None)
     start = start if start is not None else (first_open(m, prog) or 0)
+    if m["id"] in prog["modules"]:           # doing a finished module again: from the start, not the break-fix
+        start = 0
     print("\n" + "═" * 78)
     print(f"{B}Module {m['number']}: {m['title']}{X}   {D}({m.get('time', '')} · {s['done']}/{s['total']} done){X}\n")
     if s["done"] == 0:
@@ -2046,6 +2161,9 @@ class LearnLinuxApp(App):
         self.lesson_idx = 0
         self.lesson_results: list[tuple[bool, str]] = []
         self.lesson_checking = False
+        self.lesson_busy_note = ""
+        self.lesson_busy = ""          # "break", "undo" or "catch-up" while that runs on the VMs (no checks then)
+        self.lesson_shown: tuple = ()  # which exercise the lesson text shows (scroll to the top only on a new one)
         self.lesson_last_check = 0.0
         self.lesson_reachable: bool | None = None
         self.vm_rows: list[dict] = []
@@ -2206,7 +2324,7 @@ class LearnLinuxApp(App):
 
         def picked(v: str | None) -> None:
             if v == "quit":
-                self.exit()
+                self.action_quit()
             elif v:
                 self.go(v)
         self.push_screen(MenuModal(items, focus=self.view), picked)
@@ -2263,6 +2381,19 @@ class LearnLinuxApp(App):
         """A yes/no question: then() runs on OK."""
         self.push_screen(TextModal(title, text, ok=ok, variant=variant), lambda yes: yes and then())
 
+    def action_quit(self) -> None:
+        self.leave()
+
+    def leave(self, code: int = 0) -> None:
+        """Quit (or restart, code 75). Work on the VMs can't be interrupted: say so before waiting for it."""
+        self.img_stop.set()            # a download stops at once (its .part is kept)
+        if self.lesson_busy:
+            self.ask("Still running", f"The {self.lesson_busy} is still running on the VMs; it can't be stopped "
+                     "halfway. The app closes as soon as it has finished.", "Close when done",
+                     lambda: self.exit(return_code=code), "warning")
+            return
+        self.exit(return_code=code)
+
     def ask_agree(self, title: str, text: str, ok: str, then) -> None:
         """For anything that deletes something: 'I agree' must be typed."""
         self.push_screen(AgreeModal(title, text, ok), lambda yes: yes and then())
@@ -2279,15 +2410,19 @@ class LearnLinuxApp(App):
         try:
             with self.suspend():
                 print(f"\n\033[1m{intro}\033[0m\n")
-                for cmd in cmds:
-                    print(f"$ {shlex.join(cmd)}", flush=True)
-                    if subprocess.run(cmd, cwd=cwd).returncode != 0:
-                        ok = False
-                        print("\n\033[31mThat didn't work (see above).\033[0m")
-                        break
+                try:
+                    for cmd in cmds:
+                        print(f"$ {shlex.join(cmd)}", flush=True)
+                        if subprocess.run(cmd, cwd=cwd).returncode != 0:
+                            ok = False
+                            print("\n\033[31mThat didn't work (see above).\033[0m")
+                            break
+                except KeyboardInterrupt:      # Ctrl+C in the terminal stops the command, not the app
+                    ok = False
+                    print("\n\033[31mStopped.\033[0m")
                 try:
                     input("\nPress Enter to go back to learn-linux-101… ")
-                except EOFError:
+                except (EOFError, KeyboardInterrupt):
                     pass
         except Exception as e:  # no real terminal (e.g. the tests)
             self.result("Run it yourself", False, f"This couldn't be run here ({e}). In a terminal:\n\n" +
@@ -2507,7 +2642,9 @@ class LearnLinuxApp(App):
         if done and self.lesson_idx < len(m["exercise"]) - 1:
             t.append("\n✔ The checks pass. Finish any steps that are left, then ▶ Next.\n", style="bold green")
         body.update(t)
-        self.query_one("#lesson-text", VerticalScroll).scroll_home(animate=False)
+        if self.lesson_shown != (m["id"], self.lesson_idx):     # a new exercise: start at the top
+            self.lesson_shown = (m["id"], self.lesson_idx)
+            self.query_one("#lesson-text", VerticalScroll).scroll_home(animate=False)
         bf = e.get("kind") == "breakfix"
         self.query_one("#lesson-break", Button).display = bf and not broken and not done
         self.query_one("#lesson-undo", Button).display = bf and broken
@@ -2536,7 +2673,10 @@ class LearnLinuxApp(App):
                 lines.append(("[green]✔[/green] " if ok else "[dim]·[/dim] ") + esc(says))
         self.query_one("#lesson-checks", Static).update("\n".join(lines))
         msg = []
-        if not lab_built(self.cfg):
+        if self.lesson_busy:
+            msg.append(f"[b]⏳ {self.lesson_busy.capitalize()} running on the VMs…[/b] "
+                       f"{esc(getattr(self, 'lesson_busy_note', ''))}")
+        elif not lab_built(self.cfg):
             msg.append("[yellow]The lab isn't built yet — 🏗 Lab Setup › ▶ Build / Start the lab.[/yellow]")
         elif self.lesson_reachable is False:
             msg.append("[yellow]The VMs aren't answering. Start them: 🖥 Lab VMs › ▶▶ Start both.[/yellow]")
@@ -2553,7 +2693,8 @@ class LearnLinuxApp(App):
     def lesson_tick(self, force: bool = False) -> None:
         """Every few seconds while the lesson is showing: check the exercise on the VMs."""
         m, e = self.lesson_mod, self.lesson_ex()
-        if self.view != "view-lesson" or m is None or e is None or self.lesson_checking or not e.get("check"):
+        if self.view != "view-lesson" or m is None or e is None or self.lesson_checking or not e.get("check") \
+                or self.lesson_busy:
             return
         key = ex_key(m, e)
         if key in self.prog["done"] or not lab_built(self.cfg):
@@ -2570,7 +2711,7 @@ class LearnLinuxApp(App):
         results, unreachable = [], False
         for c in e["check"]:
             rc, _out = run_on(c["vm"], c["run"], self.cfg, timeout=40)
-            unreachable = unreachable or rc in (124, 127, 255)
+            unreachable = unreachable or rc in (124, 255)
             results.append((rc == 0, fill(c["says"])))
         self.call_from_thread(self.lesson_checked, m, idx, results, unreachable)
 
@@ -2580,8 +2721,10 @@ class LearnLinuxApp(App):
         self.lesson_reachable = not unreachable
         if self.lesson_mod is None or self.lesson_mod["id"] != m["id"] or self.lesson_idx != idx:
             return
-        self.lesson_results = results
         e = m["exercise"][idx]
+        if self.lesson_busy or (e.get("kind") == "breakfix" and ex_key(m, e) not in self.prog["broken"]):
+            return       # a break/undo ran meanwhile: these results are about a state that's gone
+        self.lesson_results = results
         if results and all(ok for ok, _s in results) and ex_key(m, e) not in self.prog["done"]:
             self.exercise_done(m, idx)
             return
@@ -2593,8 +2736,8 @@ class LearnLinuxApp(App):
         e = m["exercise"][idx]
         finished = mark_done(self.prog, m, e)
         save_progress(self.prog)
-        self.notify(f"✔ {e['title']} — the checks pass!\nFinish any steps that are left, then ▶ Next.",
-                    timeout=10)
+        self.notify(f"⏭ {e['title']} — skipped." if advance else
+                    f"✔ {e['title']} — the checks pass!\nFinish any steps that are left, then ▶ Next.", timeout=10)
         if finished:
             self.render_lesson()
             self.module_finished(m)
@@ -2665,9 +2808,18 @@ class LearnLinuxApp(App):
                      "Show it", lambda: self.show_text("🔑 Solution", fill(e.get("solution") or
                                                                          "(No solution written for this one.)")))
 
+    def lesson_is_busy(self) -> bool:
+        if self.lesson_busy:
+            self.notify(f"Wait — the {self.lesson_busy} is still running on the VMs.", severity="warning", timeout=5)
+        return bool(self.lesson_busy)
+
     def do_lesson_skip(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()
-        if m is None or e is None:
+        if m is None or e is None or self.lesson_is_busy():
+            return
+        if ex_key(m, e) in self.prog["broken"]:
+            self.notify("It's 💥 broken on the VMs right now: fix it, or ↩ Put it back first — skipping would leave "
+                        "the VMs broken.", severity="warning", timeout=8)
             return
         if e.get("check"):
             self.ask("⏭ Skip this exercise?", "It's marked done without being checked. Later exercises may "
@@ -2678,7 +2830,7 @@ class LearnLinuxApp(App):
 
     def do_lesson_break(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()
-        if m is None or e is None or not e.get("break"):
+        if m is None or e is None or not e.get("break") or self.lesson_is_busy():
             return
         if not lab_built(self.cfg):
             self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning")
@@ -2689,23 +2841,40 @@ class LearnLinuxApp(App):
 
     def do_lesson_undo(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()
-        if m and e and e.get("undo"):
+        if m and e and e.get("undo") and not self.lesson_is_busy():
             self.ask("↩ Put it back?", "Undoes the damage without you fixing it. The exercise isn't marked done "
                      "— try it again some time.", "↩ Put it back", lambda: self.lesson_run_fault(m, e, "undo"))
 
-    @work(thread=True, exclusive=True, group="lesson-fault")
     def lesson_run_fault(self, m: dict, e: dict, what: str) -> None:
-        errors = []
-        for vm in VMS:
-            if (e.get(what) or {}).get(vm):
-                rc, out = run_on(vm, e[what][vm], self.cfg, timeout=120)
-                if rc != 0:
-                    errors.append(f"{vm}: {out[-400:] or rc}")
+        if self.lesson_is_busy():
+            return
+        self.lesson_busy, self.lesson_busy_note, self.lesson_results = what, "", []
+        self.render_checks()
+        self.lesson_fault_worker(m, e, what)
+
+    @work(thread=True, exclusive=True, group="lesson-fault", exit_on_error=False)
+    def lesson_fault_worker(self, m: dict, e: dict, what: str) -> None:
+        errors, done_on = [], []
+        try:
+            for vm in VMS:
+                if (e.get(what) or {}).get(vm):
+                    rc, out = run_on(vm, e[what][vm], self.cfg, timeout=120)
+                    if rc != 0:
+                        errors.append(f"{vm}: {out[-400:] or rc}")
+                        break
+                    done_on.append(vm)
+            if what == "break" and errors and done_on:      # half broken: put back what did break
+                for vm in done_on:
+                    run_on(vm, (e.get("undo") or {}).get(vm, "true"), self.cfg, timeout=120)
+        except Exception as ex:                             # never leave the lesson stuck as "busy"
+            errors.append(str(ex))
         self.call_from_thread(self.lesson_fault_done, m, e, what, errors)
 
     def lesson_fault_done(self, m: dict, e: dict, what: str, errors: list[str]) -> None:
         key = ex_key(m, e)
+        self.lesson_busy = ""
         if errors:
+            self.render_checks()
             self.result("💥" if what == "break" else "↩", False, "That didn't work on the VMs (are they running?):\n\n"
                         + "\n".join(errors))
             return
@@ -2749,8 +2918,10 @@ class LearnLinuxApp(App):
         if not lab_built(self.cfg):
             self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning")
             return
-        before = [e for e in self.catalog.get("modules", []) if e["number"] < m["number"]]
-        before_ids = {e["id"] for e in before} | {x["id"] for x in self.mods if x["number"] < m["number"]}
+        if self.lesson_is_busy():
+            return
+        before_ids = {e["id"] for e in self.catalog.get("modules", []) if e["number"] < m["number"]} | \
+            {x["id"] for x in self.mods if x["number"] < m["number"]}
         if not before_ids:
             self.notify(f"Module {m['number']} doesn't build on earlier modules — nothing to catch up.", timeout=6)
             return
@@ -2760,23 +2931,34 @@ class LearnLinuxApp(App):
                  lambda: self.lesson_catchup(m))
 
     def lesson_catchup(self, m: dict) -> None:
-        self.query_one("#lesson-msg", Static).update("[b]🔧 Catching up…[/b]")
+        if self.lesson_is_busy():
+            return
+        self.lesson_busy, self.lesson_busy_note = "catch-up", ""
+        self.render_checks()
         self.lesson_catchup_worker(m)
 
-    @work(thread=True, exclusive=True, group="lesson-catchup")
+    @work(thread=True, exclusive=True, group="lesson-catchup", exit_on_error=False)
     def lesson_catchup_worker(self, m: dict) -> None:
-        need, missing = modules_for_catchup(m, self.mods, self.catalog)
-        if missing:
-            self.call_from_thread(self.result, "🔧 Catch-up", False, "Couldn't read " + ", ".join(missing) +
-                                  " (no internet?). Install those modules first, then try again.")
-            return
-
         def say(text: str) -> None:
-            self.call_from_thread(lambda: self.query_one("#lesson-msg", Static).update(f"[b]🔧 Catching up:[/b] "
-                                                                                     f"{esc(text)}"))
-        ok, msg = catch_up(need, self.cfg, say)
-        self.call_from_thread(self.result, "🔧 Catch-up", ok, "The VMs are caught up." if ok else msg)
-        self.call_from_thread(self.render_checks)
+            def show() -> None:
+                self.lesson_busy_note = text
+                self.render_checks()
+            self.call_from_thread(show)
+        try:
+            need, missing = modules_for_catchup(m, self.mods, self.catalog)
+            if missing:
+                ok, msg = False, ("Couldn't read " + ", ".join(missing) +
+                                  " (no internet?). Install those modules first, then try again.")
+            else:
+                ok, msg = catch_up(need, self.cfg, say)
+        except Exception as ex:                             # never leave the lesson stuck as "busy"
+            ok, msg = False, f"The catch-up stopped: {ex}"
+        self.call_from_thread(self.lesson_catchup_done, ok, msg)
+
+    def lesson_catchup_done(self, ok: bool, msg: str) -> None:
+        self.lesson_busy = ""
+        self.result("🔧 Catch-up", ok, "The VMs are caught up." if ok else msg)
+        self.render_checks()
 
     # ----- 📈 progress: every module, how far, where you left off -----
     def progress_rows(self) -> list[dict]:
@@ -2878,8 +3060,8 @@ class LearnLinuxApp(App):
                 self.lesson_mod = None
             self.refresh_progress()
             self.notify(f"Module {r['number']} starts over.", timeout=5)
-        self.ask("↺ Start it over?", f"Forgets which exercises of module {r['number']} you've done, so it starts "
-                 "from the beginning. The VMs aren't changed.", "↺ Start over", go, "warning")
+        self.ask_agree("↺ Start it over?", f"Forgets which exercises of module {r['number']} you've done, so it starts "
+                 "from the beginning. The VMs aren't changed.", "↺ Start over", go)
 
     def prog_mark_done(self, m: dict) -> None:
         def go() -> None:
@@ -2961,12 +3143,15 @@ class LearnLinuxApp(App):
             return
         self.mod_install_worker(todo)
 
-    @work(thread=True, exclusive=True, group="modules")
+    @work(thread=True, exclusive=True, group="modules", exit_on_error=False)
     def mod_install_worker(self, entries: list[dict]) -> None:
         self.call_from_thread(self.notify, f"Installing {len(entries)} module(s)…", timeout=4)
         msgs, all_ok = [], True
         for e in entries:
-            ok, msg = install_module(e)
+            try:
+                ok, msg = install_module(e)
+            except Exception as ex:               # one bad entry mustn't take the app down
+                ok, msg = False, f"{e.get('file', '?')}: {ex}"
             all_ok = all_ok and ok
             msgs.append(("✔ " if ok else "✘ ") + msg)
         self.call_from_thread(self._mod_installed, all_ok, msgs)
@@ -2992,10 +3177,10 @@ class LearnLinuxApp(App):
             self.refresh_modules()
             self.notify(msg, severity="information" if ok else "error", timeout=8)
         local = r["state"] == "local"
-        self.ask("🗑 Remove the module?", f"Module {m['number']}: {m['title']}\n\nIts file is deleted:\n  {m['_file']}"
+        self.ask_agree("🗑 Remove the module?", f"Module {m['number']}: {m['title']}\n\nIts file is deleted:\n  {m['_file']}"
                  "\n\nYour progress in it is kept (install it again to carry on). The VMs aren't changed."
                  + ("\n\n⚠ This one isn't in the catalog (a module you're writing?) — it can't be installed again "
-                    "from here. Keep a copy if you need it." if local else ""), "🗑 Remove", go, "error")
+                    "from here. Keep a copy if you need it." if local else ""), "🗑 Remove", go)
 
     def do_mod_details(self) -> None:
         r = self.mod_selected()
@@ -3074,7 +3259,7 @@ class LearnLinuxApp(App):
         return r
 
     def menu_vm_table(self) -> None:
-        r = self.vm_selected()
+        r = self.vm_selected(need_built=False)    # a VM that isn't built still needs 🧱 Rebuild and 🔍 Details
         if not r:
             return
         items = [("▶ Start", "vm-start"), ("⏹ Shut down", "vm-shutdown"), ("⚡ Force off", "vm-force-off"),
@@ -3154,7 +3339,7 @@ class LearnLinuxApp(App):
         def go(v: dict | None) -> None:
             if not v:
                 return
-            vms = list(VMS) if v["which"] == "both" else [r["vm"]]
+            vms = [x["vm"] for x in self.vm_rows if x["exists"]] if v["which"] == "both" else [r["vm"]]
             if zfs:
                 cmds = [c for vm in vms for c in save_point_cmds(vm, v["name"], self.cfg, "create")]
                 self.run_in_terminal(cmds, "📸 Making the save point (ZFS snapshots — needs sudo):")
@@ -3210,8 +3395,8 @@ class LearnLinuxApp(App):
                     self.refresh_vms()
                 else:
                     self.vm_snap_worker([r["vm"]], name, "delete")
-            self.ask("🗑 Delete the save point?", f"'{name}' of {r['name']} is deleted (the VM itself isn't "
-                     "changed).", "🗑 Delete", run, "error")
+            self.ask_agree("🗑 Delete the save point?", f"'{name}' of {r['name']} is deleted (the VM itself isn't "
+                     "changed).", "🗑 Delete", run)
         self._pick_save_point("🗑 Delete", go)
 
     @work(thread=True, group="vm-snap")
@@ -3376,7 +3561,7 @@ class LearnLinuxApp(App):
         self.refresh_images()
         self.img_worker(iid, what)
 
-    @work(thread=True, exclusive=True, group="images")
+    @work(thread=True, exclusive=True, group="images", exit_on_error=False)
     def img_worker(self, iid: str, what: str) -> None:
         last = [0.0]
 
@@ -3386,7 +3571,10 @@ class LearnLinuxApp(App):
             last[0] = time.time()
             self.call_from_thread(self._img_progress, iid, done, total, phase)
         fn = download_image if what == "download" else verify_image
-        ok, msg = fn(iid, self.cfg, progress, self.img_stop)
+        try:
+            ok, msg = fn(iid, self.cfg, progress, self.img_stop)
+        except Exception as e:                    # never leave the page stuck as busy
+            ok, msg = False, f"it stopped: {e}"
         self.call_from_thread(self._img_done, iid, ok, msg)
 
     def _img_progress(self, iid: str, done: int, total: int, phase: str) -> None:
@@ -3440,11 +3628,14 @@ class LearnLinuxApp(App):
             ok, msg = delete_image(iid, self.cfg)
             self.notify(msg, severity="information" if ok else "error", timeout=8)
             self.refresh_images()
-        self.ask("🗑 Delete from the cache?", f"{IMAGES[iid]['name']} ({human(st['size'] or st['partial'])}) is "
+        self.ask_agree("🗑 Delete from the cache?", f"{IMAGES[iid]['name']} ({human(st['size'] or st['partial'])}) is "
                  "deleted from the image cache. VMs already made from it keep working; building the lab with it "
-                 "again downloads it again.", "🗑 Delete", go, "error")
+                 "again downloads it again.", "🗑 Delete", go)
 
     def do_img_folder(self) -> None:
+        if self.img_busy:
+            self.notify("Wait until the download or check has finished (or ⏹ Stop it).", severity="warning")
+            return
         cur = str(image_cache(self.cfg))
 
         def check(v: dict) -> str | None:
@@ -3567,10 +3758,16 @@ class LearnLinuxApp(App):
             built = any(r["exists"] for r in lab_vms(self.cfg)) if shutil.which("virsh") else False
 
             def write() -> None:
-                self.cfg.update(dir=os.path.expanduser(v["dir"]).rstrip("/"), store_kind=kind, store=where,
-                                ram=int(v["ram"]), image=v["image"])
+                new = dict(self.cfg, dir=os.path.expanduser(v["dir"]).rstrip("/"), store_kind=kind, store=where,
+                           ram=int(v["ram"]), image=v["image"])
+                try:                     # the scripts first: the settings are saved only when that worked
+                    d = write_lab(new)
+                except OSError as e:
+                    self.result("🏗 Lab setup", False, f"Couldn't write the lab's scripts in {new['dir']}: "
+                                f"{e.strerror or e}.\n\nPick a folder you can write to (in your home folder, say).")
+                    return
+                self.cfg = new
                 save_cfg(self.cfg)
-                d = write_lab(self.cfg)
                 self.refresh_setup()
                 if built:
                     self.result("🏗 Lab setup", True, f"The scripts in {d} are updated. The VMs you have keep running "
@@ -3583,6 +3780,11 @@ class LearnLinuxApp(App):
             warn = []
             if free is not None and free < 10 * 1024 ** 3:
                 warn.append(f"Only {human(free)} is free there — the lab wants at least 10 GB.")
+            new_dir = os.path.expanduser(v["dir"]).rstrip("/")
+            if built and self.cfg.get("dir") and new_dir != str(lab_dir(self.cfg)):
+                warn.append(f"Your VMs were built from {lab_dir(self.cfg)}, where their SSH key is. A new folder has "
+                            "no key, so the app can't log in to them any more — 🧹 Remove the lab first, then set it "
+                            "up again.")
             if built and self.cfg.get("store") and (kind, where) != (self.cfg.get("store_kind"), self.cfg.get("store")):
                 warn.append(f"Your VMs' disks are in {self.cfg['store']}. With new scripts, removing the lab won't "
                             "find them any more — 🧹 Remove the lab first, then set it up again.")
@@ -3602,7 +3804,11 @@ class LearnLinuxApp(App):
             self.result("🏗 Not yet", False, "This computer needs something first:\n\n" + "\n\n".join(problems))
             return
         self.cfg = load_cfg()
-        write_lab(self.cfg)          # the scripts of this version (and the image cache folder in use)
+        try:
+            write_lab(self.cfg)      # the scripts of this version (and the image cache folder in use)
+        except OSError as e:
+            self.result("🏗 Not yet", False, f"Couldn't write the lab's scripts in {d}: {e.strerror or e}")
+            return
         ok = self.run_in_terminal([["bash", "lab-up.sh"]], "🏗 Building / starting the lab (lab-up.sh). It asks for "
                                   "your sudo password; the first build takes 10–20 minutes.", str(d))
         self.refresh_setup()
@@ -3682,7 +3888,7 @@ class LearnLinuxApp(App):
         self.refresh_updates()
 
     def do_upd_restart(self) -> None:
-        self.exit(return_code=75)      # main() starts the script again
+        self.leave(75)                 # main() starts the script again
 
 
 # =========================================================================================
@@ -3712,7 +3918,20 @@ def main(argv: list[str] | None = None) -> int:
             print("The lab isn't set up yet: start the app (./learn-linux-101.py) › 🏗 Lab Setup.")
             return 1
         args = [a.vm] if a.cmd == "ssh" else (["--all"] if a.cmd == "down" and a.all else [])
-        return subprocess.run(["bash", script, *args], cwd=str(d)).returncode
+        if a.cmd == "down":
+            print("This removes the lab's VMs (ll-server, ll-client) and their disks, with everything on them"
+                  + (", and the lab's copy of the system image" if a.all else "") + ". Your progress is kept.")
+            try:
+                if re.sub(r"\s+", " ", input("Type  I agree  to continue: ").strip().lower()) != "i agree":
+                    print("Nothing was removed.")
+                    return 1
+            except (EOFError, KeyboardInterrupt):
+                print("\nNothing was removed.")
+                return 1
+        try:
+            return subprocess.run(["bash", script, *args], cwd=str(d)).returncode
+        except KeyboardInterrupt:
+            return 130
     if not HAVE_TEXTUAL:      # can't happen when started normally (the bootstrap installs it); just in case
         print("The app needs Textual. Without it: ./learn-linux-101.py start   (or: modules, ssh, up, down)")
         return 1

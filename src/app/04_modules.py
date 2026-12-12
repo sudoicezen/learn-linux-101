@@ -65,12 +65,15 @@
             return
         self.mod_install_worker(todo)
 
-    @work(thread=True, exclusive=True, group="modules")
+    @work(thread=True, exclusive=True, group="modules", exit_on_error=False)
     def mod_install_worker(self, entries: list[dict]) -> None:
         self.call_from_thread(self.notify, f"Installing {len(entries)} module(s)…", timeout=4)
         msgs, all_ok = [], True
         for e in entries:
-            ok, msg = install_module(e)
+            try:
+                ok, msg = install_module(e)
+            except Exception as ex:               # one bad entry mustn't take the app down
+                ok, msg = False, f"{e.get('file', '?')}: {ex}"
             all_ok = all_ok and ok
             msgs.append(("✔ " if ok else "✘ ") + msg)
         self.call_from_thread(self._mod_installed, all_ok, msgs)
@@ -96,10 +99,10 @@
             self.refresh_modules()
             self.notify(msg, severity="information" if ok else "error", timeout=8)
         local = r["state"] == "local"
-        self.ask("🗑 Remove the module?", f"Module {m['number']}: {m['title']}\n\nIts file is deleted:\n  {m['_file']}"
+        self.ask_agree("🗑 Remove the module?", f"Module {m['number']}: {m['title']}\n\nIts file is deleted:\n  {m['_file']}"
                  "\n\nYour progress in it is kept (install it again to carry on). The VMs aren't changed."
                  + ("\n\n⚠ This one isn't in the catalog (a module you're writing?) — it can't be installed again "
-                    "from here. Keep a copy if you need it." if local else ""), "🗑 Remove", go, "error")
+                    "from here. Keep a copy if you need it." if local else ""), "🗑 Remove", go)
 
     def do_mod_details(self) -> None:
         r = self.mod_selected()

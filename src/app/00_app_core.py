@@ -81,6 +81,9 @@ class LearnLinuxApp(App):
         self.lesson_idx = 0
         self.lesson_results: list[tuple[bool, str]] = []
         self.lesson_checking = False
+        self.lesson_busy_note = ""
+        self.lesson_busy = ""          # "break", "undo" or "catch-up" while that runs on the VMs (no checks then)
+        self.lesson_shown: tuple = ()  # which exercise the lesson text shows (scroll to the top only on a new one)
         self.lesson_last_check = 0.0
         self.lesson_reachable: bool | None = None
         self.vm_rows: list[dict] = []
@@ -241,7 +244,7 @@ class LearnLinuxApp(App):
 
         def picked(v: str | None) -> None:
             if v == "quit":
-                self.exit()
+                self.action_quit()
             elif v:
                 self.go(v)
         self.push_screen(MenuModal(items, focus=self.view), picked)
@@ -298,6 +301,19 @@ class LearnLinuxApp(App):
         """A yes/no question: then() runs on OK."""
         self.push_screen(TextModal(title, text, ok=ok, variant=variant), lambda yes: yes and then())
 
+    def action_quit(self) -> None:
+        self.leave()
+
+    def leave(self, code: int = 0) -> None:
+        """Quit (or restart, code 75). Work on the VMs can't be interrupted: say so before waiting for it."""
+        self.img_stop.set()            # a download stops at once (its .part is kept)
+        if self.lesson_busy:
+            self.ask("Still running", f"The {self.lesson_busy} is still running on the VMs; it can't be stopped "
+                     "halfway. The app closes as soon as it has finished.", "Close when done",
+                     lambda: self.exit(return_code=code), "warning")
+            return
+        self.exit(return_code=code)
+
     def ask_agree(self, title: str, text: str, ok: str, then) -> None:
         """For anything that deletes something: 'I agree' must be typed."""
         self.push_screen(AgreeModal(title, text, ok), lambda yes: yes and then())
@@ -314,15 +330,19 @@ class LearnLinuxApp(App):
         try:
             with self.suspend():
                 print(f"\n\033[1m{intro}\033[0m\n")
-                for cmd in cmds:
-                    print(f"$ {shlex.join(cmd)}", flush=True)
-                    if subprocess.run(cmd, cwd=cwd).returncode != 0:
-                        ok = False
-                        print("\n\033[31mThat didn't work (see above).\033[0m")
-                        break
+                try:
+                    for cmd in cmds:
+                        print(f"$ {shlex.join(cmd)}", flush=True)
+                        if subprocess.run(cmd, cwd=cwd).returncode != 0:
+                            ok = False
+                            print("\n\033[31mThat didn't work (see above).\033[0m")
+                            break
+                except KeyboardInterrupt:      # Ctrl+C in the terminal stops the command, not the app
+                    ok = False
+                    print("\n\033[31mStopped.\033[0m")
                 try:
                     input("\nPress Enter to go back to learn-linux-101… ")
-                except EOFError:
+                except (EOFError, KeyboardInterrupt):
                     pass
         except Exception as e:  # no real terminal (e.g. the tests)
             self.result("Run it yourself", False, f"This couldn't be run here ({e}). In a terminal:\n\n" +

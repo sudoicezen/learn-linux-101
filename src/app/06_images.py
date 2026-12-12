@@ -88,7 +88,7 @@
         self.refresh_images()
         self.img_worker(iid, what)
 
-    @work(thread=True, exclusive=True, group="images")
+    @work(thread=True, exclusive=True, group="images", exit_on_error=False)
     def img_worker(self, iid: str, what: str) -> None:
         last = [0.0]
 
@@ -98,7 +98,10 @@
             last[0] = time.time()
             self.call_from_thread(self._img_progress, iid, done, total, phase)
         fn = download_image if what == "download" else verify_image
-        ok, msg = fn(iid, self.cfg, progress, self.img_stop)
+        try:
+            ok, msg = fn(iid, self.cfg, progress, self.img_stop)
+        except Exception as e:                    # never leave the page stuck as busy
+            ok, msg = False, f"it stopped: {e}"
         self.call_from_thread(self._img_done, iid, ok, msg)
 
     def _img_progress(self, iid: str, done: int, total: int, phase: str) -> None:
@@ -152,11 +155,14 @@
             ok, msg = delete_image(iid, self.cfg)
             self.notify(msg, severity="information" if ok else "error", timeout=8)
             self.refresh_images()
-        self.ask("🗑 Delete from the cache?", f"{IMAGES[iid]['name']} ({human(st['size'] or st['partial'])}) is "
+        self.ask_agree("🗑 Delete from the cache?", f"{IMAGES[iid]['name']} ({human(st['size'] or st['partial'])}) is "
                  "deleted from the image cache. VMs already made from it keep working; building the lab with it "
-                 "again downloads it again.", "🗑 Delete", go, "error")
+                 "again downloads it again.", "🗑 Delete", go)
 
     def do_img_folder(self) -> None:
+        if self.img_busy:
+            self.notify("Wait until the download or check has finished (or ⏹ Stop it).", severity="warning")
+            return
         cur = str(image_cache(self.cfg))
 
         def check(v: dict) -> str | None:

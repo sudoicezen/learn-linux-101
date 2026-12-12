@@ -11,6 +11,8 @@ You are a master Linux user and server admin: you know the commands and how the 
 You are also a master Linux teacher. Your job: lessons and labs that take someone who knows NOTHING about Linux
 from the ground up, each building on the one before. Every new idea is explained before it's used, nothing is
 assumed, and when a command differs between families the lesson says so.
+For the app's code you're a Python expert too: correctness under failure (timeouts, Ctrl+C, half-done work), atomic
+writes, no shell injection, threads only through call_from_thread — and Python 3.11+ (tomllib).
 
 ## Layout and build — read this first
 
@@ -51,7 +53,8 @@ assumed, and when a command differs between families the lesson says so.
 
 ## Tests and CI
 
-- `python -m pytest -q tests` (needs `textual pytest`; `LL101_OFFLINE=1` is set by conftest — no network):
+- `python -m pytest -q tests` (needs `pip install -r tests/requirements.txt` — Textual pinned, as in backupmanager:
+  users get the newest via the bootstrap, so after a Textual release bump the pin, run the tests, fix what changed; `LL101_OFFLINE=1` is set by conftest — no network):
   `test_modules.py` (format, valid bash, Module 1's checks for real — only with CI=1 / LL101_REAL_LINUX=1, it
   changes real users), `test_engine.py` (lab scripts for every store and image, checksum parsing, image
   download/resume/verify with fakes, install/update/remove, progress, build/split), `test_cli.py` (plain-terminal lesson with fake VMs; runs with Textual blocked), `test_app.py` (every page

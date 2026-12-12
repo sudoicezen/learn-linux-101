@@ -3,6 +3,7 @@
 # =========================================================================================
 # Only the lab's own VMs (ll-server, ll-client) are ever touched — never other VMs on this computer.
 VIRSH = ["virsh", "-c", "qemu:///system"]
+C_LOCALE = {**os.environ, "LC_ALL": "C"}      # virsh translates "State:", "running"… — we parse the English
 
 
 def dom(vm: str) -> str:
@@ -13,7 +14,7 @@ def virsh(*args: str, timeout: int = 30) -> tuple[int, str]:
     if not shutil.which("virsh"):
         return 127, "virsh isn't installed"
     try:
-        r = subprocess.run(VIRSH + list(args), capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(VIRSH + list(args), capture_output=True, text=True, timeout=timeout, env=C_LOCALE)
         return r.returncode, (r.stdout + r.stderr).strip()
     except subprocess.TimeoutExpired:
         return 124, "virsh didn't answer in time"
@@ -85,18 +86,29 @@ def set_resources(vm: str, mem_mb: int, vcpus: int) -> tuple[bool, str]:
 SP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
 
 
+def _zfs_names(*args: str) -> list[str] | None:
+    """Names from `zfs list -H -o name …` (no sudo needed to list), or None when zfs can't answer."""
+    if not shutil.which("zfs"):
+        return None
+    try:
+        r = subprocess.run(["zfs", "list", "-H", "-o", "name", *args], capture_output=True, text=True, timeout=15)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return r.stdout.split() if r.returncode == 0 else None
+
+
 def _zvols(vm: str, cfg: dict) -> list[str]:
+    """The VM's zvols that exist: labs built before 2026.12.12.3 have no ll-server-data2…4."""
     extra = [2, 3, 4] if vm == "server" else []      # the server's extra disks for the storage module
-    return [f"{cfg['store']}/{dom(vm)}"] + [f"{cfg['store']}/{dom(vm)}-data{i}" for i in [1] + extra]
+    want = [f"{cfg['store']}/{dom(vm)}"] + [f"{cfg['store']}/{dom(vm)}-data{i}" for i in [1] + extra]
+    have = _zfs_names("-t", "volume", "-r", cfg["store"])
+    return want if have is None else [z for z in want if z in have] or want[:1]
 
 
 def save_points(vm: str, cfg: dict) -> list[str]:
     if cfg.get("store_kind") == "zvol":
-        if not shutil.which("zfs"):
-            return []
-        r = subprocess.run(["zfs", "list", "-H", "-t", "snapshot", "-o", "name", "-s", "creation",
-                            _zvols(vm, cfg)[0]], capture_output=True, text=True)
-        return [x.split("@", 1)[1] for x in r.stdout.split() if "@" in x] if r.returncode == 0 else []
+        names = _zfs_names("-t", "snapshot", "-s", "creation", f"{cfg['store']}/{dom(vm)}") or []
+        return [x.split("@", 1)[1] for x in names if "@" in x]
     rc, out = virsh("snapshot-list", dom(vm), "--name", timeout=15)
     return [x for x in out.split() if x] if rc == 0 else []
 
@@ -106,10 +118,13 @@ def save_point_cmds(vm: str, name: str, cfg: dict, what: str) -> list[list[str]]
     zv = _zvols(vm, cfg)
     if what == "create":
         return [["sudo", "zfs", "snapshot", *[f"{z}@{name}" for z in zv]]]
+    # going back / deleting: only the disks that have this save point (an older one may not cover the newer disks)
+    snaps = set(_zfs_names("-t", "snapshot", "-r", cfg["store"]) or [])
+    have = [z for z in zv if f"{z}@{name}" in snaps] or zv[:1]
     if what == "revert":
-        return _virsh_off(vm) + [["sudo", "zfs", "rollback", "-r", f"{z}@{name}"] for z in zv] + \
+        return _virsh_off(vm) + [["sudo", "zfs", "rollback", "-r", f"{z}@{name}"] for z in have] + \
             [VIRSH + ["start", dom(vm)]]
-    return [["sudo", "zfs", "destroy", f"{z}@{name}"] for z in zv]
+    return [["sudo", "zfs", "destroy", f"{z}@{name}"] for z in have]
 
 
 def _virsh_off(vm: str) -> list[list[str]]:
@@ -140,7 +155,10 @@ def ssh_base(cfg: dict | None = None, batch: bool = True) -> list[str]:
 
 # The script goes over stdin into a temporary file, and runs from there with stdin closed: a command in it that
 # reads stdin (ssh, a prompt, vim -es) can't swallow the rest of the script.
-REMOTE_RUNNER = "sudo bash -c " + shlex.quote('t=$(mktemp) && cat > "$t" && bash "$t" < /dev/null; r=$?; rm -f "$t"; exit $r')
+# A script's own 255 or 124 (a check that runs ssh or timeout) becomes 1, so on this side 255 always means "ssh
+# couldn't connect" and 124 "timed out" — never "the VMs aren't answering" for a check that simply failed.
+REMOTE_RUNNER = "sudo bash -c " + shlex.quote('t=$(mktemp) && cat > "$t" && bash "$t" < /dev/null; r=$?; rm -f "$t"; '
+                                              'case $r in 124|255) r=1 ;; esac; exit $r')
 
 
 def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
@@ -152,22 +170,18 @@ def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> 
     except subprocess.TimeoutExpired:
         return 124, "timed out"
     except OSError as e:
-        return 127, str(e)
+        return 255, f"couldn't run ssh: {e}"          # 255, like ssh itself when it can't connect
 
 
 def reachable(vm: str, cfg: dict | None = None) -> bool:
     return run_on(vm, "true", cfg, timeout=20)[0] == 0
 
 
-def check_exercise(e: dict, cfg: dict | None = None) -> list[tuple[bool, str]]:
-    return [(run_on(c["vm"], c["run"], cfg, timeout=40)[0] == 0, fill(c["says"])) for c in e.get("check", [])]
-
-
 def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
     """Run modules' catch-up scripts in order: the VMs then look as if those modules were done."""
     for m in mods:
         cu = m.get("catchup") or {}
-        for vm in cu.get("order") or list(VMS):      # "order": a module whose catch-up must do the client first
+        for vm in dict.fromkeys([*(cu.get("order") or []), *VMS]):   # "order" first (e.g. the client), then the rest
             if cu.get(vm):
                 say(f"Module {m['number']} — {vm}…")
                 rc, out = run_on(vm, cu[vm], cfg, timeout=900)

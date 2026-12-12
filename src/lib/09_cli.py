@@ -79,14 +79,18 @@ def _cli_terminal(vm: str, cfg: dict) -> None:
 
 
 def _cli_fault(e: dict, what: str, cfg: dict) -> bool:
-    ok = True
+    done_on = []
     for vm in VMS:
         if (e.get(what) or {}).get(vm):
             rc, out = run_on(vm, e[what][vm], cfg, timeout=120)
             if rc != 0:
                 print(f"{R}That didn't work on {vm}:{X} {out[-400:] or rc}")
-                ok = False
-    return ok
+                if what == "break":          # half broken: put back what did break, so nothing is left broken
+                    for v in done_on:
+                        run_on(v, (e.get("undo") or {}).get(v, "true"), cfg, timeout=120)
+                return False
+            done_on.append(vm)
+    return True
 
 
 def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
@@ -124,10 +128,10 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
         res, down = [], False
         for c in e.get("check", []):
             rc, _o = run_on(c["vm"], c["run"], cfg, timeout=40)
-            down = down or rc in (124, 127, 255)
+            down = down or rc in (124, 255)
             res.append((rc == 0, fill(c["says"])))
         if res and all(ok for ok, _s in res):
-            print(f"{G}✔ " + f"\n✔ ".join(s for _o, s in res) + f"{X}")
+            print(f"{G}✔ " + "\n✔ ".join(s for _o, s in res) + f"{X}")
             if e.get("done"):
                 print(f"\n{reflow(fill(e['done']))}")
             if i == len(m["exercise"]) - 1:
@@ -178,6 +182,14 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
 
 
 def cli_start(want: str | None = None) -> int:
+    try:
+        return _cli_start(want)
+    except KeyboardInterrupt:                 # Ctrl+C anywhere (checking the VMs, a catch-up…): no traceback
+        print(f"\nStopped. Your progress is saved — {B}./learn-linux-101.py start{X} carries on.")
+        return 130
+
+
+def _cli_start(want: str | None = None) -> int:
     cfg, prog, mods = load_cfg(), load_progress(), load_modules()
     m = _cli_pick(want, mods, prog)
     if m is None:
@@ -195,8 +207,7 @@ def cli_start(want: str | None = None) -> int:
         return 1
     print(f"{G}ok{X}")
     t = prog["touched"].get(m["id"], {})
-    behind = [x for x in mods if x["number"] < m["number"] and x["id"] not in prog["modules"]]
-    behind_ids = {x["id"] for x in behind} | {e["id"] for e in cached_catalog().get("modules", [])
+    behind_ids = {x["id"] for x in mods if x["number"] < m["number"] and x["id"] not in prog["modules"]} | {e["id"] for e in cached_catalog().get("modules", [])
                                               if e.get("number", 0) < m["number"] and e["id"] not in prog["modules"]}
     if behind_ids and not t.get("asked_catchup"):
         set_position(prog, m, None)
@@ -216,6 +227,8 @@ def cli_start(want: str | None = None) -> int:
     s = module_stats(m, prog)
     start = next((i for i, e in enumerate(m["exercise"]) if e["id"] == s["left_off_id"]), None)
     start = start if start is not None else (first_open(m, prog) or 0)
+    if m["id"] in prog["modules"]:           # doing a finished module again: from the start, not the break-fix
+        start = 0
     print("\n" + "═" * 78)
     print(f"{B}Module {m['number']}: {m['title']}{X}   {D}({m.get('time', '')} · {s['done']}/{s['total']} done){X}\n")
     if s["done"] == 0:

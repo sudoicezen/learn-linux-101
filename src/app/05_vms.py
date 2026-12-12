@@ -39,7 +39,7 @@
         return r
 
     def menu_vm_table(self) -> None:
-        r = self.vm_selected()
+        r = self.vm_selected(need_built=False)    # a VM that isn't built still needs 🧱 Rebuild and 🔍 Details
         if not r:
             return
         items = [("▶ Start", "vm-start"), ("⏹ Shut down", "vm-shutdown"), ("⚡ Force off", "vm-force-off"),
@@ -119,7 +119,7 @@
         def go(v: dict | None) -> None:
             if not v:
                 return
-            vms = list(VMS) if v["which"] == "both" else [r["vm"]]
+            vms = [x["vm"] for x in self.vm_rows if x["exists"]] if v["which"] == "both" else [r["vm"]]
             if zfs:
                 cmds = [c for vm in vms for c in save_point_cmds(vm, v["name"], self.cfg, "create")]
                 self.run_in_terminal(cmds, "📸 Making the save point (ZFS snapshots — needs sudo):")
@@ -175,8 +175,8 @@
                     self.refresh_vms()
                 else:
                     self.vm_snap_worker([r["vm"]], name, "delete")
-            self.ask("🗑 Delete the save point?", f"'{name}' of {r['name']} is deleted (the VM itself isn't "
-                     "changed).", "🗑 Delete", run, "error")
+            self.ask_agree("🗑 Delete the save point?", f"'{name}' of {r['name']} is deleted (the VM itself isn't "
+                     "changed).", "🗑 Delete", run)
         self._pick_save_point("🗑 Delete", go)
 
     @work(thread=True, group="vm-snap")

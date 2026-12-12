@@ -25,7 +25,20 @@ def main(argv: list[str] | None = None) -> int:
             print("The lab isn't set up yet: start the app (./learn-linux-101.py) › 🏗 Lab Setup.")
             return 1
         args = [a.vm] if a.cmd == "ssh" else (["--all"] if a.cmd == "down" and a.all else [])
-        return subprocess.run(["bash", script, *args], cwd=str(d)).returncode
+        if a.cmd == "down":
+            print("This removes the lab's VMs (ll-server, ll-client) and their disks, with everything on them"
+                  + (", and the lab's copy of the system image" if a.all else "") + ". Your progress is kept.")
+            try:
+                if re.sub(r"\s+", " ", input("Type  I agree  to continue: ").strip().lower()) != "i agree":
+                    print("Nothing was removed.")
+                    return 1
+            except (EOFError, KeyboardInterrupt):
+                print("\nNothing was removed.")
+                return 1
+        try:
+            return subprocess.run(["bash", script, *args], cwd=str(d)).returncode
+        except KeyboardInterrupt:
+            return 130
     if not HAVE_TEXTUAL:      # can't happen when started normally (the bootstrap installs it); just in case
         print("The app needs Textual. Without it: ./learn-linux-101.py start   (or: modules, ssh, up, down)")
         return 1

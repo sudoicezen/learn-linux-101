@@ -98,8 +98,8 @@
                 self.lesson_mod = None
             self.refresh_progress()
             self.notify(f"Module {r['number']} starts over.", timeout=5)
-        self.ask("↺ Start it over?", f"Forgets which exercises of module {r['number']} you've done, so it starts "
-                 "from the beginning. The VMs aren't changed.", "↺ Start over", go, "warning")
+        self.ask_agree("↺ Start it over?", f"Forgets which exercises of module {r['number']} you've done, so it starts "
+                 "from the beginning. The VMs aren't changed.", "↺ Start over", go)
 
     def prog_mark_done(self, m: dict) -> None:
         def go() -> None:

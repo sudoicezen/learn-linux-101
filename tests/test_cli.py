@@ -92,3 +92,28 @@ def test_plain_commands_run_without_textual(tmp_path):
     r = subprocess.run([sys.executable, "-c", code, "start"], capture_output=True, text=True, env=env, timeout=60)
     assert r.returncode == 1 and "isn't built" in r.stdout, r.stderr
     assert not (tmp_path / "c" / "learn-linux-101" / "venv").exists()
+
+
+def test_down_asks_for_i_agree(ll, tmp_path, monkeypatch, capsys):
+    """./learn-linux-101.py down deletes the VMs: only after a typed "I agree"."""
+    d = tmp_path / "lab"
+    d.mkdir(exist_ok=True)
+    (d / "lab-down.sh").write_text("exit 0")
+    ran = []
+    monkeypatch.setattr(ll.subprocess, "run", lambda cmd, **k: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    typed(monkeypatch, "yes\n")
+    assert ll.main(["down"]) == 1 and not ran
+    typed(monkeypatch, "I agree\n")
+    assert ll.main(["down"]) == 0 and ran
+
+
+def test_start_on_a_finished_module_begins_at_exercise_1(lab, monkeypatch, capsys):
+    ll, _calls, _state = lab
+    p = ll.load_progress()
+    for e in M1["exercise"]:
+        ll.mark_done(p, M1, e)
+    ll.save_progress(p)
+    typed(monkeypatch, "q\n")
+    ll.cli_start("1")
+    out = capsys.readouterr().out
+    assert f"Exercise 1/{len(M1['exercise'])}" in out and "Break-fix" not in out.split("Exercise 1/")[0]

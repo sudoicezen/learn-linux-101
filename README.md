@@ -119,6 +119,28 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.12.4
+A full Python review of the app (every file), and what it found, fixed:
+- **lab-down.sh --all no longer deletes the whole disk folder.** It used to remove the folder you typed with
+  `rm -rf` — dangerous if that folder holds other VMs (e.g. /var/lib/libvirt/images). Now it removes only the
+  lab's own disks and image copy, and the folder only if it's then empty.
+- **`./learn-linux-101.py down` asks for a typed "I agree"**, like the app. So do removing a module, deleting a
+  save point, deleting a cached image and starting a module over (they asked a plain yes/no before).
+- **lab-up.sh checks the system image** against the publisher's checksum when it downloads it itself (the app's
+  💿 page always did).
+- The lesson: "↩ Put it back" could tick a break-fix off as done (a check ran while the undo did); a catch-up
+  was invisible and could be started twice; ⏭ Skip on a broken break-fix left the VMs broken; the text jumped
+  to the top while you read. All fixed: while a break, undo or catch-up runs, the lesson says so and waits.
+- "The VMs aren't answering" no longer shows when a check that runs ssh itself simply fails.
+- Quitting during a download stops it; during work on the VMs the app says it'll close when that's done.
+- Ctrl+C in a command the app runs (lab-up.sh, sudo) or in the plain-terminal lesson no longer crashes it.
+- Settings and progress are written atomically; an unreadable progress file is kept aside, not overwritten.
+- A broken module file is reported instead of crashing the app; an update only installs a complete, newer
+  file; git pull can't hang waiting for a password; virsh's output is read the same in every language.
+- ZFS save points work on labs built before the server's extra disks; a finished image download that was
+  stopped while being checked is checked again instead of failing for ever.
+- Tests pin Textual (8.2.8); 7 new tests cover the fixes.
+
 ### 2026.12.12.3
 - **All 11 modules are written** — a first full version to work from. New: 5 Users & security, 6 Storage,
   7 Networking, 8 Processes & scheduling, 9 Scripting & backups, 10 Web server, 11 Capstone. Each has its

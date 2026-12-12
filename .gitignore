@@ -6,3 +6,6 @@ CLAUDE.local.md
 
 # the app's own backup when it updates itself
 *.bak-*
+
+# the tests' own virtualenv
+.venv-tests/

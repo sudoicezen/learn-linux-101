@@ -3,6 +3,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 
 import pytest
 from conftest import LL, MODS, ROOT
@@ -169,7 +170,7 @@ def test_changelog_since():
 
 
 def test_built_file_matches_src():
-    r = subprocess.run(["python3", str(ROOT / "tools" / "build.py"), "--check"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "--check"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
 
 
@@ -177,7 +178,7 @@ def test_split_gives_back_the_pieces(tmp_path):
     """build.py --split on the built file reproduces src/ exactly."""
     copy = tmp_path / "repo"
     shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
-    r = subprocess.run(["python3", str(copy / "tools" / "build.py"), "--split"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(copy / "tools" / "build.py"), "--split"], capture_output=True, text=True)
     assert r.returncode == 0 and "0 piece(s) changed" in r.stdout, r.stdout + r.stderr
 
 
@@ -189,6 +190,10 @@ def test_catch_up_runs_in_the_modules_order(monkeypatch):
             {"number": 5, "catchup": {"order": ["client", "server"], "server": "c", "client": "d"}}]
     assert LL.catch_up(mods, {}, say=lambda *_: None)[0]
     assert calls == [("server", "a"), ("client", "b"), ("client", "d"), ("server", "c")]
+    calls.clear()                                 # a partial order still runs every VM, each once
+    assert LL.catch_up([{"number": 6, "catchup": {"order": ["client"], "server": "e", "client": "f"}}], {},
+                       say=lambda *_: None)[0]
+    assert calls == [("client", "f"), ("server", "e")]
     assert LL.module_problems({"id": "x", "number": 9, "title": "t", "time": "1", "intro": "i", "exercise": [],
                                "catchup": {"order": ["nope"]}})
 
@@ -199,3 +204,70 @@ def test_remote_runner_keeps_the_script_whole():
     r = subprocess.run(["bash", "-c", inner], input="cat > /dev/null\necho still here\nexit 3\n",
                        text=True, capture_output=True)
     assert r.stdout.strip() == "still here" and r.returncode == 3
+    r = subprocess.run(["bash", "-c", inner], input="exit 255\n", text=True, capture_output=True)
+    assert r.returncode == 1                     # the script's own 255 isn't mistaken for "ssh couldn't connect"
+
+
+def test_lab_down_removes_only_the_labs_own_files():
+    """The disk folder may be shared (e.g. libvirt's images folder): removing the lab never rm -rf's it."""
+    for kind in ("dir", "btrfs", "zvol"):
+        files = LL.lab_files(kind, "/var/lib/libvirt/images", 1536)
+        funcs = files["lab-down.sh"]
+        assert 'rm -rf "$STORE"' not in funcs and 'rm -rf "$IMGDIR"' not in funcs
+        assert 'zfs destroy -r "$STORE"' not in funcs
+    with pytest.raises(ValueError):
+        LL.lab_files("dir; rm -rf /", "/x", 1536)
+
+
+def test_broken_module_files_are_reported_not_fatal(tmp_path):
+    good = open(MODS[0]["_file"], "rb").read()
+    (tmp_path / "01.toml").write_bytes(good)
+    (tmp_path / "02.toml").write_text('id = "02-x"\nnumber = "2"\ntitle = "t"\ntime = "1"\nintro = "i"\n'
+                                       '[[exercise]]\nid = "a"\ntitle = "a"\nsteps = "s"\ncheck = ["oops"]\n')
+    (tmp_path / "03.toml").write_text('id = "03-x"\nnumber = 3\ntitle = "t"\ntime = "1"\nintro = "i"\nexercise = []\n')
+    problems = []
+    mods = LL.load_modules([tmp_path], problems)
+    assert [m["id"] for m in mods] == [MODS[0]["id"]] and len(problems) == 2
+
+
+def test_unreadable_progress_is_kept_aside(ll):
+    ll.PROGRESS.write_text('{"done": ["01-introduction/aro')         # cut off by a power cut
+    assert ll.load_progress()["done"] == []
+    assert list(ll.PROGRESS.parent.glob("progress.json.bad-*"))
+
+
+def test_update_refuses_old_incomplete_or_damaged_files(ll, monkeypatch, tmp_path):
+    script = tmp_path / "learn-linux-101.py"
+    script.write_text(f'APP_VERSION = "{ll.APP_VERSION}"\nsys.exit(main())\n')
+    monkeypatch.setattr(ll, "SCRIPT", script)
+    monkeypatch.setattr(ll, "git_checkout", lambda: False)
+    newer = "9999.01.01.1"
+
+    def serve(body):
+        monkeypatch.setattr(ll, "_http_get", lambda *a, **k: body)
+    serve(f'APP_VERSION = "{ll.APP_VERSION}"\nsys.exit(main())\n'.encode())
+    assert not ll.install_update("")[0]                                   # not newer
+    serve(f'APP_VERSION = "{newer}"\nimport sys\n'.encode())
+    assert not ll.install_update(newer)[0]                                # cut off
+    serve(f'APP_VERSION = "{newer}"\n# \xff\nsys.exit(main())\n'.encode("latin-1"))
+    assert not ll.install_update(newer)[0]                                # not valid UTF-8
+    assert ll.APP_VERSION in script.read_text()                           # untouched so far
+    serve(f'APP_VERSION = "{newer}"\nimport sys\nsys.exit(main())\n'.encode())
+    assert ll.install_update(newer)[0] and newer in script.read_text()
+
+
+def test_complete_part_after_a_stop_is_checked_not_refetched(ll, monkeypatch):
+    """A .part that's already whole: the server answers 416 to the resume — check it instead of failing."""
+    import urllib.error
+    data = b"whole image " * 1000
+    iid = "ubuntu-24.04"
+    cfg = ll.load_cfg()
+    part = ll.image_path(iid, cfg).with_name(ll.IMAGES[iid]["file"] + ".part")
+    part.write_bytes(data)
+    monkeypatch.setattr(ll, "expected_hash", lambda i: ("sha256", hashlib.sha256(data).hexdigest()))
+
+    def urlopen(req, timeout=0):
+        raise urllib.error.HTTPError(req.full_url, 416, "Range Not Satisfiable", {}, None)
+    monkeypatch.setattr(ll.urllib.request, "urlopen", urlopen)
+    ok, msg = ll.download_image(iid, cfg)
+    assert ok, msg

@@ -103,7 +103,9 @@
         if done and self.lesson_idx < len(m["exercise"]) - 1:
             t.append("\n✔ The checks pass. Finish any steps that are left, then ▶ Next.\n", style="bold green")
         body.update(t)
-        self.query_one("#lesson-text", VerticalScroll).scroll_home(animate=False)
+        if self.lesson_shown != (m["id"], self.lesson_idx):     # a new exercise: start at the top
+            self.lesson_shown = (m["id"], self.lesson_idx)
+            self.query_one("#lesson-text", VerticalScroll).scroll_home(animate=False)
         bf = e.get("kind") == "breakfix"
         self.query_one("#lesson-break", Button).display = bf and not broken and not done
         self.query_one("#lesson-undo", Button).display = bf and broken
@@ -132,7 +134,10 @@
                 lines.append(("[green]✔[/green] " if ok else "[dim]·[/dim] ") + esc(says))
         self.query_one("#lesson-checks", Static).update("\n".join(lines))
         msg = []
-        if not lab_built(self.cfg):
+        if self.lesson_busy:
+            msg.append(f"[b]⏳ {self.lesson_busy.capitalize()} running on the VMs…[/b] "
+                       f"{esc(getattr(self, 'lesson_busy_note', ''))}")
+        elif not lab_built(self.cfg):
             msg.append("[yellow]The lab isn't built yet — 🏗 Lab Setup › ▶ Build / Start the lab.[/yellow]")
         elif self.lesson_reachable is False:
             msg.append("[yellow]The VMs aren't answering. Start them: 🖥 Lab VMs › ▶▶ Start both.[/yellow]")
@@ -149,7 +154,8 @@
     def lesson_tick(self, force: bool = False) -> None:
         """Every few seconds while the lesson is showing: check the exercise on the VMs."""
         m, e = self.lesson_mod, self.lesson_ex()
-        if self.view != "view-lesson" or m is None or e is None or self.lesson_checking or not e.get("check"):
+        if self.view != "view-lesson" or m is None or e is None or self.lesson_checking or not e.get("check") \
+                or self.lesson_busy:
             return
         key = ex_key(m, e)
         if key in self.prog["done"] or not lab_built(self.cfg):
@@ -166,7 +172,7 @@
         results, unreachable = [], False
         for c in e["check"]:
             rc, _out = run_on(c["vm"], c["run"], self.cfg, timeout=40)
-            unreachable = unreachable or rc in (124, 127, 255)
+            unreachable = unreachable or rc in (124, 255)
             results.append((rc == 0, fill(c["says"])))
         self.call_from_thread(self.lesson_checked, m, idx, results, unreachable)
 
@@ -176,8 +182,10 @@
         self.lesson_reachable = not unreachable
         if self.lesson_mod is None or self.lesson_mod["id"] != m["id"] or self.lesson_idx != idx:
             return
-        self.lesson_results = results
         e = m["exercise"][idx]
+        if self.lesson_busy or (e.get("kind") == "breakfix" and ex_key(m, e) not in self.prog["broken"]):
+            return       # a break/undo ran meanwhile: these results are about a state that's gone
+        self.lesson_results = results
         if results and all(ok for ok, _s in results) and ex_key(m, e) not in self.prog["done"]:
             self.exercise_done(m, idx)
             return
@@ -189,8 +197,8 @@
         e = m["exercise"][idx]
         finished = mark_done(self.prog, m, e)
         save_progress(self.prog)
-        self.notify(f"✔ {e['title']} — the checks pass!\nFinish any steps that are left, then ▶ Next.",
-                    timeout=10)
+        self.notify(f"⏭ {e['title']} — skipped." if advance else
+                    f"✔ {e['title']} — the checks pass!\nFinish any steps that are left, then ▶ Next.", timeout=10)
         if finished:
             self.render_lesson()
             self.module_finished(m)
@@ -261,9 +269,18 @@
                      "Show it", lambda: self.show_text("🔑 Solution", fill(e.get("solution") or
                                                                          "(No solution written for this one.)")))
 
+    def lesson_is_busy(self) -> bool:
+        if self.lesson_busy:
+            self.notify(f"Wait — the {self.lesson_busy} is still running on the VMs.", severity="warning", timeout=5)
+        return bool(self.lesson_busy)
+
     def do_lesson_skip(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()
-        if m is None or e is None:
+        if m is None or e is None or self.lesson_is_busy():
+            return
+        if ex_key(m, e) in self.prog["broken"]:
+            self.notify("It's 💥 broken on the VMs right now: fix it, or ↩ Put it back first — skipping would leave "
+                        "the VMs broken.", severity="warning", timeout=8)
             return
         if e.get("check"):
             self.ask("⏭ Skip this exercise?", "It's marked done without being checked. Later exercises may "
@@ -274,7 +291,7 @@
 
     def do_lesson_break(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()
-        if m is None or e is None or not e.get("break"):
+        if m is None or e is None or not e.get("break") or self.lesson_is_busy():
             return
         if not lab_built(self.cfg):
             self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning")
@@ -285,23 +302,40 @@
 
     def do_lesson_undo(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()
-        if m and e and e.get("undo"):
+        if m and e and e.get("undo") and not self.lesson_is_busy():
             self.ask("↩ Put it back?", "Undoes the damage without you fixing it. The exercise isn't marked done "
                      "— try it again some time.", "↩ Put it back", lambda: self.lesson_run_fault(m, e, "undo"))
 
-    @work(thread=True, exclusive=True, group="lesson-fault")
     def lesson_run_fault(self, m: dict, e: dict, what: str) -> None:
-        errors = []
-        for vm in VMS:
-            if (e.get(what) or {}).get(vm):
-                rc, out = run_on(vm, e[what][vm], self.cfg, timeout=120)
-                if rc != 0:
-                    errors.append(f"{vm}: {out[-400:] or rc}")
+        if self.lesson_is_busy():
+            return
+        self.lesson_busy, self.lesson_busy_note, self.lesson_results = what, "", []
+        self.render_checks()
+        self.lesson_fault_worker(m, e, what)
+
+    @work(thread=True, exclusive=True, group="lesson-fault", exit_on_error=False)
+    def lesson_fault_worker(self, m: dict, e: dict, what: str) -> None:
+        errors, done_on = [], []
+        try:
+            for vm in VMS:
+                if (e.get(what) or {}).get(vm):
+                    rc, out = run_on(vm, e[what][vm], self.cfg, timeout=120)
+                    if rc != 0:
+                        errors.append(f"{vm}: {out[-400:] or rc}")
+                        break
+                    done_on.append(vm)
+            if what == "break" and errors and done_on:      # half broken: put back what did break
+                for vm in done_on:
+                    run_on(vm, (e.get("undo") or {}).get(vm, "true"), self.cfg, timeout=120)
+        except Exception as ex:                             # never leave the lesson stuck as "busy"
+            errors.append(str(ex))
         self.call_from_thread(self.lesson_fault_done, m, e, what, errors)
 
     def lesson_fault_done(self, m: dict, e: dict, what: str, errors: list[str]) -> None:
         key = ex_key(m, e)
+        self.lesson_busy = ""
         if errors:
+            self.render_checks()
             self.result("💥" if what == "break" else "↩", False, "That didn't work on the VMs (are they running?):\n\n"
                         + "\n".join(errors))
             return
@@ -345,8 +379,10 @@
         if not lab_built(self.cfg):
             self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning")
             return
-        before = [e for e in self.catalog.get("modules", []) if e["number"] < m["number"]]
-        before_ids = {e["id"] for e in before} | {x["id"] for x in self.mods if x["number"] < m["number"]}
+        if self.lesson_is_busy():
+            return
+        before_ids = {e["id"] for e in self.catalog.get("modules", []) if e["number"] < m["number"]} | \
+            {x["id"] for x in self.mods if x["number"] < m["number"]}
         if not before_ids:
             self.notify(f"Module {m['number']} doesn't build on earlier modules — nothing to catch up.", timeout=6)
             return
@@ -356,21 +392,32 @@
                  lambda: self.lesson_catchup(m))
 
     def lesson_catchup(self, m: dict) -> None:
-        self.query_one("#lesson-msg", Static).update("[b]🔧 Catching up…[/b]")
+        if self.lesson_is_busy():
+            return
+        self.lesson_busy, self.lesson_busy_note = "catch-up", ""
+        self.render_checks()
         self.lesson_catchup_worker(m)
 
-    @work(thread=True, exclusive=True, group="lesson-catchup")
+    @work(thread=True, exclusive=True, group="lesson-catchup", exit_on_error=False)
     def lesson_catchup_worker(self, m: dict) -> None:
-        need, missing = modules_for_catchup(m, self.mods, self.catalog)
-        if missing:
-            self.call_from_thread(self.result, "🔧 Catch-up", False, "Couldn't read " + ", ".join(missing) +
-                                  " (no internet?). Install those modules first, then try again.")
-            return
-
         def say(text: str) -> None:
-            self.call_from_thread(lambda: self.query_one("#lesson-msg", Static).update(f"[b]🔧 Catching up:[/b] "
-                                                                                     f"{esc(text)}"))
-        ok, msg = catch_up(need, self.cfg, say)
-        self.call_from_thread(self.result, "🔧 Catch-up", ok, "The VMs are caught up." if ok else msg)
-        self.call_from_thread(self.render_checks)
+            def show() -> None:
+                self.lesson_busy_note = text
+                self.render_checks()
+            self.call_from_thread(show)
+        try:
+            need, missing = modules_for_catchup(m, self.mods, self.catalog)
+            if missing:
+                ok, msg = False, ("Couldn't read " + ", ".join(missing) +
+                                  " (no internet?). Install those modules first, then try again.")
+            else:
+                ok, msg = catch_up(need, self.cfg, say)
+        except Exception as ex:                             # never leave the lesson stuck as "busy"
+            ok, msg = False, f"The catch-up stopped: {ex}"
+        self.call_from_thread(self.lesson_catchup_done, ok, msg)
+
+    def lesson_catchup_done(self, ok: bool, msg: str) -> None:
+        self.lesson_busy = ""
+        self.result("🔧 Catch-up", ok, "The VMs are caught up." if ok else msg)
+        self.render_checks()
 

@@ -2,7 +2,7 @@
 # --- PATHS, SETTINGS & PROGRESS ---
 # =========================================================================================
 HOME = Path.home()
-SCRIPT = Path(os.path.abspath(__file__))
+SCRIPT = Path(__file__).resolve()                 # resolved: an update replaces the real file, not a symlink to it
 HERE = SCRIPT.parent
 CONFIG = CONFIG_DIR / "config.json"
 PROGRESS = CONFIG_DIR / "progress.json"
@@ -30,10 +30,18 @@ def _read_json(p: Path) -> dict | None:
 
 
 def _write_json(p: Path, data: dict) -> None:
+    """Atomically: a unique temp file next to it, flushed to disk, then renamed over the old one."""
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2))
-    os.replace(tmp, p)
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(data, indent=2))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def load_cfg() -> dict:
@@ -88,6 +96,12 @@ def when(ts: float | None) -> str:
 # broken:   {"module-id/exercise-id": time}   break-fixes that have been broken and not fixed or put back yet
 def load_progress() -> dict:
     p = _read_json(PROGRESS)
+    if p is None and PROGRESS.exists():
+        # unreadable (cut off by a power cut, or edited by hand): keep it aside rather than overwrite it
+        try:
+            PROGRESS.rename(PROGRESS.with_name(f"progress.json.bad-{time.strftime('%Y%m%d-%H%M%S')}"))
+        except OSError:
+            pass
     if p is None:     # before version 2026.12.07.4 progress lived in the lab folder
         p = _read_json(lab_dir() / "progress.json") or {}
     p.setdefault("done", [])

@@ -49,7 +49,13 @@ def install_update(expected: str) -> tuple[bool, str]:
     """Download the newest learn-linux-101.py and swap it in; the old one is kept as <name>.bak-<old version>.
     The download must carry the expected version and compile before anything on disk changes."""
     if git_checkout():
-        r = subprocess.run(["git", "-C", str(HERE), "pull", "--ff-only"], capture_output=True, text=True, timeout=120)
+        # never let git wait for a password or a host-key question behind the app's screen
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="ssh -o BatchMode=yes")
+        try:
+            r = subprocess.run(["git", "-C", str(HERE), "pull", "--ff-only"], capture_output=True, text=True,
+                               timeout=120, env=env)
+        except (subprocess.TimeoutExpired, OSError) as e:
+            return False, f"git pull didn't finish (this copy is a git clone): {e}"
         out = (r.stdout + r.stderr).strip()
         if r.returncode != 0:
             return False, f"git pull didn't work (this copy is a git clone):\n{out}"
@@ -58,10 +64,16 @@ def install_update(expected: str) -> tuple[bool, str]:
         data = _http_get(repo_url(SCRIPT_NAME), timeout=60)
     except Exception as e:
         return False, f"The download failed: {getattr(e, 'reason', None) or e}"
-    text = data.decode("utf-8", "replace")
+    try:
+        text = data.decode("utf-8")               # strict: the bytes checked here are the bytes written
+    except UnicodeDecodeError:
+        return False, "The downloaded file isn't valid text (cut off or damaged?). Nothing was changed."
     got = _version_in(text)
-    if not got or (expected and got != expected):
-        return False, f"The downloaded file says it's version '{got or '?'}', not {expected}. Nothing was changed."
+    if not got or (expected and got != expected) or version_tuple(got) <= version_tuple(APP_VERSION):
+        return False, (f"The downloaded file says it's version '{got or '?'}', not a newer one"
+                       + (f" ({expected})" if expected else "") + ". Nothing was changed.")
+    if not text.rstrip().endswith("sys.exit(main())"):
+        return False, "The downloaded file is incomplete (it doesn't end the way the app does). Nothing was changed."
     try:
         compile(text, str(SCRIPT), "exec")
     except SyntaxError as e:
@@ -69,13 +81,14 @@ def install_update(expected: str) -> tuple[bool, str]:
     if not os.access(SCRIPT, os.W_OK) or not os.access(SCRIPT.parent, os.W_OK):
         return False, f"{SCRIPT} isn't writable by you, so it can't be replaced. Nothing was changed."
     backup = SCRIPT.with_name(f"{SCRIPT.name}.bak-{APP_VERSION}")
+    tmp = SCRIPT.with_name(f".{SCRIPT.name}.update-tmp")
     try:
         shutil.copy2(SCRIPT, backup)
-        tmp = SCRIPT.with_name(f".{SCRIPT.name}.update-tmp")
         tmp.write_bytes(data)
         tmp.chmod(SCRIPT.stat().st_mode & 0o777 or 0o755)
         os.replace(tmp, SCRIPT)
     except OSError as e:
+        tmp.unlink(missing_ok=True)
         return False, f"Couldn't replace {SCRIPT}: {e.strerror or e}"
     return True, f"Updated to {got}. The old version is kept as {backup.name}."
 

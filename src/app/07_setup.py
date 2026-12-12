@@ -93,10 +93,16 @@
             built = any(r["exists"] for r in lab_vms(self.cfg)) if shutil.which("virsh") else False
 
             def write() -> None:
-                self.cfg.update(dir=os.path.expanduser(v["dir"]).rstrip("/"), store_kind=kind, store=where,
-                                ram=int(v["ram"]), image=v["image"])
+                new = dict(self.cfg, dir=os.path.expanduser(v["dir"]).rstrip("/"), store_kind=kind, store=where,
+                           ram=int(v["ram"]), image=v["image"])
+                try:                     # the scripts first: the settings are saved only when that worked
+                    d = write_lab(new)
+                except OSError as e:
+                    self.result("🏗 Lab setup", False, f"Couldn't write the lab's scripts in {new['dir']}: "
+                                f"{e.strerror or e}.\n\nPick a folder you can write to (in your home folder, say).")
+                    return
+                self.cfg = new
                 save_cfg(self.cfg)
-                d = write_lab(self.cfg)
                 self.refresh_setup()
                 if built:
                     self.result("🏗 Lab setup", True, f"The scripts in {d} are updated. The VMs you have keep running "
@@ -109,6 +115,11 @@
             warn = []
             if free is not None and free < 10 * 1024 ** 3:
                 warn.append(f"Only {human(free)} is free there — the lab wants at least 10 GB.")
+            new_dir = os.path.expanduser(v["dir"]).rstrip("/")
+            if built and self.cfg.get("dir") and new_dir != str(lab_dir(self.cfg)):
+                warn.append(f"Your VMs were built from {lab_dir(self.cfg)}, where their SSH key is. A new folder has "
+                            "no key, so the app can't log in to them any more — 🧹 Remove the lab first, then set it "
+                            "up again.")
             if built and self.cfg.get("store") and (kind, where) != (self.cfg.get("store_kind"), self.cfg.get("store")):
                 warn.append(f"Your VMs' disks are in {self.cfg['store']}. With new scripts, removing the lab won't "
                             "find them any more — 🧹 Remove the lab first, then set it up again.")
@@ -128,7 +139,11 @@
             self.result("🏗 Not yet", False, "This computer needs something first:\n\n" + "\n\n".join(problems))
             return
         self.cfg = load_cfg()
-        write_lab(self.cfg)          # the scripts of this version (and the image cache folder in use)
+        try:
+            write_lab(self.cfg)      # the scripts of this version (and the image cache folder in use)
+        except OSError as e:
+            self.result("🏗 Not yet", False, f"Couldn't write the lab's scripts in {d}: {e.strerror or e}")
+            return
         ok = self.run_in_terminal([["bash", "lab-up.sh"]], "🏗 Building / starting the lab (lab-up.sh). It asks for "
                                   "your sudo password; the first build takes 10–20 minutes.", str(d))
         self.refresh_setup()

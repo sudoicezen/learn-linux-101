@@ -7,8 +7,26 @@ CATALOG_CACHE = CONFIG_DIR / "catalog.json"       # the last catalog read from G
 
 def module_problems(m: dict) -> list[str]:
     out = [f"missing '{k}'" for k in sorted(REQUIRED - set(m))]
+    # the right KINDS of value too: one wrong type in a hand-edited file mustn't crash the app
+    if "number" in m and (not isinstance(m["number"], int) or isinstance(m["number"], bool)):
+        out.append("'number' must be a whole number")
+    for k in ("id", "title", "time", "intro"):
+        if k in m and not isinstance(m[k], str):
+            out.append(f"'{k}' must be text")
+    if not isinstance(m.get("exercise", []), list) or not all(isinstance(e, dict) for e in m.get("exercise", [])):
+        return out + ["'exercise' must be a list of [[exercise]] tables"]
+    if "exercise" in m and not m["exercise"]:
+        out.append("a module needs at least one exercise")
+    if not isinstance(m.get("catchup", {}), dict):
+        out.append("'catchup' must be a [catchup] table")
     ids = set()
     for i, e in enumerate(m.get("exercise", [])):
+        if not isinstance(e.get("check", []), list) or not all(isinstance(c, dict) for c in e.get("check", [])):
+            out.append(f"exercise {i + 1}: 'check' must be a list of [[exercise.check]] tables")
+            continue
+        for k in ("break", "undo"):
+            if k in e and not isinstance(e[k], dict):
+                out.append(f"exercise {i + 1}: '{k}' must be a table (server = …, client = …)")
         for k in ("id", "title", "steps"):
             if k not in e:
                 out.append(f"exercise {i + 1} has no '{k}'")
@@ -20,9 +38,10 @@ def module_problems(m: dict) -> list[str]:
                 out.append(f"exercise '{e.get('id')}': a check needs vm (server/client), run and says")
         if e.get("kind") == "breakfix" and not (e.get("break") and e.get("undo")):
             out.append(f"exercise '{e.get('id')}': a break-fix needs 'break' and 'undo'")
-    order = (m.get("catchup") or {}).get("order")
-    if order is not None and (not isinstance(order, list) or any(v not in VMS for v in order)):
-        out.append("catchup.order must list VMs (server, client)")
+    order = (m.get("catchup") or {}).get("order") if isinstance(m.get("catchup"), dict) else None
+    if order is not None and (not isinstance(order, list) or any(v not in VMS for v in order)
+                              or len(set(order)) != len(order)):
+        out.append("catchup.order must list VMs (server, client), each once")
     return out
 
 
@@ -48,7 +67,7 @@ def load_modules(dirs: list[Path] | None = None, problems: list[str] | None = No
         for f in sorted(d.glob("*.toml")) if d.is_dir() else []:
             try:
                 m, err = parse_module(f.read_bytes(), f.name)
-            except OSError as e:
+            except Exception as e:                # a broken file is reported, never fatal
                 m, err = None, f"{f.name}: {e}"
             if m is None:
                 if problems is not None:
@@ -167,15 +186,19 @@ def install_module(entry: dict) -> tuple[bool, str]:
     if m is None:
         return False, f"{name} can't be used: {err}"
     MODULES_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = MODULES_DIR / f".{name}.tmp"
+    try:                                         # the new file first; only then remove older copies
+        tmp.write_bytes(data)
+        os.replace(tmp, MODULES_DIR / name)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        return False, f"Couldn't save {name}: {e.strerror or e}"
     for old in MODULES_DIR.glob("*.toml"):      # an older copy of the same module under another file name
         try:
             if old.name != name and tomllib.loads(old.read_text()).get("id") == m["id"]:
                 old.unlink()
-        except (OSError, tomllib.TOMLDecodeError):
+        except (OSError, ValueError):            # ValueError covers TOMLDecodeError and UnicodeDecodeError
             pass
-    tmp = MODULES_DIR / f".{name}.tmp"
-    tmp.write_bytes(data)
-    os.replace(tmp, MODULES_DIR / name)
     return True, f"Module {m['number']}: {m['title']} — installed."
 
 
@@ -208,6 +231,8 @@ def module_rows(installed: list[dict], cat: dict, prog: dict) -> list[dict]:
 def module_text_for(entry: dict) -> dict | None:
     """A module that isn't installed, read without installing it (for a catch-up of earlier modules)."""
     ok, data = False, b""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.toml", str(entry.get("file", ""))):
+        return None
     local = HERE / "modules" / entry["file"]
     try:
         if local.is_file():

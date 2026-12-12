@@ -47,6 +47,6 @@
         self.refresh_updates()
 
     def do_upd_restart(self) -> None:
-        self.exit(return_code=75)      # main() starts the script again
+        self.leave(75)                 # main() starts the script again
 
 

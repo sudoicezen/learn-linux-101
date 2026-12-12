@@ -31,13 +31,17 @@ disk_data() {   # NAME SIZE_GB: a blank extra disk
     else $SUDO qemu-img create -q -f qcow2 "$(disk_path "$1")" "$2G"; fi
 }
 disk_rm() { if [ "$STORE_KIND" = zvol ]; then $SUDO zfs destroy -r "$STORE/$1" 2>/dev/null; else $SUDO rm -f "$STORE/$1.qcow2"; fi; return 0; }
-store_destroy() {
+store_destroy() {   # removes the lab's OWN files only — the folder may be shared with other VMs or files
+    local n i
+    for n in $VMS; do disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done; done
+    $SUDO rm -f "$IMGDIR"/base-*.img "$IMGDIR"/base-*.img.part
+    $SUDO rmdir "$IMGDIR" 2>/dev/null
     case "$STORE_KIND" in
-        zvol)  $SUDO zfs destroy -r "$STORE" 2>/dev/null ;;
-        btrfs) $SUDO find "$STORE" -mindepth 1 -delete 2>/dev/null; $SUDO btrfs subvolume delete "$STORE" >/dev/null 2>&1 ;;
-        *)     $SUDO rm -rf "$STORE" ;;
+        zvol)  $SUDO zfs destroy "$STORE" 2>/dev/null ;;                     # no -r: only if nothing else is in it
+        btrfs) [ -z "$($SUDO ls -A "$STORE" 2>/dev/null)" ] && $SUDO btrfs subvolume delete "$STORE" >/dev/null 2>&1 ;;
+        *)     $SUDO rmdir "$STORE" 2>/dev/null ;;                            # only if empty
     esac
-    $SUDO rm -rf "$IMGDIR"
+    return 0
 }
 '''
 
@@ -56,15 +60,21 @@ def _free(path: str) -> int | None:
 def storage_options() -> list[dict]:
     out = []
     if shutil.which("zfs"):
-        r = subprocess.run(["zfs", "list", "-H", "-p", "-o", "name,avail", "-d", "0"], capture_output=True, text=True)
-        for line in r.stdout.splitlines() if r.returncode == 0 else []:
+        try:
+            r = subprocess.run(["zfs", "list", "-H", "-p", "-o", "name,avail", "-d", "0"], capture_output=True,
+                               text=True, timeout=20)
+        except (subprocess.TimeoutExpired, OSError):
+            r = None
+        for line in r.stdout.splitlines() if r and r.returncode == 0 else []:
             p = line.split("\t")
             if len(p) == 2 and p[1].isdigit():
                 out.append({"kind": "zvol", "where": f"{p[0]}/{NET_NAME}", "free": int(p[1]),
                             "label": f"ZFS pool {p[0]} — a zvol per disk ({human(int(p[1]))} free)"})
     seen = set()
     try:
-        mounts = [ln.split() for ln in Path("/proc/mounts").read_text().splitlines()]
+        # /proc/mounts writes a space in a path as \040 (and tab, newline, backslash as octal too)
+        unoct = lambda s: re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+        mounts = [[unoct(x) for x in ln.split()] for ln in Path("/proc/mounts").read_text().splitlines()]
     except OSError:
         mounts = []
     for f in mounts:
@@ -103,6 +113,8 @@ def network_xml() -> str:
 def lab_files(store_kind: str, store: str, ram_mb: int = 1536, image: str = DEFAULT_IMAGE,
               cache: str = IMAGE_CACHE_DEFAULT) -> dict[str, str]:
     q = shlex.quote
+    if store_kind not in ("dir", "zvol", "btrfs"):
+        raise ValueError(f"unknown disk location kind: {store_kind!r}")
     img = IMAGES.get(image) or IMAGES[DEFAULT_IMAGE]
     imgdir = f"/var/lib/libvirt/images/{NET_NAME}-base" if store_kind == "zvol" else store
     ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
@@ -133,15 +145,32 @@ fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
     done
     return 1
 }
+verify() {   # FILE: does it match the publisher's checksum list? (a damaged or changed download is deleted)
+    local sums file re want got
+    file=@@FILE@@; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
+    sums=$(curl -fsSL --retry 3 --connect-timeout 20 "@@SUMS@@") || { echo "Couldn't read the checksum list @@SUMS@@ — without it the download can't be checked."; return 1; }
+    want=$(printf '%s\n' "$sums" | grep -E "(^|[ *(/])$re([ )]|$)" | grep -oE '[0-9a-f]{128}|[0-9a-f]{64}' | head -n 1)
+    case ${#want} in
+        128) got=$(sha512sum < "$1" | cut -d' ' -f1) ;;
+        64)  got=$(sha256sum < "$1" | cut -d' ' -f1) ;;
+        *)   echo "The checksum list doesn't mention $file."; return 1 ;;
+    esac
+    if [ "$got" != "$want" ]; then
+        rm -f "$1"; echo "The download doesn't match the publisher's checksum, so it was deleted. Run this again."; return 1
+    fi
+    echo "    checked: it matches the publisher's checksum."
+}
 if ! sudo test -f "$BASE"; then
     if [ -n "${LAB_IMAGE:-}" ]; then
-        sudo cp "$LAB_IMAGE" "$BASE"
+        sudo cp "$LAB_IMAGE" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
     else
         if [ ! -f "$CACHED" ]; then
             [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
             echo ">>> Downloading @@NAME@@ into the image cache (once). Ctrl+C is safe: running this again resumes."
-            fetch "@@URL@@" "$CACHED" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
+            fetch "@@URL@@" "$CACHED.unverified" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
                                         echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
+            verify "$CACHED.unverified" || exit 1
+            mv "$CACHED.unverified" "$CACHED"
         fi
         echo ">>> Copying @@NAME@@ from the image cache"
         sudo cp "$CACHED" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
@@ -170,13 +199,14 @@ build_vm() {   # name, mac byte
             extra+=(--disk "path=$(disk_path "ll-$n-data$i"),bus=virtio,serial=spare$i,$(disk_opts)")
         done
     fi
-    sed -e "s|%%PUBKEY%%|$PUB|" -e "s|%%PW%%|$PW|g" "user-data-$n.yaml" > "/tmp/ll101-$n.yaml"
+    local ud; ud=$(mktemp)                     # private (0600), unpredictable name
+    sed -e "s|%%PUBKEY%%|$PUB|" -e "s|%%PW%%|$PW|g" "user-data-$n.yaml" > "$ud"
     virt-install --connect qemu:///system --name "ll-$n" --memory @@RAM@@ --vcpus 2 --import \
         --disk "path=$(disk_path "ll-$n"),bus=virtio,$(disk_opts)" \
         --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" "${extra[@]}" \
         --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo "$OSI" \
-        --cloud-init "user-data=/tmp/ll101-$n.yaml" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole
-    rm -f "/tmp/ll101-$n.yaml"
+        --cloud-init "user-data=$ud" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole || { rm -f "$ud"; exit 1; }
+    rm -f "$ud"
 }
 ''' + builds + r'''
 echo ">>> Waiting for the first boot (a minute or two; progress below)..."
@@ -204,7 +234,7 @@ echo
 echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
 '''
     up = (up.replace("@@NAME@@", img["name"]).replace("@@URL@@", img["url"]).replace("@@OSINFO@@", img["osinfo"])
-          .replace("@@FILE@@", img["file"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
+          .replace("@@FILE@@", img["file"]).replace("@@SUMS@@", img["sums"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
           .replace("@@CACHE@@", q(cache)).replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb)))
           .replace("@@PW@@", PASSWORD))
     down = ("#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n"
@@ -254,8 +284,11 @@ def write_lab(cfg: dict) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     for name, text in lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)),
                                 cfg.get("image", DEFAULT_IMAGE), str(image_cache(cfg))).items():
-        (d / name).write_text(text)
-        (d / name).chmod(0o755 if name.endswith(".sh") else 0o644)
+        # a new file renamed into place: a lab-up.sh running in another window keeps reading the old one
+        tmp = d / f".{name}.new"
+        tmp.write_text(text)
+        tmp.chmod(0o755 if name.endswith(".sh") else 0o644)
+        os.replace(tmp, d / name)
     return d
 
 
@@ -269,8 +302,7 @@ def preflight() -> list[str]:
     if not os.path.exists("/dev/kvm"):
         out.append("/dev/kvm is missing: virtualization is switched off in the BIOS/UEFI (VT-x / AMD-V), so the VMs "
                    "would be very slow.")
-    if shutil.which("virsh") and subprocess.run(["virsh", "-c", "qemu:///system", "list"], capture_output=True,
-                                                 timeout=20).returncode != 0:
+    if shutil.which("virsh") and virsh("list", timeout=20)[0] != 0:
         out.append("You can't talk to libvirt yet. Add yourself to the libvirt group:  sudo usermod -aG libvirt "
                    "$USER  — then log out and back in.")
     return out

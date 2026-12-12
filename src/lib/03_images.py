@@ -152,6 +152,9 @@ def download_image(iid: str, cfg: dict, progress=None, stop: threading.Event | N
                     done += len(chunk)
                     if progress:
                         progress(done, total, "downloading")
+    except urllib.error.HTTPError as e:
+        if not (e.code == 416 and have):         # 416 on a resume: the .part is already complete — check it
+            return False, f"The download stopped: {e.reason or e}. ⬇ Download again carries on."
     except Exception as e:
         return False, f"The download stopped: {getattr(e, 'reason', None) or e}. ⬇ Download again carries on."
     got = file_hash(part, want[0], progress, stop)
@@ -172,14 +175,15 @@ def verify_image(iid: str, cfg: dict, progress=None, stop: threading.Event | Non
     p, meta = image_path(iid, cfg), image_meta(iid, cfg)
     if not p.is_file():
         return False, "It isn't in the cache."
-    algo = meta.get("algo") or "sha256"
+    want = expected_hash(iid)
+    # an image lab-up.sh downloaded has no notes yet: hash it the way the publisher does (Debian: sha512)
+    algo = meta.get("algo") or (want[0] if want else "sha256")
     got = file_hash(p, algo, progress, stop)
     if got is None:
         return False, "Stopped."
     if meta.get("hash") and got != meta["hash"]:
         return False, "⚠ The cached file has changed since it was downloaded — delete it and download it again."
-    want = expected_hash(iid)
-    newer = bool(want and want[1] != got)
+    newer = bool(want and want[0] == algo and want[1] != got)
     meta.update(hash=got, algo=algo, verified=time.time(), newer=newer)
     _write_json(_meta_path(iid, cfg), meta)
     return True, ("✔ The cached file is intact." + (" A newer version is available upstream — ⬇ Download gets it."
@@ -193,8 +197,8 @@ def check_newer(iid: str, cfg: dict) -> bool | None:
     if not meta.get("hash"):
         return None
     want = expected_hash(iid)
-    if want is None:
-        return None
+    if want is None or meta.get("algo", "sha256") != want[0]:
+        return None                              # hashed another way: only a full ✔ Verify can tell
     meta["newer"] = want[1] != meta["hash"]
     _write_json(_meta_path(iid, cfg), meta)
     return meta["newer"]

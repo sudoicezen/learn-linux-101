@@ -121,7 +121,7 @@ Where the lab's VMs go and what they run:
   You can read and run the scripts without this app.
 - **The system** the VMs run (from 💿 OS Images).
 - **Where the disks go** — a folder, a ZFS pool (a zvol per disk) or a Btrfs subvolume. It's asked every time:
-  nothing is picked for you. About 6 GB is used, up to 34 GB if the VMs fill their disks.
+  nothing is picked for you. About 6 GB is used, up to about 40 GB if the VMs fill their disks.
 
 **▶ Build / Start** runs `lab-up.sh` in this terminal (it asks for your sudo password). **🧹 Remove the lab**
 deletes the VMs and their disks — your progress and the image cache are kept.

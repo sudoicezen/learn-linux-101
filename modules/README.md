@@ -3,6 +3,9 @@
 A module is one TOML file in this folder, named `NN-short-name.toml`. Modules are numbered and build on each
 other: module N may assume everything modules 1…N-1 set up.
 
+The server has four spare disks: /dev/disk/by-id/virtio-spare (2 GB) and virtio-spare2…4 (1 GB each,
+since 2026.12.12.3); the client has virtio-spare only.
+
 Learners install and remove modules one by one in the app (🧩 Modules). The list they choose from is
 `index.json` in this folder — the catalog, with each file's SHA-256 — which `python3 tools/build.py` writes from
 the .toml files. So after adding or changing a module: run the build, run the tests, commit both. Installed
@@ -60,6 +63,7 @@ says = "fixed"
 [catchup]                         # makes the VMs look as if this module was done (for skipping ahead)
 server = '''idempotent commands'''
 client = '''…'''
+order = ["client", "server"]      # optional: which VM's catch-up runs first (default: server, then client)
 ```
 
 In any text or command, `{server_ip}`, `{client_ip}` and `{password}` are filled in.

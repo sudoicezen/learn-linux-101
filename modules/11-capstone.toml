@@ -1,0 +1,257 @@
+# learn-linux-101 — Module 11. The format is explained in modules/README.md.
+id = "11-capstone"
+number = 11
+title = "Capstone: a health check, then Monday morning"
+time = "1–2 hours"
+about = "Write a health-check script for the whole server, then find and fix seven problems at once — some of them reported, some silent."
+intro = '''
+This is the last module, and it's different: almost no step-by-step help. First you'll write a HEALTH CHECK — one
+script that checks everything you've built in this course and says what's wrong. Then it's Monday morning: tickets
+come in, several things are broken at once, and some problems nobody has noticed yet.
+
+You know everything you need. Work like an admin: reproduce the problem, climb the ladder (module 7), read the
+journal and the logs, fix the smallest thing, check that it's fixed.
+
+📸 Make a save point first (🖥 Lab VMs › save point): if you get lost, you can go back.
+
+Every password in this lab is: {password}
+'''
+summary = '''
+That's the course. You can find your way around a Linux server, manage its users, software, services, storage,
+network, processes and backups, run a web server — and, most of all, find out what's wrong when something breaks.
+Keep the lab: break things on purpose, try the "On Rocky/Alma" notes on a Rocky VM, and read the man pages.
+'''
+
+[[exercise]]
+id = "healthcheck"
+title = "A health check for the whole server"
+where = "server"
+intro = '''
+Monitoring starts with one question asked over and over: is everything as it should be? You'll write a script
+that asks it about every part of this server — and prints ok or PROBLEM for each.
+
+Two new script ideas:
+  • a FUNCTION: a name for a few lines you want to use many times. Inside it, $1, $2 … are what you pass to it.
+  • bash -c "COMMAND": runs a command given as text — so a whole pipe can be passed to the function as one
+    argument.
+And one new curl option: -f ("fail") makes curl exit with an error on 4xx and 5xx answers, so a 403 or a 502
+counts as a problem.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Write the script — every line is something you've learned:
+
+        vim ~/scripts/healthcheck.sh
+
+        #!/bin/bash
+        # healthcheck.sh — is everything on this server as it should be?
+        problems=0
+        check() {      # check "what" "command that succeeds when it's fine"
+            if bash -c "$2" >/dev/null 2>&1; then
+                echo "ok       $1"
+            else
+                echo "PROBLEM  $1"
+                problems=$((problems + 1))
+            fi
+        }
+        check "nginx runs"               "systemctl is-active nginx"
+        check "the app runs"             "systemctl is-active lab-app"
+        check "the shop answers"         "curl -sf -H 'Host: shop.lab' http://localhost/"
+        check "the reports page opens"   "curl -sf -H 'Host: shop.lab' http://localhost/reports/"
+        check "the app answers via nginx" "curl -sf -H 'Host: shop.lab' http://localhost/app/"
+        check "the firewall is on"       "sudo ufw status | grep -q 'Status: active'"
+        check "the web is open to the client" "sudo ufw status | grep -E '^80(/tcp)? ' | grep -q {client_ip}"
+        check "no disk over 90%"         "/home/lab/scripts/checkdisk.sh 90"
+        check "ZFS is healthy"           "zpool status -x | grep -q 'all pools are healthy'"
+        check "the nightly backup is on" "systemctl is-enabled lab-backup.timer"
+        check "maria may use sudo"       "id -nG maria | grep -qw sudo"
+        echo "$problems problem(s)"
+        exit "$problems"
+
+     $((…)) is arithmetic: problems + 1. grep -w matches whole words only (sudo, not sudoers).
+
+  2. Runnable:
+
+        chmod +x ~/scripts/healthcheck.sh
+
+  3. Ask shellcheck (module 9):
+
+        shellcheck ~/scripts/healthcheck.sh
+
+  4. Run it:
+
+        ~/scripts/healthcheck.sh
+
+     Everything ok? If not, fix it now — that's practice for what comes next.
+
+  5. Its exit code — 0 means "no problems":
+
+        echo $?
+'''
+hint = "~/scripts/healthcheck.sh, executable, with at least the eleven checks — and it must say 0 problem(s) and exit 0 now, before the break-fix."
+solution = '''
+# type the script from step 1, then:
+chmod +x ~/scripts/healthcheck.sh
+~/scripts/healthcheck.sh
+'''
+done = "One script that knows how the server should look. Run it after every change — and before you believe anything is fine."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/scripts/healthcheck.sh; test -x $f && test \"$(grep -c '^check ' $f)\" -ge 10 && runuser -u lab -- $f >/dev/null"
+says = "~/scripts/healthcheck.sh checks at least 10 things, and finds no problems"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "Monday morning"
+where = "server and client"
+intro = '''
+Monday, 08:30. Over the weekend "someone did some maintenance". The tickets so far:
+
+  1. "We can't save anything in /data — it says no space left."
+  2. "The shop's app page shows an error."
+  3. "maria can't use sudo any more."
+  4. "From the office (the client), http://shop.lab doesn't open. https:// still does."
+  5. "The monthly report page says Forbidden."
+
+And your health check may find things nobody has reported yet. Fix everything — until the health check says
+0 problems and every ticket is solved. (Several things on the server were changed when you started this
+exercise.)
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  • Start with your health check — it's your list of what to look at:
+
+        ~/scripts/healthcheck.sh
+
+  • Then one problem at a time: reproduce it, find the cause, fix it, run the health check again.
+
+  • Your tools: df, du, find, systemctl status, journalctl, id, sudoedit, ufw status numbered, namei -l,
+    zpool status, curl -i, the error logs in /var/log/nginx/.
+
+There are seven problems. Two of them have no ticket.
+'''
+hint = "1) a big hidden file in /data (sudo du -ah /data | sort -h | tail). 2) lab-app's unit has a typo (systemctl status lab-app; sudoedit the unit, daemon-reload, restart). 3) maria isn't in the group sudo. 4) the ufw rule for port 80 from the client is gone. 5) /var/www/shop/reports is 700. 6) a ZFS disk is offline (zpool status). 7) the backup timer is disabled."
+solution = '''
+sudo du -ah /data | sort -h | tail -n 3            # -a: files too, not only folders → /data/.cache/old-export.bin
+sudo rm /data/.cache/old-export.bin
+systemctl status lab-app                          # ExecStart=/usr/bin/pyhton3 … — a typo
+sudoedit /etc/systemd/system/lab-app.service      # pyhton3 → python3
+sudo systemctl daemon-reload && sudo systemctl restart lab-app
+sudo usermod -aG sudo maria
+sudo ufw allow from {client_ip} to any port 80 proto tcp
+sudo chmod 755 /var/www/shop/reports
+zpool status tank                                  # virtio-spare4 OFFLINE
+sudo zpool online tank virtio-spare4
+sudo systemctl enable --now lab-backup.timer
+~/scripts/healthcheck.sh
+'''
+done = "Seven problems, found by symptoms and by a health check — the two silent ones (a degraded pool, a switched-off backup) are the ones that hurt most when nobody looks. Well done."
+[exercise.break]
+server = '''
+set -e
+# 1. /data full
+mkdir -p /data/.cache
+avail=$(df --output=avail -B1M /data | tail -n 1 | tr -d ' ')
+[ "$avail" -gt 20 ] && fallocate -l $(( avail - 1 ))M /data/.cache/old-export.bin
+# 2. a typo in the app's unit
+sed -i 's|^ExecStart=/usr/bin/python3 |ExecStart=/usr/bin/pyhton3 |' /etc/systemd/system/lab-app.service
+systemctl daemon-reload
+systemctl restart lab-app || true
+# 3. maria out of sudo
+gpasswd -d maria sudo >/dev/null || true
+# 4. the web rule for the client
+ufw delete allow from {client_ip} to any port 80 proto tcp >/dev/null 2>&1 || true
+ufw delete allow from {client_ip} to any port 80 >/dev/null 2>&1 || true
+# 5. the reports folder
+chmod 700 /var/www/shop/reports
+# 6. a ZFS disk offline (silent)
+zpool offline tank virtio-spare4 || true
+# 7. the backup timer off (silent)
+systemctl disable --now lab-backup.timer
+'''
+[exercise.undo]
+server = '''
+rm -f /data/.cache/old-export.bin
+sed -i 's|^ExecStart=/usr/bin/pyhton3 |ExecStart=/usr/bin/python3 |' /etc/systemd/system/lab-app.service
+systemctl daemon-reload
+systemctl restart lab-app
+usermod -aG sudo maria
+ufw allow from {client_ip} to any port 80 proto tcp >/dev/null
+chmod 755 /var/www/shop/reports
+zpool online tank virtio-spare4 || true
+systemctl enable --now lab-backup.timer
+'''
+[[exercise.check]]
+vm = "server"
+run = "test \"$(df --output=pcent /data | tail -n 1 | tr -d ' %')\" -lt 90"
+says = "1. /data has room again"
+[[exercise.check]]
+vm = "server"
+run = "systemctl is-active --quiet lab-app && curl -sf --max-time 5 -H 'Host: shop.lab' http://localhost/app/ >/dev/null"
+says = "2. the app runs, and the shop's app page works"
+[[exercise.check]]
+vm = "server"
+run = "id -nG maria | grep -qw sudo"
+says = "3. maria may use sudo"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://shop.lab | grep -q 'Welcome to the shop'"
+says = "4. the client opens http://shop.lab"
+[[exercise.check]]
+vm = "server"
+run = "curl -sf --max-time 5 -H 'Host: shop.lab' http://localhost/reports/ >/dev/null"
+says = "5. the reports page opens"
+[[exercise.check]]
+vm = "server"
+run = "zpool status -x 2>/dev/null | grep -q 'all pools are healthy'"
+says = "6. ZFS is healthy (no ticket for this one)"
+[[exercise.check]]
+vm = "server"
+run = "systemctl is-enabled --quiet lab-backup.timer && systemctl is-active --quiet lab-backup.timer"
+says = "7. the nightly backup is on (no ticket for this one)"
+
+# Sets the VMs up as if this module was done.
+[catchup]
+server = '''
+set -e
+S=/home/lab/scripts; mkdir -p $S
+[ -f $S/healthcheck.sh ] || cat > $S/healthcheck.sh <<'EOF'
+#!/bin/bash
+# healthcheck.sh — is everything on this server as it should be?
+problems=0
+check() {      # check "what" "command that succeeds when it's fine"
+    if bash -c "$2" >/dev/null 2>&1; then
+        echo "ok       $1"
+    else
+        echo "PROBLEM  $1"
+        problems=$((problems + 1))
+    fi
+}
+check "nginx runs"               "systemctl is-active nginx"
+check "the app runs"             "systemctl is-active lab-app"
+check "the shop answers"         "curl -sf -H 'Host: shop.lab' http://localhost/"
+check "the reports page opens"   "curl -sf -H 'Host: shop.lab' http://localhost/reports/"
+check "the app answers via nginx" "curl -sf -H 'Host: shop.lab' http://localhost/app/"
+check "the firewall is on"       "sudo ufw status | grep -q 'Status: active'"
+check "the web is open to the client" "sudo ufw status | grep -E '^80(/tcp)? ' | grep -q {client_ip}"
+check "no disk over 90%"         "/home/lab/scripts/checkdisk.sh 90"
+check "ZFS is healthy"           "zpool status -x | grep -q 'all pools are healthy'"
+check "the nightly backup is on" "systemctl is-enabled lab-backup.timer"
+check "maria may use sudo"       "id -nG maria | grep -qw sudo"
+echo "$problems problem(s)"
+exit "$problems"
+EOF
+chmod 755 $S/healthcheck.sh; chown -R lab:lab $S
+rm -f /data/.cache/old-export.bin
+sed -i 's|^ExecStart=/usr/bin/pyhton3 |ExecStart=/usr/bin/python3 |' /etc/systemd/system/lab-app.service
+systemctl daemon-reload
+systemctl restart lab-app
+usermod -aG sudo maria
+ufw allow from {client_ip} to any port 80 proto tcp >/dev/null
+chmod 755 /var/www/shop/reports
+zpool online tank virtio-spare4 2>/dev/null || true
+systemctl enable --now lab-backup.timer
+'''

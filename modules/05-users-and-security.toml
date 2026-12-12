@@ -1,0 +1,580 @@
+# learn-linux-101 — Module 5. The format is explained in modules/README.md.
+id = "05-users-and-security"
+number = 5
+title = "Users and security: sudo rules, passwords, SSH keys and a safer SSH"
+time = "1–2 hours"
+about = "Narrow sudo rules with visudo, password ageing and locked accounts, SSH keys, hardening sshd, reading who logged in, setuid files and AppArmor."
+intro = '''
+In module 1 you made users and decided who may be an admin. Now you'll make that safer: give people only the
+admin rights they need, set rules for passwords, log in with SSH KEYS instead of passwords, switch password
+logins off, and find out who logged in. At the end someone can't log in any more, and you find out why.
+
+⚠ One rule for this whole module: never touch /etc/sudoers.d/90-cloud-init-users or the user lab's own SSH key.
+That's how the lab (and this lesson's checks) get into the VMs.
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: write narrow sudo rules with visudo, set password ageing, lock and expire accounts, log in with SSH
+keys, switch off password and root logins safely, read who logged in and who used sudo, and find setuid files —
+and you've found why someone's SSH key stopped working. Module 6 is about storage: disks, partitions,
+filesystems, LVM, ZFS and Btrfs.
+'''
+
+[[exercise]]
+id = "sudo-rules"
+title = "Who may do what with sudo"
+where = "server"
+intro = '''
+Being in the group sudo means "may do ANYTHING as root". Often that's far too much: someone who looks after the
+website only needs to reload nginx. sudo's rules live in /etc/sudoers and in small files in /etc/sudoers.d/.
+A rule says:
+
+    WHO   WHERE=(AS WHOM)   WHAT
+    %sudo ALL=(ALL:ALL)     ALL          the group sudo, on any machine, as anyone, any command
+
+Never edit those files with a normal editor: one typo and sudo stops working for everybody — including you.
+visudo checks the file before it saves it.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. What may YOU do with sudo?
+
+        sudo -l
+
+     → (ALL) NOPASSWD: ALL — anything, without a password. That comes from the lab's own file:
+
+  2. The rule files:
+
+        sudo ls -l /etc/sudoers.d/
+
+     90-cloud-init-users is the lab's — leave it alone.
+
+  3. The main file. Look for the %sudo line, and the @includedir line that reads /etc/sudoers.d:
+
+        sudo cat /etc/sudoers
+
+  4. A rule of your own: the group team may reload nginx and see its status — nothing else. visudo opens the
+     editor in EDITOR; sudo doesn't pass your EDITOR along, so give it on the command line:
+
+        sudo EDITOR=vim visudo -f /etc/sudoers.d/web-team
+
+     (It opens nano instead? That's fine too.) Type this one line — full paths, the % means "group":
+
+        %team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx
+
+     Save and quit. visudo checks it: a mistake → it asks "What now?" — e (edit again) is the answer.
+     NEVER Q: that saves the broken file anyway.
+
+     ⚠ File names in /etc/sudoers.d/ with a dot in them (web-team.conf) are IGNORED. No dots.
+
+  5. Check every sudo file:
+
+        sudo visudo -c
+
+  6. What may sam do now?
+
+        sudo -l -U sam
+
+── As sam ────────────────────────────────────────────────────────────────────
+
+  7. Become sam:
+
+        su - sam
+
+  8. Reload nginx. sudo asks for SAM's password ({password}):
+
+        sudo systemctl reload nginx
+
+     → it works.
+
+  9. Something the rule doesn't allow:
+
+        sudo systemctl stop nginx
+
+     → "Sorry, user sam is not allowed to execute … as root". sudo said no — and wrote that down.
+
+ 10. Back to lab:
+
+        exit
+'''
+hint = "The file is /etc/sudoers.d/web-team (no dot in the name), made with sudo EDITOR=vim visudo -f /etc/sudoers.d/web-team, holding: %team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx"
+solution = '''
+echo '%team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx' | sudo tee /etc/sudoers.d/web-team
+sudo chmod 440 /etc/sudoers.d/web-team
+sudo visudo -c
+'''
+done = "Give the narrowest rights that do the job: one file per rule in /etc/sudoers.d, always through visudo, full paths, no dots in the name."
+[[exercise.check]]
+vm = "server"
+run = "visudo -cf /etc/sudoers.d/web-team >/dev/null && sudo -l -U sam | grep -q '/usr/bin/systemctl reload nginx' && ! sudo -l -U sam | grep -q ') ALL$'"
+says = "sam may reload nginx — and nothing else as root"
+
+[[exercise]]
+id = "passwords"
+title = "Password rules and locked accounts"
+where = "server"
+intro = '''
+/etc/shadow (module 1) holds more than the scrambled password: when it was last changed, how long it may be
+used, and when the whole account stops working. chage ("change age") reads and sets those dates.
+
+Three ways to stop someone logging in, for three situations:
+  • LOCK the password (passwd -l): the password stops working; it can be unlocked later.
+  • EXPIRE the account on a date (chage -E): for people who leave on a known day — interns, contractors.
+  • A nologin shell: for accounts that only exist to run a service, never to log in.
+
+⚠ Never lock or expire the user lab: the lab (and these checks) log in as lab.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. maria's password dates:
+
+        sudo chage -l maria
+
+  2. Make her change her password every 90 days, with a warning 14 days before:
+
+        sudo chage -M 90 -W 14 maria
+
+  3. Look again:
+
+        sudo chage -l maria
+
+  4. An account for an intern. useradd (unlike adduser) asks nothing: -m makes the home folder, -s sets
+     the shell:
+
+        sudo useradd -m -s /bin/bash intern
+
+  5. Give the intern a password ({password}, twice):
+
+        sudo passwd intern
+
+  6. A new shell trick: $( … ) runs a command and puts what it prints in its place. Try it:
+
+        echo "In 30 days it's $(date -d '+30 days' +%F)"
+
+  7. Use it to make the account stop working in 30 days (-E = expire date):
+
+        sudo chage -E $(date -d '+30 days' +%F) intern
+
+  8. The intern is on holiday this week — lock the password:
+
+        sudo passwd -l intern
+
+  9. The short status: the second word is L (locked), P (has a password) or NP (none):
+
+        sudo passwd -S intern
+
+ 10. Try it:
+
+        su - intern
+
+     → "Authentication failure", even with the right password. (sudo passwd -u intern would unlock it.)
+
+How STRONG a password must be (length, kinds of characters) is set elsewhere, by PAM: the package
+libpam-pwquality and /etc/security/pwquality.conf.
+'''
+hint = "maria: sudo chage -M 90 -W 14 maria. intern: made with useradd, an expiry date (chage -E), and locked (passwd -l)."
+solution = '''
+sudo chage -M 90 -W 14 maria
+sudo useradd -m -s /bin/bash intern
+echo 'intern:{password}' | sudo chpasswd
+sudo chage -E $(date -d '+30 days' +%F) intern
+sudo passwd -l intern
+'''
+done = "chage sets how long a password lives and when an account ends; passwd -l locks, passwd -S shows the state."
+[[exercise.check]]
+vm = "server"
+run = "test \"$(getent shadow maria | cut -d: -f5)\" = 90"
+says = "maria's password must be changed every 90 days"
+[[exercise.check]]
+vm = "server"
+run = "id intern >/dev/null 2>&1 && test \"$(passwd -S intern | awk '{print $2}')\" = L && test -n \"$(getent shadow intern | cut -d: -f8)\""
+says = "intern exists, is locked, and has an expiry date"
+
+[[exercise]]
+id = "ssh-keys"
+title = "SSH keys: log in without a password"
+where = "client, then server"
+intro = '''
+A password can be guessed, watched over your shoulder, or reused somewhere that leaks. An SSH KEY is a pair of
+files: a PRIVATE key that never leaves your machine, and a PUBLIC key you put on every server you want to log in
+to. The server checks that you hold the private key, without it ever being sent.
+
+You'll make a key for lab on the CLIENT, and use it to log in to the server as maria.
+'''
+steps = '''
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+Open a terminal on the CLIENT. Prompt:  lab@client:~$
+
+  1. Make a key pair. ed25519 is the modern kind:
+
+        ssh-keygen -t ed25519
+
+     • "Enter file in which to save the key": press Enter (the usual place, ~/.ssh/id_ed25519).
+     • "Enter passphrase": for THIS lab press Enter twice (none) — the lab's checks log in with it on their
+       own. On your real laptop, use a passphrase: it protects the key if the laptop is stolen, and
+       ssh-agent remembers it so you type it once per session.
+
+  2. The two files:
+
+        ls -l ~/.ssh
+
+     id_ed25519 = PRIVATE (-rw-------: only you; never copy it anywhere) · id_ed25519.pub = public.
+
+  3. The public key — one line, safe to show anyone:
+
+        cat ~/.ssh/id_ed25519.pub
+
+  4. Put it on the server, in maria's account. ssh-copy-id logs in once with her password to do it:
+
+        ssh-copy-id maria@server
+
+     The first time, ssh shows the server's fingerprint and asks "Are you sure you want to continue
+     connecting?" — type yes. (It remembers the server from now on, and warns you if it ever changes.)
+     Then maria's password: {password}
+
+  5. Log in — no password asked:
+
+        ssh maria@server
+
+     Prompt:  maria@server:~$  — you're on the server now, as maria.
+
+  6. Back to the client:
+
+        exit
+
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  7. Where the key went, and its permissions:
+
+        sudo ls -la /home/maria/.ssh
+
+     drwx------ for the folder, -rw------- for authorized_keys. Remember those: sshd refuses keys in files
+     that others could change.
+'''
+hint = "On the CLIENT as lab: ssh-keygen -t ed25519 (Enter for everything), then ssh-copy-id maria@server with maria's password. ssh maria@server should then log in without a password."
+solution = '''
+# on the client, as lab
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id maria@server
+'''
+done = "The private key stays on the client, the public key goes into ~/.ssh/authorized_keys on the server; ssh-copy-id does it for you."
+[[exercise.check]]
+vm = "client"
+run = "runuser -u lab -- ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new maria@server true"
+says = "lab on the client logs in to the server as maria with a key"
+
+[[exercise]]
+id = "safer-ssh"
+title = "A safer SSH server"
+where = "server, then client"
+intro = '''
+Servers on the internet get password-guessing attempts all day. Once everyone logs in with keys, switch
+password logins off — and root logins too (people log in as themselves and use sudo, so you know who did what).
+
+sshd's settings: /etc/ssh/sshd_config, plus small files in /etc/ssh/sshd_config.d/. One catch worth knowing:
+for most settings sshd uses the FIRST value it reads, and it reads the small files in name order. The lab's
+50-cloud-init.conf switches passwords ON — so your file must come BEFORE it: 10-hardening.conf.
+
+⚠ Changing SSH while you're logged in over SSH: keep a SECOND window open the whole time. If the change locks
+you out, that window is still logged in and can undo it.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Open a SECOND terminal on the server now (🖥 Server terminal again) and leave it alone — it's your way
+     back in.
+
+  2. The files there are now:
+
+        ls /etc/ssh/sshd_config.d/
+
+  3. The lab's file:
+
+        sudo cat /etc/ssh/sshd_config.d/50-cloud-init.conf
+
+     → PasswordAuthentication yes
+
+  4. What sshd actually uses — sshd -T prints every setting after reading all the files (lower case):
+
+        sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin)'
+
+  5. Your file (sudoedit, module 3):
+
+        sudoedit /etc/ssh/sshd_config.d/10-hardening.conf
+
+     Type:
+
+        PermitRootLogin no
+        PasswordAuthentication no
+        KbdInteractiveAuthentication no
+
+     Save and quit.
+
+  6. Test the settings — no output means they're fine:
+
+        sudo sshd -t
+
+  7. What sshd will use now:
+
+        sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin)'
+
+     → both "no".
+
+  8. Tell sshd to read its settings again. Your open sessions stay connected:
+
+        sudo systemctl reload ssh
+
+     (On Ubuntu the service is called ssh; on Rocky/Alma, sshd.)
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  9. maria has a key — she still gets in:
+
+        ssh maria@server
+
+ 10. Back:
+
+        exit
+
+ 11. sam has no key:
+
+        ssh sam@server
+
+     → "Permission denied (publickey)." — it doesn't even ask for a password any more: (publickey) is the
+     only way in it offers.
+'''
+hint = "The file must be read BEFORE 50-cloud-init.conf: /etc/ssh/sshd_config.d/10-hardening.conf. sudo sshd -t, then sudo systemctl reload ssh (if it says the service isn't active: sudo systemctl restart ssh — open sessions stay)."
+solution = '''
+printf 'PermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/10-hardening.conf
+sudo sshd -t && sudo systemctl reload ssh
+'''
+done = "Keys for everyone, then PasswordAuthentication no and PermitRootLogin no — in a file read first, tested with sshd -t, with a second session open."
+[[exercise.check]]
+vm = "server"
+run = "sshd -T 2>/dev/null | grep -qx 'passwordauthentication no' && sshd -T 2>/dev/null | grep -qx 'permitrootlogin no'"
+says = "sshd's settings: no passwords, no root"
+[[exercise.check]]
+vm = "client"
+run = "runuser -u lab -- ssh -o BatchMode=yes -o PubkeyAuthentication=no -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new sam@server true 2>&1 | grep -q 'Permission denied (publickey)'"
+says = "the running server offers keys only"
+[[exercise.check]]
+vm = "client"
+run = "runuser -u lab -- ssh -o BatchMode=yes -o ConnectTimeout=5 maria@server true"
+says = "maria still logs in with her key"
+
+[[exercise]]
+id = "logins"
+title = "Who logged in, and who used sudo?"
+where = "server"
+intro = '''
+After a problem, the first questions are: who was logged in, from where, and who did what with sudo? Linux
+keeps a record: last lists logins, who shows who's on now, and sshd and sudo write every login and every sudo
+command to the journal.
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+  1. Who's logged in right now:
+
+        who
+
+  2. The same, plus what each one is doing:
+
+        w
+
+  3. The last logins (newest first). maria's from the client are there, with the client's address:
+
+        last
+
+  4. sshd's part of the journal (the service is called ssh on Ubuntu). This lesson's checks log in as lab
+     every few seconds, so the journal is full of those — -g ("grep") shows only lines with maria in them:
+
+        sudo journalctl -u ssh -g maria -n 20
+
+     "Accepted publickey for maria from …" = a key login.
+
+  5. Only maria's key logins, into a file (grep and a pipe, module 2):
+
+        sudo journalctl -u ssh --no-pager | grep "Accepted publickey for maria" > maria-logins.txt
+
+  6. Read it:
+
+        cat maria-logins.txt
+
+  7. sudo logs every command, with who ran it. The refused ones — sam's attempt from the first exercise:
+
+        sudo journalctl -t sudo -g 'not allowed'
+'''
+hint = "sudo journalctl -u ssh --no-pager | grep \"Accepted publickey for maria\" > ~/practice/maria-logins.txt — log in as maria from the client first if there's nothing to find."
+solution = '''
+cd ~/practice
+sudo journalctl -u ssh --no-pager | grep "Accepted publickey for maria" > maria-logins.txt
+'''
+done = "who and w: now; last: past logins; journalctl -u ssh and -t sudo: who got in how, and who ran what as root."
+[[exercise.check]]
+vm = "server"
+run = "grep -q 'Accepted publickey for maria' /home/lab/practice/maria-logins.txt"
+says = "~/practice/maria-logins.txt lists maria's key logins"
+
+[[exercise]]
+id = "risky-files"
+title = "Risky files, and the guards behind them"
+where = "server"
+intro = '''
+Two kinds of files deserve a look on any server:
+  • SETUID programs (an s where the owner's x would be): they always run as their OWNER, usually root,
+    whoever starts them. passwd needs it — it has to write /etc/shadow. A setuid program that shouldn't be
+    there is a classic way in for an attacker.
+  • WORLD-WRITABLE places: anyone may write there. /tmp is meant to be; most other places aren't.
+
+And one guard you didn't know was there: AppArmor (Ubuntu) or SELinux (Rocky/Alma) limits what certain programs
+may touch, even when they run as root.
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+  1. passwd's permissions — note the s:
+
+        ls -l /usr/bin/passwd
+
+     → -rwsr-xr-x root root
+
+  2. Every setuid file on the main filesystem. -xdev = don't wander into other filesystems; -perm -4000 =
+     the setuid bit is set; 2>/dev/null hides folders lab may not read:
+
+        find / -xdev -type f -perm -4000 2>/dev/null
+
+  3. Save the list — on a real server you'd keep it, and compare later:
+
+        find / -xdev -type f -perm -4000 2>/dev/null > setuid.txt
+
+  4. World-writable folders:
+
+        find / -xdev -type d -perm -0002 2>/dev/null
+
+     /tmp and /var/tmp, mainly. Look at /tmp:
+
+  5.    ls -ld /tmp
+
+     → drwxrwxrwt — the t at the end is the STICKY bit: everyone may write there, but only a file's owner may
+     delete or rename it.
+
+  6. AppArmor: which programs it guards, and how:
+
+        sudo aa-status
+
+     "enforce" = it blocks what the program's profile doesn't allow; "complain" = it only logs it.
+
+On Rocky/Alma the same job is done by SELinux: getenforce says Enforcing; ls -Z shows each file's label. When
+something works as root but is still "Permission denied", SELinux is the first suspect — fix the label
+(restorecon), don't switch SELinux off.
+'''
+hint = "find / -xdev -type f -perm -4000 2>/dev/null > ~/practice/setuid.txt — /usr/bin/passwd must be in it."
+solution = '''
+cd ~/practice
+find / -xdev -type f -perm -4000 2>/dev/null > setuid.txt
+'''
+done = "Know your setuid files and world-writable folders; AppArmor and SELinux are a second fence — keep them on."
+[[exercise.check]]
+vm = "server"
+run = "grep -qx /usr/bin/passwd /home/lab/practice/setuid.txt && grep -qx /usr/bin/sudo /home/lab/practice/setuid.txt"
+says = "~/practice/setuid.txt lists the setuid programs"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "\"My SSH key stopped working!\""
+where = "client, then server"
+intro = '''
+maria says her key login from the client stopped working this morning: "it just says Permission denied". Her
+key is still there, nobody changed sshd's settings, and lab can still log in fine. Find out why, and fix it, so
+maria can log in with her key again. (Something on the server was changed when you started this exercise.)
+'''
+steps = '''
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  • Reproduce it:
+
+        ssh maria@server
+
+    -v makes ssh tell you what it tries (lots of lines — look near the end):
+
+        ssh -v maria@server
+
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  • The server knows WHY it refused. sshd's journal:
+
+        sudo journalctl -u ssh -n 20
+
+  • Compare with what you saw in the SSH keys exercise:
+
+        sudo ls -la /home/maria/.ssh
+'''
+hint = "sshd's journal says 'bad ownership or modes' for maria's authorized_keys: others may write to it, so sshd ignores it. sudo chmod 600 /home/maria/.ssh/authorized_keys"
+solution = '''
+sudo journalctl -u ssh -n 20                     # Authentication refused: bad ownership or modes for file …
+sudo chmod 600 /home/maria/.ssh/authorized_keys
+'''
+done = "sshd refuses keys in files that anyone but the owner could change (StrictModes) — and says so in its journal, never to the person logging in."
+[exercise.break]
+server = '''
+test -f /home/maria/.ssh/authorized_keys || exit 1
+chmod 666 /home/maria/.ssh/authorized_keys
+'''
+[exercise.undo]
+server = '''
+chmod 700 /home/maria/.ssh
+chmod 600 /home/maria/.ssh/authorized_keys
+'''
+[[exercise.check]]
+vm = "server"
+run = "test -z \"$(find /home/maria/.ssh /home/maria/.ssh/authorized_keys -maxdepth 0 -perm /022)\""
+says = "nobody but maria can change her .ssh files"
+[[exercise.check]]
+vm = "client"
+run = "runuser -u lab -- ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new maria@server true"
+says = "maria logs in with her key again"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 6, or getting back on track.
+# The client goes first: its key is copied to maria while the server still accepts passwords.
+[catchup]
+order = ["client", "server"]
+client = '''
+set -e
+# a rebuilt server has a new host key: forget the old one first
+for h in server {server_ip}; do runuser -u lab -- ssh-keygen -R $h -f /home/lab/.ssh/known_hosts >/dev/null 2>&1 || true; done
+K=/home/lab/.ssh/id_ed25519
+[ -f $K ] || runuser -u lab -- ssh-keygen -q -t ed25519 -N "" -f $K
+if ! runuser -u lab -- ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new maria@server true 2>/dev/null; then
+    A=$(mktemp); printf '#!/bin/sh\necho "%s"\n' '{password}' > $A; chown lab $A; chmod 700 $A
+    runuser -u lab -- env HOME=/home/lab SSH_ASKPASS=$A SSH_ASKPASS_REQUIRE=force DISPLAY=none setsid -w ssh-copy-id -i $K.pub -o StrictHostKeyChecking=accept-new maria@server </dev/null || { rm -f $A; echo "Couldn't copy the key to maria@server (are password logins already off on the server?)"; exit 1; }
+    rm -f $A
+    runuser -u lab -- ssh -n -o BatchMode=yes -o ConnectTimeout=5 maria@server true
+fi
+'''
+server = '''
+set -e
+echo '%team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx' > /etc/sudoers.d/web-team
+chmod 440 /etc/sudoers.d/web-team
+visudo -c >/dev/null
+chage -M 90 -W 14 maria
+id intern >/dev/null 2>&1 || useradd -m -s /bin/bash intern
+echo 'intern:{password}' | chpasswd
+chage -E $(date -d '+30 days' +%F) intern
+passwd -l intern >/dev/null
+chmod 700 /home/maria/.ssh; chmod 600 /home/maria/.ssh/authorized_keys
+printf 'PermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/10-hardening.conf
+sshd -t
+systemctl reload ssh || systemctl restart ssh
+P=/home/lab/practice; mkdir -p $P
+journalctl -u ssh --no-pager | grep "Accepted publickey for maria" > $P/maria-logins.txt || true
+find / -xdev -type f -perm -4000 2>/dev/null > $P/setuid.txt || true
+chown -R lab:lab $P
+'''

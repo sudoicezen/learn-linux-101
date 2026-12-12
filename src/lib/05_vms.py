@@ -86,7 +86,8 @@ SP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
 
 
 def _zvols(vm: str, cfg: dict) -> list[str]:
-    return [f"{cfg['store']}/{dom(vm)}", f"{cfg['store']}/{dom(vm)}-data1"]
+    extra = [2, 3, 4] if vm == "server" else []      # the server's extra disks for the storage module
+    return [f"{cfg['store']}/{dom(vm)}"] + [f"{cfg['store']}/{dom(vm)}-data{i}" for i in [1] + extra]
 
 
 def save_points(vm: str, cfg: dict) -> list[str]:
@@ -137,10 +138,15 @@ def ssh_base(cfg: dict | None = None, batch: bool = True) -> list[str]:
         (["-o", "BatchMode=yes"] if batch else [])
 
 
+# The script goes over stdin into a temporary file, and runs from there with stdin closed: a command in it that
+# reads stdin (ssh, a prompt, vim -es) can't swallow the rest of the script.
+REMOTE_RUNNER = "sudo bash -c " + shlex.quote('t=$(mktemp) && cat > "$t" && bash "$t" < /dev/null; r=$?; rm -f "$t"; exit $r')
+
+
 def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
     """Run a bash script as root on a VM (the lab user has sudo). → (exit code, output)."""
     try:
-        r = subprocess.run(ssh_base(cfg) + [f"lab@{ip_of(vm)}", "sudo", "bash", "-s"], input=fill(script),
+        r = subprocess.run(ssh_base(cfg) + [f"lab@{ip_of(vm)}", REMOTE_RUNNER], input=fill(script),
                            capture_output=True, text=True, timeout=timeout)
         return r.returncode, (r.stdout + r.stderr).strip()
     except subprocess.TimeoutExpired:
@@ -161,7 +167,7 @@ def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
     """Run modules' catch-up scripts in order: the VMs then look as if those modules were done."""
     for m in mods:
         cu = m.get("catchup") or {}
-        for vm in VMS:
+        for vm in cu.get("order") or list(VMS):      # "order": a module whose catch-up must do the client first
             if cu.get(vm):
                 say(f"Module {m['number']} — {vm}…")
                 rc, out = run_on(vm, cu[vm], cfg, timeout=900)

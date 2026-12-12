@@ -1,0 +1,752 @@
+# learn-linux-101 — Module 9. The format is explained in modules/README.md.
+id = "09-scripting-and-backups"
+number = 9
+title = "Scripting and backups: bash scripts, rsync, restic, ZFS send and a scheduled backup"
+time = "about 2 hours"
+about = "Scripts with variables, arguments, if and for, set -euo pipefail and shellcheck; the 3-2-1 rule, rsync over SSH, restic, ZFS send/receive, and a backup run by a timer — with restore tests."
+intro = '''
+Two things every admin does: write small SCRIPTS so the same job is done the same way every time, and make
+BACKUPS that can actually be restored. This module does both, and joins them: you'll end with a backup script
+that runs every night on its own, sends your data to the other machine, keeps a history, and that you've
+proven you can restore from.
+
+Everything builds on earlier modules: redirection and exit codes (2), vim (3), services and timers (4, 8),
+SSH keys (5), ZFS (6).
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: write bash scripts with variables, arguments, if, for and exit codes, make them safer with
+set -euo pipefail and shellcheck, back up with rsync, restic and ZFS send/receive to another machine, schedule a
+backup with a systemd timer, and prove it with a restore test — and you've found a backup that had been failing
+in silence. Module 10 is about running a web server properly.
+'''
+
+[[exercise]]
+id = "first-script"
+title = "Your first real script"
+where = "server"
+intro = '''
+A script is a text file of commands. The first line, the SHEBANG (#!), says which program runs it — #!/bin/bash.
+Lines starting with # are comments for people.
+
+Inside a script you have everything from module 2 — variables, quotes, $( ) — plus ARGUMENTS: what you type after
+the script's name arrives as $1, $2 … ; ${1:-world} means "$1, or world if none was given".
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. A folder for your scripts:
+
+        mkdir -p ~/scripts
+
+  2. Write the script:
+
+        vim ~/scripts/hello.sh
+
+     Type (from the left edge):
+
+        #!/bin/bash
+        # hello.sh NAME — say hello, and where we are
+        name=${1:-world}
+        echo "Hello, $name!"
+        echo "This is $(hostname), up $(uptime -p)."
+
+     Save and quit.
+
+  3. Make it runnable (module 1):
+
+        chmod +x ~/scripts/hello.sh
+
+  4. Run it without an argument:
+
+        ~/scripts/hello.sh
+
+     → Hello, world!
+
+  5. And with one:
+
+        ~/scripts/hello.sh maria
+
+     → Hello, maria!
+
+  6. Quotes matter in scripts too. With two words, quote them so they arrive as ONE argument:
+
+        ~/scripts/hello.sh "maria and sam"
+'''
+hint = "~/scripts/hello.sh, starting with #!/bin/bash, executable (chmod +x), using name=${1:-world} and echo \"Hello, $name!\""
+solution = '''
+mkdir -p ~/scripts
+printf '#!/bin/bash\n# hello.sh NAME\nname=${1:-world}\necho "Hello, $name!"\necho "This is $(hostname), up $(uptime -p)."\n' > ~/scripts/hello.sh
+chmod +x ~/scripts/hello.sh
+'''
+done = "#!/bin/bash on line 1, chmod +x, $1 for the first argument, ${1:-default} when it's missing."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/scripts/hello.sh; head -1 $f | grep -q '^#!/bin/bash' && test -x $f && runuser -u lab -- $f maria | grep -q 'Hello, maria' && runuser -u lab -- $f | grep -q 'Hello, world'"
+says = "~/scripts/hello.sh greets maria — or the world"
+
+[[exercise]]
+id = "decisions"
+title = "Decisions and loops: if, for and exit codes"
+where = "server"
+intro = '''
+Scripts get useful when they DECIDE: if something is true, do this, else that. [ … ] tests something
+(-ge = greater or equal, -eq = equal, -f = a file exists …) and gives an exit code, and if acts on it.
+for repeats commands for each item in a list.
+
+And a script ends with an exit code of its own (module 2's $?): 0 for "all fine", anything else for "problem".
+That's how other programs — and monitoring — know whether it worked.
+
+You'll write a disk check: it warns about every filesystem that's fuller than a limit you give it.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. How full is / in percent? df can print just that column:
+
+        df --output=pcent /
+
+  2. Just the number: the last line, without spaces and % (tr -d deletes characters):
+
+        df --output=pcent / | tail -n 1 | tr -d ' %'
+
+  3. The script:
+
+        vim ~/scripts/checkdisk.sh
+
+        #!/bin/bash
+        # checkdisk.sh LIMIT — warn about filesystems fuller than LIMIT percent (default 80)
+        limit=${1:-80}
+        status=0
+        for mnt in / /data /srv/lvweb; do
+            used=$(df --output=pcent "$mnt" | tail -n 1 | tr -d ' %')
+            if [ "$used" -ge "$limit" ]; then
+                echo "WARNING: $mnt is ${used}% full"
+                status=1
+            else
+                echo "ok: $mnt is ${used}% full"
+            fi
+        done
+        exit "$status"
+
+     ${used} is the same as $used — the braces say where the name ends, because a % follows it.
+     The indentation is only for people — but it shows what belongs inside the loop and the if.
+
+  4. Runnable:
+
+        chmod +x ~/scripts/checkdisk.sh
+
+  5. With the usual limit:
+
+        ~/scripts/checkdisk.sh
+
+  6. Its exit code:
+
+        echo $?
+
+     → 0: everything below 80%.
+
+  7. A limit of 1% — everything is "too full":
+
+        ~/scripts/checkdisk.sh 1
+
+  8. And now:
+
+        echo $?
+
+     → 1. Something calling this script knows there's a problem.
+'''
+hint = "The script must print WARNING and exit 1 when a filesystem is fuller than the limit ($1), and exit 0 otherwise. Copy it exactly — spaces inside [ ] matter."
+solution = '''
+cat > ~/scripts/checkdisk.sh <<'EOF'
+#!/bin/bash
+# checkdisk.sh LIMIT
+limit=${1:-80}
+status=0
+for mnt in / /data /srv/lvweb; do
+    used=$(df --output=pcent "$mnt" | tail -n 1 | tr -d ' %')
+    if [ "$used" -ge "$limit" ]; then
+        echo "WARNING: $mnt is ${used}% full"
+        status=1
+    else
+        echo "ok: $mnt is ${used}% full"
+    fi
+done
+exit "$status"
+EOF
+chmod +x ~/scripts/checkdisk.sh
+'''
+done = "if [ … ]; then … else … fi decides, for x in …; do … done repeats, exit N tells the caller how it went."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/scripts/checkdisk.sh; test -x $f && runuser -u lab -- $f 99 >/dev/null && ! runuser -u lab -- $f 1 >/dev/null && runuser -u lab -- $f 1 | grep -q WARNING"
+says = "checkdisk.sh exits 0 under the limit, 1 and WARNING over it"
+
+[[exercise]]
+id = "safe-scripts"
+title = "Safer scripts: set -euo pipefail, shellcheck, logger"
+where = "server"
+intro = '''
+By default bash carries on after a failed command — so a script whose cd failed goes on to delete files in the
+WRONG folder. One line at the top changes that:
+
+    set -euo pipefail
+      -e         stop at the first command that fails
+      -u         an unset variable is an error, not an empty string
+      -o pipefail  a pipe fails if any command in it fails, not just the last
+
+shellcheck reads a script and points out the classic mistakes (missing quotes above all). logger writes a line
+into the journal, so a script run by a timer leaves a trace.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Install shellcheck:
+
+        sudo apt install shellcheck
+
+  2. A small script with classic mistakes in it — type it, mistakes and all:
+
+        vim ~/scripts/oops.sh
+
+        #!/bin/bash
+        cd $1
+        rm *.tmp
+
+  3. What shellcheck thinks:
+
+        shellcheck ~/scripts/oops.sh
+
+     Among its warnings: $1 unquoted (a folder name with a space breaks it), and "cd … || exit" — if cd fails, rm runs
+     in whatever folder you happen to be in. That second one has destroyed real servers.
+
+  4. Now make checkdisk.sh safer. Open it:
+
+        vim ~/scripts/checkdisk.sh
+
+  5. Below the #!/bin/bash line, add:
+
+        set -euo pipefail
+
+  6. Inside the if, after the echo "WARNING …" line, add a line that also writes to the journal:
+
+        logger -t checkdisk "WARNING: $mnt is ${used}% full"
+
+     Save and quit.
+
+  7. shellcheck on it — no output is the goal:
+
+        shellcheck ~/scripts/checkdisk.sh
+
+  8. Make it warn:
+
+        ~/scripts/checkdisk.sh 1
+
+  9. Find the warning in the journal:
+
+        sudo journalctl -t checkdisk -n 5
+'''
+hint = "checkdisk.sh needs the line set -euo pipefail, a logger -t checkdisk line, and shellcheck ~/scripts/checkdisk.sh must say nothing."
+solution = '''
+sudo apt install -y shellcheck
+sed -i '1a set -euo pipefail' ~/scripts/checkdisk.sh
+sed -i '/echo "WARNING/a\        logger -t checkdisk "WARNING: $mnt is ${used}% full"' ~/scripts/checkdisk.sh
+shellcheck ~/scripts/checkdisk.sh
+'''
+done = "set -euo pipefail at the top of every script, shellcheck before you trust it, logger so it leaves a trace in the journal."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/scripts/checkdisk.sh; grep -q '^set -euo pipefail' $f && grep -q 'logger' $f && shellcheck $f >/dev/null && runuser -u lab -- $f 99 >/dev/null"
+says = "checkdisk.sh has set -euo pipefail and logger, and shellcheck is happy"
+
+[[exercise]]
+id = "rsync"
+title = "The 3-2-1 rule, and rsync to another machine"
+where = "server, then client"
+intro = '''
+The 3-2-1 rule: keep 3 copies of what matters, on 2 different kinds of storage, 1 of them somewhere else.
+A copy on the same disk isn't a backup — the disk dies, both copies go.
+
+rsync copies files to another machine over SSH, and on the next run only what CHANGED. -a ("archive") keeps
+permissions, owners, times and links. One detail decides where things land: a / at the end of the source means
+"the CONTENTS of this folder". (-a keeps the files' OWNERS only when root does the receiving; here
+everything belongs to lab anyway.)
+
+First the server's lab needs a key for the client (module 5 made one the other way round).
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. A key pair for lab on the SERVER (Enter for everything — no passphrase, so jobs can use it):
+
+        ssh-keygen -t ed25519
+
+  2. Put it on the client, for lab there (yes to the fingerprint, then lab's password {password}):
+
+        ssh-copy-id lab@client
+
+  3. A folder for backups on the client:
+
+        ssh lab@client mkdir -p backups
+
+     (ssh can run one command on the other machine and come back.)
+
+  4. What WOULD rsync copy? --dry-run (-n) shows it without doing it, -v lists the files:
+
+        rsync -av --dry-run ~/practice/ lab@client:backups/practice/
+
+  5. Now for real:
+
+        rsync -av ~/practice/ lab@client:backups/practice/
+
+  6. Again — almost nothing to copy this time:
+
+        rsync -av ~/practice/ lab@client:backups/practice/
+
+  7. --delete also removes files on the other side that you've deleted here. Powerful, and dangerous with the
+     wrong folder: ALWAYS --dry-run first.
+
+        rsync -av --delete --dry-run ~/practice/ lab@client:backups/practice/
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  8. The copy:
+
+        ls ~/backups/practice
+'''
+hint = "On the server as lab: ssh-keygen -t ed25519, ssh-copy-id lab@client, then rsync -av ~/practice/ lab@client:backups/practice/"
+solution = '''
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id lab@client
+ssh lab@client mkdir -p backups
+rsync -av ~/practice/ lab@client:backups/practice/
+'''
+done = "3-2-1: three copies, two kinds of storage, one elsewhere. rsync -a SRC/ host:DEST/ copies what changed; --delete only after --dry-run."
+[[exercise.check]]
+vm = "server"
+run = "runuser -u lab -- ssh -o BatchMode=yes -o ConnectTimeout=5 lab@client true"
+says = "lab on the server logs in to the client with a key"
+[[exercise.check]]
+vm = "client"
+run = "test -f /home/lab/backups/practice/notes.txt"
+says = "the client holds a copy of ~/practice"
+
+[[exercise]]
+id = "restic"
+title = "restic: backups with a history"
+where = "server, then client"
+intro = '''
+rsync keeps ONE copy: delete a file by mistake, run rsync with --delete, and it's gone there too. A real backup
+keeps a HISTORY — snapshots you can go back to. restic does that: it stores each backup as a snapshot,
+deduplicated (a file that didn't change takes no extra space), encrypted with a password, in a REPOSITORY —
+here on the client, over SSH.
+
+⚠ The repository password is the only key to your backups. Lose it, and the backups are noise. On a real
+server, keep a copy of it somewhere safe — not only on the server you're backing up.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Install restic:
+
+        sudo apt install restic
+
+  2. A folder for its password, only for you:
+
+        mkdir -p -m 700 ~/.config/restic
+
+  3. A random password, straight into a file (32 random bytes, written as text — base64 uses letters,
+     digits, + / and =):
+
+        head -c 32 /dev/urandom | base64 > ~/.config/restic/password
+
+  4. Only you may read it:
+
+        chmod 600 ~/.config/restic/password
+
+  5. Tell restic where the repository is and where the password is — two variables (module 2), exported so
+     restic sees them:
+
+        export RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo
+
+        export RESTIC_PASSWORD_FILE=~/.config/restic/password
+
+  6. Create the repository on the client:
+
+        restic init
+
+  7. The first backup — your practice folder and /data. /data/lost+found belongs to root (every ext4
+     filesystem has one); lab can't read it, so leave it out:
+
+        restic backup ~/practice /data --exclude /data/lost+found
+
+  8. Change something:
+
+        echo "added later" >> ~/practice/notes.txt
+
+  9. Back up again (Up arrow twice). Much faster: only the change went across.
+
+        restic backup ~/practice /data --exclude /data/lost+found
+
+ 10. The history:
+
+        restic snapshots
+
+ 11. The restore test — get notes.txt back from the newest snapshot, into a separate folder:
+
+        restic restore latest --target ~/restore-restic --include /home/lab/practice/notes.txt
+
+ 12. Compare it with the original:
+
+        diff ~/practice/notes.txt ~/restore-restic/home/lab/practice/notes.txt
+
+     No output: the backup works. (export only lasts for this login — the backup script will set the
+     variables itself.)
+'''
+hint = "RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo and RESTIC_PASSWORD_FILE=~/.config/restic/password (export both), restic init, restic backup ~/practice /data, then restic restore latest --target ~/restore-restic"
+solution = '''
+sudo apt install -y restic
+mkdir -p -m 700 ~/.config/restic
+head -c 32 /dev/urandom | base64 > ~/.config/restic/password && chmod 600 ~/.config/restic/password
+export RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo RESTIC_PASSWORD_FILE=~/.config/restic/password
+restic init
+restic backup ~/practice /data --exclude /data/lost+found
+restic restore latest --target ~/restore-restic --include /home/lab/practice/notes.txt
+'''
+done = "restic init once, restic backup every time, restic snapshots for the history — and restic restore into a separate folder to PROVE it works."
+[[exercise.check]]
+vm = "client"
+run = "test -f /home/lab/restic-repo/config"
+says = "the restic repository is on the client"
+[[exercise.check]]
+vm = "server"
+run = "test \"$(stat -c %a /home/lab/.config/restic/password)\" = 600 && test -f /home/lab/restore-restic/home/lab/practice/notes.txt"
+says = "the password file is private, and notes.txt was restored"
+
+[[exercise]]
+id = "zfs-send"
+title = "ZFS send and receive"
+where = "client, then server"
+intro = '''
+ZFS can send a SNAPSHOT as a stream of bytes — through a pipe, over SSH, into a pool on another machine. The
+first send copies everything; after that, an INCREMENTAL send (-i) copies only what changed between two
+snapshots, however big the dataset. It's the fastest way to keep a whole dataset copied elsewhere.
+
+The client needs a pool to receive into. It has one spare disk too.
+'''
+steps = '''
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  1. The client's package lists may be old — it has never run apt update (module 4 did it on the server):
+
+        sudo apt update
+
+  2. ZFS on the client:
+
+        sudo apt install zfsutils-linux
+
+  3. A pool called backup on its spare disk (no mirror — it's the second copy already):
+
+        sudo zpool create backup /dev/disk/by-id/virtio-spare
+
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  4. A snapshot to send:
+
+        sudo zfs snapshot tank/projects@send1
+
+  5. Send it to the client. On the server, zfs send writes the stream; ssh carries it; on the client,
+     sudo zfs receive turns it back into a dataset:
+
+        sudo zfs send tank/projects@send1 | ssh lab@client sudo zfs receive backup/projects
+
+  6. Change something:
+
+        echo "version 2" > /tank/projects/plan.txt
+
+  7. Take the next snapshot:
+
+        sudo zfs snapshot tank/projects@send2
+
+  8. Send only the CHANGES between send1 and send2. -F lets the client roll its copy back to send1 first, in
+     case anything touched it:
+
+        sudo zfs send -i @send1 tank/projects@send2 | ssh lab@client sudo zfs receive -F backup/projects
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  9. The copy, with both snapshots:
+
+        zfs list -t all -r backup
+
+ 10. And the file — version 2:
+
+        cat /backup/projects/plan.txt
+'''
+hint = "Client: zpool create backup on virtio-spare. Server: zfs snapshot @send1, zfs send | ssh lab@client sudo zfs receive backup/projects, then @send2 sent with -i @send1 and receive -F."
+solution = '''
+# client
+sudo apt install -y zfsutils-linux
+sudo zpool create backup /dev/disk/by-id/virtio-spare
+# server
+sudo zfs snapshot tank/projects@send1
+sudo zfs send tank/projects@send1 | ssh lab@client sudo zfs receive backup/projects
+echo "version 2" > /tank/projects/plan.txt
+sudo zfs snapshot tank/projects@send2
+sudo zfs send -i @send1 tank/projects@send2 | ssh lab@client sudo zfs receive -F backup/projects
+'''
+done = "zfs send | ssh … zfs receive copies a snapshot to another machine; -i sends only the changes since the last one."
+[[exercise.check]]
+vm = "client"
+run = "zfs list -H -t snapshot backup/projects@send2 >/dev/null 2>&1 && grep -q 'version 2' /backup/projects/plan.txt"
+says = "the client's backup/projects has snapshot send2 and version 2 of plan.txt"
+
+[[exercise]]
+id = "scheduled"
+title = "A backup that runs every night"
+where = "server"
+intro = '''
+A backup that depends on someone remembering isn't a backup. Put the restic commands in a script, and let a
+systemd timer (module 8) run it every night — as lab, not root, because lab owns the data and the keys.
+
+The script also tidies up: restic forget --prune keeps a sensible history (the last 7 days, the last 4 weeks)
+and deletes older snapshots. And it leaves a mark when it succeeds, so it's easy to see when it last worked.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. The script:
+
+        vim ~/scripts/backup.sh
+
+        #!/bin/bash
+        # backup.sh — back up ~/practice and /data to the client with restic
+        set -euo pipefail
+        export RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo
+        export RESTIC_PASSWORD_FILE=/home/lab/.config/restic/password
+        restic backup /home/lab/practice /data --exclude /data/lost+found --tag nightly
+        restic forget --keep-daily 7 --keep-weekly 4 --prune
+        touch /home/lab/backups/last-success
+        logger -t backup "backup finished"
+
+  2. Runnable:
+
+        chmod +x ~/scripts/backup.sh
+
+  3. A folder for the success mark:
+
+        mkdir -p ~/backups
+
+  4. Run it once by hand — always, before you schedule anything:
+
+        ~/scripts/backup.sh
+
+  5. The service — User=lab runs it as lab:
+
+        sudoedit /etc/systemd/system/lab-backup.service
+
+        [Unit]
+        Description=Nightly backup to the client
+
+        [Service]
+        Type=oneshot
+        User=lab
+        ExecStart=/home/lab/scripts/backup.sh
+
+  6. The timer — every night at 03:00; Persistent=true catches up a night the server was off:
+
+        sudoedit /etc/systemd/system/lab-backup.timer
+
+        [Unit]
+        Description=Nightly backup at 03:00
+
+        [Timer]
+        OnCalendar=*-*-* 03:00
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+
+  7. Read them:
+
+        sudo systemctl daemon-reload
+
+  8. Switch the timer on:
+
+        sudo systemctl enable --now lab-backup.timer
+
+  9. Run the service once now, the way the timer will:
+
+        sudo systemctl start lab-backup.service
+
+ 10. How did it go? (Its log lines only show with sudo — lab isn't in the group adm.)
+
+        systemctl status lab-backup.service
+
+ 11. Its output, in the journal:
+
+        sudo journalctl -u lab-backup.service -n 20
+
+ 12. When is the next run?
+
+        systemctl list-timers lab-backup.timer
+
+ 13. The history now — restic forget --keep-daily 7 kept ONE snapshot per day, so today's earlier ones from
+     the restic exercise were tidied away. That's the point of a policy:
+
+        restic snapshots
+
+     (In a new login, export the two RESTIC_ variables first, as in the restic exercise.)
+'''
+hint = "~/scripts/backup.sh (executable, set -euo pipefail, touch /home/lab/backups/last-success at the end), lab-backup.service with User=lab, lab-backup.timer enabled. Start the service once."
+solution = '''
+mkdir -p ~/backups
+printf '#!/bin/bash\nset -euo pipefail\nexport RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo\nexport RESTIC_PASSWORD_FILE=/home/lab/.config/restic/password\nrestic backup /home/lab/practice /data --exclude /data/lost+found --tag nightly\nrestic forget --keep-daily 7 --keep-weekly 4 --prune\ntouch /home/lab/backups/last-success\nlogger -t backup "backup finished"\n' > ~/scripts/backup.sh
+chmod +x ~/scripts/backup.sh
+printf '[Unit]\nDescription=Nightly backup to the client\n\n[Service]\nType=oneshot\nUser=lab\nExecStart=/home/lab/scripts/backup.sh\n' | sudo tee /etc/systemd/system/lab-backup.service
+printf '[Unit]\nDescription=Nightly backup at 03:00\n\n[Timer]\nOnCalendar=*-*-* 03:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' | sudo tee /etc/systemd/system/lab-backup.timer
+sudo systemctl daemon-reload && sudo systemctl enable --now lab-backup.timer && sudo systemctl start lab-backup.service
+'''
+done = "Script it, run it by hand, then let a timer run it as the right user — and check its status and journal, not just that it exists."
+[[exercise.check]]
+vm = "server"
+run = "systemctl is-enabled --quiet lab-backup.timer && test \"$(systemctl show -p ExecMainStartTimestampMonotonic --value lab-backup.service)\" != 0 && test \"$(systemctl show -p User --value lab-backup.service)\" = lab && test \"$(systemctl show -p Result --value lab-backup.service)\" = success && test -f /home/lab/backups/last-success"
+says = "lab-backup.timer is on, and the backup service has run successfully as lab"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "\"Last week's backup is missing!\""
+where = "server"
+intro = '''
+Someone needs a file they changed yesterday — and the newest backup is from before the change. The timer is on, nobody saw an
+error, and the backup "always worked". Find out why it stopped, fix it, and PROVE it works again: run a backup
+and check that it finished. (Something on the server was changed when you started this exercise.)
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+Where to start:
+
+  • Did the last run work?
+
+        systemctl status lab-backup.service
+
+  • What did it say?
+
+        sudo journalctl -u lab-backup.service -n 30
+
+  • Then fix the cause, start the service again, and check its status and the success mark:
+
+        ls -l ~/backups/last-success
+
+A backup that fails quietly is worse than none — you THINK you're covered. (On a real server, have a failed
+backup send an alert: systemd's OnFailure= can start another unit that does that.)
+'''
+hint = "The journal says restic can't read its password file: it was renamed to password.old. mv ~/.config/restic/password.old ~/.config/restic/password, then sudo systemctl start lab-backup.service."
+solution = '''
+sudo journalctl -u lab-backup.service -n 30      # Fatal: … /home/lab/.config/restic/password: no such file
+mv ~/.config/restic/password.old ~/.config/restic/password
+sudo systemctl start lab-backup.service
+systemctl status lab-backup.service
+'''
+done = "The timer ran, the service failed, and nobody looked. systemctl status and the journal told you why; a fresh success mark proves the fix."
+[exercise.break]
+server = '''
+f=/home/lab/.config/restic/password
+test -f $f || exit 1
+mv $f $f.old
+touch /var/tmp/ll101-backup-broken
+sleep 1
+systemctl start lab-backup.service || true
+'''
+[exercise.undo]
+server = '''
+f=/home/lab/.config/restic/password
+[ -f $f ] || mv $f.old $f
+systemctl start lab-backup.service
+'''
+[[exercise.check]]
+vm = "server"
+run = "test -f /home/lab/.config/restic/password && test \"$(systemctl show -p Result --value lab-backup.service)\" = success"
+says = "the backup service ran successfully"
+[[exercise.check]]
+vm = "server"
+run = "test /home/lab/backups/last-success -nt /var/tmp/ll101-backup-broken"
+says = "a backup finished after the problem started"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 10, or getting back on track.
+# The client goes first: it needs its ZFS pool before the server sends to it.
+[catchup]
+order = ["client", "server"]
+client = '''
+set -e
+if ! command -v zpool >/dev/null; then
+    apt-get -o DPkg::Lock::Timeout=300 update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq zfsutils-linux
+fi
+zpool list backup >/dev/null 2>&1 || zpool create -f backup /dev/disk/by-id/virtio-spare
+runuser -u lab -- mkdir -p /home/lab/backups
+'''
+server = '''
+set -e
+export DEBIAN_FRONTEND=noninteractive
+A="apt-get -o DPkg::Lock::Timeout=300 install -y -qq"
+command -v shellcheck >/dev/null || $A shellcheck
+command -v restic >/dev/null || $A restic
+L() { runuser -u lab -- env HOME=/home/lab "$@"; }
+S=/home/lab/scripts; L mkdir -p $S /home/lab/backups
+[ -f $S/hello.sh ] || printf '#!/bin/bash\n# hello.sh NAME\nname=${1:-world}\necho "Hello, $name!"\necho "This is $(hostname), up $(uptime -p)."\n' > $S/hello.sh
+grep -q 'set -euo pipefail' $S/checkdisk.sh 2>/dev/null || cat > $S/checkdisk.sh <<'EOF'
+#!/bin/bash
+# checkdisk.sh LIMIT — warn about filesystems fuller than LIMIT percent (default 80)
+set -euo pipefail
+limit=${1:-80}
+status=0
+for mnt in / /data /srv/lvweb; do
+    used=$(df --output=pcent "$mnt" | tail -n 1 | tr -d ' %')
+    if [ "$used" -ge "$limit" ]; then
+        echo "WARNING: $mnt is ${used}% full"
+        logger -t checkdisk "WARNING: $mnt is ${used}% full"
+        status=1
+    else
+        echo "ok: $mnt is ${used}% full"
+    fi
+done
+exit "$status"
+EOF
+[ -f $S/backup.sh ] || printf '#!/bin/bash\nset -euo pipefail\nexport RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo\nexport RESTIC_PASSWORD_FILE=/home/lab/.config/restic/password\nrestic backup /home/lab/practice /data --exclude /data/lost+found --tag nightly\nrestic forget --keep-daily 7 --keep-weekly 4 --prune\ntouch /home/lab/backups/last-success\nlogger -t backup "backup finished"\n' > $S/backup.sh
+chmod 755 $S/*.sh; chown -R lab:lab $S
+# lab's key, on the client (password logins are still on there)
+[ -f /home/lab/.ssh/id_ed25519 ] || L ssh-keygen -q -t ed25519 -N "" -f /home/lab/.ssh/id_ed25519
+if ! L ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new lab@client true 2>/dev/null; then
+    P=$(mktemp); printf '#!/bin/sh\necho "%s"\n' '{password}' > $P; chown lab $P; chmod 700 $P
+    L env SSH_ASKPASS=$P SSH_ASKPASS_REQUIRE=force DISPLAY=none setsid -w ssh-copy-id -i /home/lab/.ssh/id_ed25519.pub -o StrictHostKeyChecking=accept-new lab@client </dev/null || { rm -f $P; echo "Couldn't copy lab's key to the client."; exit 1; }
+    rm -f $P
+fi
+L rsync -a /home/lab/practice/ lab@client:backups/practice/
+# restic
+R=/home/lab/.config/restic; L mkdir -p -m 700 $R
+[ -f $R/password ] || { [ -f $R/password.old ] && mv $R/password.old $R/password; } || true
+[ -f $R/password ] || { head -c 32 /dev/urandom | base64 > $R/password; }
+chown lab:lab $R/password; chmod 600 $R/password
+export RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo RESTIC_PASSWORD_FILE=$R/password
+L env RESTIC_REPOSITORY=$RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=$R/password restic cat config >/dev/null 2>&1 || L env RESTIC_REPOSITORY=$RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=$R/password restic init
+L env RESTIC_REPOSITORY=$RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=$R/password restic backup -q /home/lab/practice /data --exclude /data/lost+found
+L env RESTIC_REPOSITORY=$RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=$R/password restic restore -q latest --target /home/lab/restore-restic --include /home/lab/practice/notes.txt
+# zfs send
+zfs list -H tank/projects@send1 >/dev/null 2>&1 || zfs snapshot tank/projects@send1
+L ssh lab@client sudo zfs list backup/projects >/dev/null 2>&1 || zfs send tank/projects@send1 | L ssh lab@client sudo zfs receive backup/projects
+if ! L ssh lab@client sudo zfs list -H backup/projects@send2 >/dev/null 2>&1; then
+    echo "version 2" > /tank/projects/plan.txt
+    zfs list -H tank/projects@send2 >/dev/null 2>&1 || zfs snapshot tank/projects@send2
+    zfs send -i @send1 tank/projects@send2 | L ssh lab@client sudo zfs receive -F backup/projects
+fi
+# the nightly backup
+printf '[Unit]\nDescription=Nightly backup to the client\n\n[Service]\nType=oneshot\nUser=lab\nExecStart=/home/lab/scripts/backup.sh\n' > /etc/systemd/system/lab-backup.service
+printf '[Unit]\nDescription=Nightly backup at 03:00\n\n[Timer]\nOnCalendar=*-*-* 03:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/lab-backup.timer
+systemctl daemon-reload
+systemctl enable --now lab-backup.timer
+systemctl start lab-backup.service
+'''

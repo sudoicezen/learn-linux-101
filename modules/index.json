@@ -56,6 +56,104 @@
       "exercises": 7,
       "file": "04-software-and-services.toml",
       "sha256": "ca727c7249d094feb3607d141b9d5f8b9baa5475d5f2c10e64bde2d3f023d132"
+    },
+    {
+      "id": "05-users-and-security",
+      "number": 5,
+      "title": "Users and security: sudo rules, passwords, SSH keys and a safer SSH",
+      "time": "1–2 hours",
+      "about": "Narrow sudo rules with visudo, password ageing and locked accounts, SSH keys, hardening sshd, reading who logged in, setuid files and AppArmor.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 7,
+      "file": "05-users-and-security.toml",
+      "sha256": "d920f3e1f6b567adf9525c7ea088e7053c0b6f475158287480e013f534386847"
+    },
+    {
+      "id": "06-storage",
+      "number": 6,
+      "title": "Storage: disks, partitions, filesystems, fstab, LVM, swap, ZFS and Btrfs",
+      "time": "about 3 hours (a save point before ZFS lets you split it)",
+      "about": "lsblk and by-id names, parted, mkfs, mounts and fstab by UUID, a swap file, LVM with a live resize, a ZFS mirror with snapshots and a disk replacement, Btrfs subvolumes.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "2026.12.12.3",
+      "exercises": 8,
+      "file": "06-storage.toml",
+      "sha256": "c5e88333aed5f617b98438b5f5dc11333850305d2fcaf99708ed33159626ae26"
+    },
+    {
+      "id": "07-networking",
+      "number": 7,
+      "title": "Networking: addresses, names, DNS, ports, the firewall and troubleshooting",
+      "time": "1–2 hours",
+      "about": "ip addr and routes, hostnames and /etc/hosts, DNS with resolvectl and netplan try, listening ports with ss, a ufw firewall, and a troubleshooting ladder.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 7,
+      "file": "07-networking.toml",
+      "sha256": "5f476289144d3b957cbd099d08852a010d2d1552a20d2ba9b6a43139bcdaa586"
+    },
+    {
+      "id": "08-processes-and-scheduling",
+      "number": 8,
+      "title": "Processes and scheduling: ps, top, signals, jobs, tmux, cron and timers",
+      "time": "1–2 hours",
+      "about": "ps and top, signals and priorities, background jobs and tmux, cron, systemd timers, and finding what fills a disk.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 7,
+      "file": "08-processes-and-scheduling.toml",
+      "sha256": "29535d650c5416982357a8c8f0aed06fdf1acdd604be1f5a816cd3e9ee3eed58"
+    },
+    {
+      "id": "09-scripting-and-backups",
+      "number": 9,
+      "title": "Scripting and backups: bash scripts, rsync, restic, ZFS send and a scheduled backup",
+      "time": "about 2 hours",
+      "about": "Scripts with variables, arguments, if and for, set -euo pipefail and shellcheck; the 3-2-1 rule, rsync over SSH, restic, ZFS send/receive, and a backup run by a timer — with restore tests.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 8,
+      "file": "09-scripting-and-backups.toml",
+      "sha256": "61d1e37e7599a5b3a94d59b86d32f27afd0e876bea8141089c55efc9ac276a42"
+    },
+    {
+      "id": "10-web-server",
+      "number": 10,
+      "title": "Running a web server: sites, logs, HTTPS, 403s and 502s",
+      "time": "1–2 hours",
+      "about": "A second nginx site chosen by name, reading access logs with awk, a self-signed HTTPS certificate, fixing a 403 with namei, and nginx as a proxy in front of an app — and its 502.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 6,
+      "file": "10-web-server.toml",
+      "sha256": "a2aca7de0e0bd80f1759c1fcf46503c09f34aa5319be6d8f08b56e5d21a6793f"
+    },
+    {
+      "id": "11-capstone",
+      "number": 11,
+      "title": "Capstone: a health check, then Monday morning",
+      "time": "1–2 hours",
+      "about": "Write a health-check script for the whole server, then find and fix seven problems at once — some of them reported, some silent.",
+      "systems": [
+        "ubuntu-24.04"
+      ],
+      "requires": "",
+      "exercises": 2,
+      "file": "11-capstone.toml",
+      "sha256": "d793989903a2a8893b4ae8415cf5022a7a393a5442098fda5d308186ae9a6355"
     }
   ]
 }

@@ -40,6 +40,9 @@ def test_every_snippet_is_valid_bash_and_text_is_filled(m):
             t = LL.fill(e.get(k, ""))
             assert "{server_ip}" not in t and "{client_ip}" not in t and "{password}" not in t
     for vm, s in m["catchup"].items():
+        if vm == "order":                      # which VM's catch-up runs first
+            assert all(v in LL.VMS for v in s)
+            continue
         assert vm in LL.VMS and bash_ok(LL.fill(s))
 
 

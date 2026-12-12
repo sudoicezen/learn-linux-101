@@ -1,0 +1,751 @@
+# learn-linux-101 — Module 6. The format is explained in modules/README.md.
+id = "06-storage"
+number = 6
+title = "Storage: disks, partitions, filesystems, fstab, LVM, swap, ZFS and Btrfs"
+time = "about 3 hours (a save point before ZFS lets you split it)"
+requires = "2026.12.12.3"
+about = "lsblk and by-id names, parted, mkfs, mounts and fstab by UUID, a swap file, LVM with a live resize, a ZFS mirror with snapshots and a disk replacement, Btrfs subvolumes."
+intro = '''
+Everything you've made so far lives on one disk. Real servers have several, and how you split, format and mount
+them decides how safe and how flexible your data is. You'll go from a blank disk to a mounted filesystem by hand,
+make it come back at every boot, grow a volume while it's in use, build a mirrored ZFS pool that survives a dead
+disk — and replace that disk.
+
+The server has four spare disks for this module: one of 2 GB (serial "spare") and three of 1 GB ("spare2",
+"spare3", "spare4"). Nothing you do to them touches the system disk.
+
+  Only ONE spare disk? Your lab was built before these disks were added. Rebuild the server (🖥 Lab VMs ›
+  rebuild server), then catch up modules 1–5 — it takes a few minutes. (A rebuilt server has a new SSH host
+  key: if ssh from the client warns that it CHANGED, run  ssh-keygen -R server  on the client.)
+
+⚠ The commands in this module erase disks. Always check the NAME before you press Enter — on a real server, the
+wrong name is the wrong disk.
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: find disks by their stable names, partition them, make and mount filesystems, mount them at boot
+by UUID without risking the boot, add swap, build LVM and grow a volume while it's mounted, build a ZFS mirror
+with datasets, compression and snapshots, scrub it and replace a failed disk, and use Btrfs subvolumes — and
+you've found data that "vanished" because a mount failed. Module 7 is about networking.
+'''
+
+[[exercise]]
+id = "disks"
+title = "See the disks"
+where = "server"
+intro = '''
+Linux shows every disk as a file in /dev: the first virtual disk is /dev/vda, the next /dev/vdb, and so on
+(sda, sdb… or nvme0n1 on real hardware). Those names can CHANGE between boots when disks are added or removed —
+so for anything that matters, use a STABLE name: /dev/disk/by-id/ (by the disk's serial number), or the
+filesystem's UUID.
+
+A disk is split into PARTITIONS (vdb1, vdb2…). A partition gets a FILESYSTEM (ext4, xfs, btrfs…), which is what
+stores files. A filesystem is MOUNTED on a folder to be used.
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+  1. Every disk and partition, as a tree:
+
+        lsblk
+
+     vda (15 G) with its partitions is the system disk; vdb, vdc, vdd and vde are the spare disks, empty.
+     (sr0 is the small virtual CD the lab's setup came on; loop devices, if any, belong to snap packages.)
+
+  2. With their serial numbers:
+
+        lsblk -o NAME,SIZE,TYPE,SERIAL,MOUNTPOINTS
+
+  3. The stable names:
+
+        ls -l /dev/disk/by-id/
+
+     virtio-spare -> ../../vdb  — that name stays the same whatever letter the disk gets.
+
+  4. Filesystems, and how full they are (-h = in G and M):
+
+        df -h
+
+  5. How much a folder takes (sudo: some of it is root's):
+
+        sudo du -sh /var/log
+
+  6. What's mounted where — as a tree:
+
+        findmnt
+
+  7. Save the disk list:
+
+        lsblk -o NAME,SIZE,TYPE,SERIAL > disks.txt
+'''
+hint = "lsblk -o NAME,SIZE,TYPE,SERIAL > ~/practice/disks.txt — and it must show spare2, spare3 and spare4 (if not: rebuild the server, see the module's intro)."
+solution = '''
+cd ~/practice
+lsblk -o NAME,SIZE,TYPE,SERIAL > disks.txt
+'''
+done = "lsblk shows disks and partitions, df -h how full filesystems are, du -sh how big a folder is; /dev/disk/by-id gives names that don't move."
+[[exercise.check]]
+vm = "server"
+run = "grep -qw spare /home/lab/practice/disks.txt && grep -qw spare4 /home/lab/practice/disks.txt"
+says = "~/practice/disks.txt lists all four spare disks"
+
+[[exercise]]
+id = "partitions"
+title = "Partition, format, mount"
+where = "server"
+intro = '''
+From blank disk to usable folder takes three steps:
+  1. PARTITION the disk (parted): a partition table (GPT, the modern kind) and the partitions themselves.
+  2. Make a FILESYSTEM on a partition (mkfs).
+  3. MOUNT it on an empty folder.
+
+You'll split the 2 GB disk into three partitions — one for each of this module's next exercises — and put an
+ext4 filesystem on the first.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+D below is short for the disk's stable name. Set it as a variable (module 2) so you can't mistype it:
+
+  1.    D=/dev/disk/by-id/virtio-spare
+
+  2. Check it's the right disk — 2 G, no partitions:
+
+        lsblk $D
+
+  3. A new GPT partition table. -s = don't ask; this ERASES whatever was on the disk:
+
+        sudo parted -s $D mklabel gpt
+
+  4. First partition, about 700 MB, for files:
+
+        sudo parted -s $D mkpart data ext4 1MiB 700MiB
+
+  5. Second, for LVM:
+
+        sudo parted -s $D mkpart lvm 700MiB 1400MiB
+
+  6. Third, the rest, for Btrfs:
+
+        sudo parted -s $D mkpart btrfs 1400MiB 100%
+
+  7. Look:
+
+        lsblk $D
+
+     Three partitions. Their stable names end in -part1, -part2, -part3.
+
+  8. An ext4 filesystem on the first, with the label "data":
+
+        sudo mkfs.ext4 -L data ${D}-part1
+
+  9. A folder to mount it on:
+
+        sudo mkdir -p /data
+
+ 10. Mount it:
+
+        sudo mount ${D}-part1 /data
+
+ 11. It's there, with its own size:
+
+        df -h /data
+
+ 12. A new filesystem belongs to root. Let lab use it:
+
+        sudo chown lab:lab /data
+
+ 13. Write something on it:
+
+        echo "on the new disk" > /data/hello.txt
+'''
+hint = "D=/dev/disk/by-id/virtio-spare first. Three partitions (parted mklabel gpt, then mkpart ×3), mkfs.ext4 on ${D}-part1, mounted on /data."
+solution = '''
+D=/dev/disk/by-id/virtio-spare
+sudo parted -s $D mklabel gpt mkpart data ext4 1MiB 700MiB mkpart lvm 700MiB 1400MiB mkpart btrfs 1400MiB 100%
+sudo udevadm settle
+sudo mkfs.ext4 -L data ${D}-part1
+sudo mkdir -p /data && sudo mount ${D}-part1 /data && sudo chown lab:lab /data
+'''
+done = "parted makes partitions, mkfs makes a filesystem, mount puts it on a folder. Always check the disk's name first."
+[[exercise.check]]
+vm = "server"
+run = "test -b /dev/disk/by-id/virtio-spare-part3 && test \"$(stat -c %U /data/hello.txt 2>/dev/null)\" = lab && test \"$(findmnt -n -o FSTYPE /data)\" = ext4 && test \"$(findmnt -n -o SOURCE /data)\" = \"$(readlink -f /dev/disk/by-id/virtio-spare-part1)\""
+says = "three partitions, the first one ext4, mounted on /data, with your file on it"
+
+[[exercise]]
+id = "fstab"
+title = "Mount at boot with fstab, and add swap"
+where = "server"
+intro = '''
+A mount lasts until the next reboot. To mount something at every boot, it goes in /etc/fstab: one line per
+filesystem —  WHAT  WHERE  TYPE  OPTIONS  0  PASS.
+
+Two rules keep a mistake there from stopping the server from booting:
+  • name the filesystem by its UUID, not /dev/vdb1 (which can change);
+  • add nofail for anything the system doesn't need to start — then a missing disk is skipped, not fatal.
+And TEST the file before you reboot: mount -a mounts everything in it, findmnt --verify checks it.
+
+SWAP is disk space used as overflow when memory runs out — slow, but better than programs being killed. A swap
+FILE is the simplest kind.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. The filesystem's UUID:
+
+        sudo blkid /dev/disk/by-id/virtio-spare-part1
+
+  2. Open fstab:
+
+        sudoedit /etc/fstab
+
+  3. Go to the end ( G ) and read the UUID in with a command (module 3) — no typing 36 characters:
+
+        :r !lsblk -no UUID /dev/disk/by-id/virtio-spare-part1
+
+  4. That added a line with just the UUID. Make it a full fstab line: 0 (start of line), i, type  UUID=  and
+     Esc; then A and type the rest, so the whole line reads:
+
+        UUID=…the uuid…  /data  ext4  defaults,nofail  0  2
+
+     Save and quit ( :wq ).
+
+  5. systemd keeps its own copy of fstab — tell it to read the file again:
+
+        sudo systemctl daemon-reload
+
+  6. Check fstab for mistakes:
+
+        sudo findmnt --verify
+
+  7. Test it for real. Unmount /data (cd ~ first if you're in it):
+
+        sudo umount /data
+
+  8. Mount everything in fstab:
+
+        sudo mount -a
+
+  9. Back, from fstab this time:
+
+        findmnt /data
+
+── Swap ──────────────────────────────────────────────────────────────────────
+
+ 10. The memory and swap now:
+
+        free -h
+
+ 11. A 256 MB file for swap:
+
+        sudo fallocate -l 256M /swapfile
+
+ 12. Only root may read it (it can hold bits of any program's memory):
+
+        sudo chmod 600 /swapfile
+
+ 13. Make it swap:
+
+        sudo mkswap /swapfile
+
+ 14. Switch it on:
+
+        sudo swapon /swapfile
+
+ 15. Check:
+
+        swapon --show
+
+ 16. For every boot, add this line to /etc/fstab:
+
+        sudoedit /etc/fstab
+
+        /swapfile  none  swap  sw  0  0
+
+ 17. And tell systemd:
+
+        sudo systemctl daemon-reload
+'''
+hint = "The /data line must use the UUID (blkid) and nofail. Test with sudo findmnt --verify and sudo mount -a. Swap: /swapfile, 600, mkswap, swapon, and a line in fstab."
+solution = '''
+U=$(sudo blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1)
+echo "UUID=$U  /data  ext4  defaults,nofail  0  2" | sudo tee -a /etc/fstab
+sudo fallocate -l 256M /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo "/swapfile  none  swap  sw  0  0" | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload && sudo mount -a
+'''
+done = "fstab by UUID with nofail, then daemon-reload, findmnt --verify and mount -a before any reboot. Swap: a 600 file, mkswap, swapon, a line in fstab."
+[[exercise.check]]
+vm = "server"
+run = "U=$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1) && grep -Eq \"^UUID=$U[[:space:]]+/data[[:space:]]+ext4[[:space:]]+[^[:space:]]*nofail\" /etc/fstab && findmnt -n /data >/dev/null"
+says = "/data is in fstab by UUID, with nofail, and mounted"
+[[exercise.check]]
+vm = "server"
+run = "swapon --show=NAME --noheadings | grep -qx /swapfile && grep -Eq '^/swapfile[[:space:]]+none[[:space:]]+swap' /etc/fstab && test \"$(stat -c %a /swapfile)\" = 600"
+says = "/swapfile is swap now and at every boot"
+
+[[exercise]]
+id = "lvm"
+title = "LVM: volumes you can grow"
+where = "server"
+intro = '''
+A partition's size is fixed. LVM (the Logical Volume Manager) adds a layer in between, so you can grow a volume
+later — even while it's mounted and in use:
+  • PHYSICAL VOLUMES (PV): partitions or disks handed to LVM
+  • a VOLUME GROUP (VG): a pool made of one or more PVs
+  • LOGICAL VOLUMES (LV): slices of the pool, used like partitions — /dev/VG/LV
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Hand the second partition to LVM:
+
+        sudo pvcreate /dev/disk/by-id/virtio-spare-part2
+
+  2. A volume group called labvg, made of it:
+
+        sudo vgcreate labvg /dev/disk/by-id/virtio-spare-part2
+
+  3. A 300 MB logical volume called web:
+
+        sudo lvcreate -L 300M -n web labvg
+
+  4. The three layers — physical volumes, volume groups, logical volumes:
+
+        sudo pvs
+
+  5.    sudo vgs
+
+  6.    sudo lvs
+
+  7. A filesystem on it:
+
+        sudo mkfs.ext4 /dev/labvg/web
+
+  8. A place to mount it:
+
+        sudo mkdir -p /srv/lvweb
+
+  9. Mount it:
+
+        sudo mount /dev/labvg/web /srv/lvweb
+
+ 10. Its size:
+
+        df -h /srv/lvweb
+
+ 11. Grow it by 200 MB — while it's mounted. -r resizes the filesystem inside too:
+
+        sudo lvextend -r -L +200M /dev/labvg/web
+
+ 12. Bigger, and still mounted:
+
+        df -h /srv/lvweb
+
+ 13. For every boot, add to /etc/fstab — LVM's names are stable, so the path is fine here:
+
+        sudoedit /etc/fstab
+
+        /dev/labvg/web  /srv/lvweb  ext4  defaults,nofail  0  2
+
+ 14. Tell systemd, and check fstab:
+
+        sudo systemctl daemon-reload
+
+ 15.    sudo findmnt --verify
+'''
+hint = "pvcreate on virtio-spare-part2, vgcreate labvg, lvcreate -L 300M -n web, mkfs.ext4, mount on /srv/lvweb, then lvextend -r -L +200M. Plus the fstab line."
+solution = '''
+sudo pvcreate /dev/disk/by-id/virtio-spare-part2
+sudo vgcreate labvg /dev/disk/by-id/virtio-spare-part2
+sudo lvcreate -L 300M -n web labvg
+sudo mkfs.ext4 /dev/labvg/web
+sudo mkdir -p /srv/lvweb && sudo mount /dev/labvg/web /srv/lvweb
+sudo lvextend -r -L +200M /dev/labvg/web
+echo "/dev/labvg/web  /srv/lvweb  ext4  defaults,nofail  0  2" | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload
+'''
+done = "pvcreate → vgcreate → lvcreate, then mkfs and mount as usual; lvextend -r grows the volume and its filesystem while it's in use."
+[[exercise.check]]
+vm = "server"
+run = "test \"$(lvs --noheadings --units m -o lv_size labvg/web 2>/dev/null | tr -d ' m' | cut -d. -f1)\" -ge 480 && findmnt -n /srv/lvweb >/dev/null && grep -Eq '^/dev/labvg/web[[:space:]]+/srv/lvweb' /etc/fstab"
+says = "labvg/web is about 500 MB, mounted on /srv/lvweb, and in fstab"
+
+[[exercise]]
+id = "zfs"
+title = "ZFS: a mirrored pool, datasets and snapshots"
+where = "server"
+intro = '''
+ZFS does the jobs of partitions, LVM and the filesystem in one, and adds things they can't: it checksums every
+block (so it notices silent damage and repairs it from the other copy), compresses on the fly, and takes
+SNAPSHOTS — a frozen view of a dataset at one moment, made instantly, costing almost no space.
+
+  • a POOL is made of disks; a MIRROR keeps every block on two disks, so one can die
+  • DATASETS live in the pool, each a filesystem with its own settings
+  • a SNAPSHOT is a dataset as it was: dataset@name
+
+📸 This is a good moment for a save point (🖥 Lab VMs › save point) — the ZFS part is long.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. ZFS's tools:
+
+        sudo apt install zfsutils-linux
+
+  2. A pool called tank, a mirror of spare2 and spare3 — by their stable names, so the pool always finds
+     them:
+
+        sudo zpool create tank mirror /dev/disk/by-id/virtio-spare2 /dev/disk/by-id/virtio-spare3
+
+  3. Its health and layout:
+
+        zpool status tank
+
+     → state: ONLINE, mirror-0 with both disks.
+
+  4. Compression for the whole pool (lz4 is fast; datasets inherit it):
+
+        sudo zfs set compression=lz4 tank
+
+  5. A dataset for projects. It's mounted at once, on /tank/projects:
+
+        sudo zfs create tank/projects
+
+  6. Let lab use it:
+
+        sudo chown lab:lab /tank/projects
+
+  7. A file to protect:
+
+        echo "version 1" > /tank/projects/plan.txt
+
+  8. The datasets, and what compression saved:
+
+        zfs list
+
+        zfs get compression,compressratio tank/projects
+
+  9. A snapshot, called before:
+
+        sudo zfs snapshot tank/projects@before
+
+ 10. Now an accident:
+
+        rm /tank/projects/plan.txt
+
+ 11. Snapshots are readable in a hidden folder:
+
+        ls /tank/projects/.zfs/snapshot/before/
+
+ 12. You could copy the one file back from there (cp). Or put the whole dataset back as it was (this throws away every change since the snapshot):
+
+        sudo zfs rollback tank/projects@before
+
+ 13. Back:
+
+        cat /tank/projects/plan.txt
+
+ 14. The snapshots — save the list:
+
+        zfs list -t snapshot > ~/practice/snapshots.txt
+
+On Rocky/Alma: ZFS isn't in the distribution — it comes from the OpenZFS project's repository, as a kernel
+module that has to match the kernel. Ubuntu ships it ready to use.
+'''
+hint = "zpool create tank mirror with virtio-spare2 and virtio-spare3 (by-id), zfs set compression=lz4 tank, zfs create tank/projects, zfs snapshot tank/projects@before — and plan.txt back after the rollback."
+solution = '''
+sudo apt install -y zfsutils-linux
+sudo zpool create tank mirror /dev/disk/by-id/virtio-spare2 /dev/disk/by-id/virtio-spare3
+sudo zfs set compression=lz4 tank
+sudo zfs create tank/projects && sudo chown lab:lab /tank/projects
+echo "version 1" > /tank/projects/plan.txt
+sudo zfs snapshot tank/projects@before
+'''
+done = "zpool create … mirror for a pool that survives a dead disk, zfs create for datasets, zfs snapshot / rollback to go back in time."
+[[exercise.check]]
+vm = "server"
+run = "zpool status tank 2>/dev/null | grep -q mirror && test \"$(zfs get -H -o value compression tank)\" = lz4 && zfs list -H tank/projects@before >/dev/null 2>&1 && grep -q 'version 1' /tank/projects/plan.txt && grep -q 'tank/projects@before' /home/lab/practice/snapshots.txt"
+says = "tank is a mirror with lz4, tank/projects has the snapshot @before, plan.txt is back"
+
+[[exercise]]
+id = "zfs-replace"
+title = "ZFS: scrub, a failed disk, and its replacement"
+where = "server"
+intro = '''
+A SCRUB reads every block in the pool and checks it against its checksum, repairing bad copies from the good
+one. Run it regularly (Ubuntu's ZFS package schedules one a month).
+
+Disks die. In a mirror, the pool keeps working on the other disk — DEGRADED, but with all its data. You put a
+new disk in and tell ZFS to REPLACE the dead one; it copies everything across (RESILVERS) while the pool stays
+in use.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Start a scrub:
+
+        sudo zpool scrub tank
+
+  2. Its result (on a pool this small it's done in a second):
+
+        zpool status tank
+
+     → "scrub repaired 0B … with 0 errors".
+
+  3. Pretend spare3 died — take it offline:
+
+        sudo zpool offline tank virtio-spare3
+
+  4. The pool's state now:
+
+        zpool status tank
+
+     → state: DEGRADED, virtio-spare3 OFFLINE. The data is all still there:
+
+  5.    cat /tank/projects/plan.txt
+
+  6. Replace the dead disk with the new one, spare4:
+
+        sudo zpool replace tank virtio-spare3 /dev/disk/by-id/virtio-spare4
+
+  7. Watch it (Up arrow, Enter until it says resilvered):
+
+        zpool status tank
+
+     → state: ONLINE again, mirror-0 with spare2 and spare4.
+
+  8. The one-line health check for every pool — what a monitoring script would run:
+
+        zpool status -x
+
+     → "all pools are healthy"
+'''
+hint = "sudo zpool offline tank virtio-spare3, then sudo zpool replace tank virtio-spare3 /dev/disk/by-id/virtio-spare4. zpool status tank should be ONLINE with spare2 and spare4."
+solution = '''
+sudo zpool scrub tank
+sudo zpool offline tank virtio-spare3
+sudo zpool replace tank virtio-spare3 /dev/disk/by-id/virtio-spare4
+'''
+done = "zpool scrub checks everything; when a disk dies the mirror goes DEGRADED, and zpool replace resilvers onto a new one."
+[[exercise.check]]
+vm = "server"
+run = "test \"$(zpool list -H -o health tank 2>/dev/null)\" = ONLINE && zpool status tank | grep -q virtio-spare4 && ! zpool status tank | grep -q 'virtio-spare3 '"
+says = "tank is ONLINE on spare2 and spare4"
+
+[[exercise]]
+id = "btrfs"
+title = "Btrfs: subvolumes and snapshots"
+where = "server"
+intro = '''
+Btrfs is Linux's own copy-on-write filesystem, with ideas close to ZFS's: SUBVOLUMES (like datasets) and
+instant snapshots, built into the kernel. Some distributions use it for the system disk (openSUSE, Fedora's
+desktop) and take a snapshot before every update.
+
+This time you'll mount by LABEL — another stable name, set when the filesystem is made.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Btrfs's tools (probably there already):
+
+        sudo apt install btrfs-progs
+
+  2. A Btrfs filesystem with the label labbtr on the third partition:
+
+        sudo mkfs.btrfs -L labbtr /dev/disk/by-id/virtio-spare-part3
+
+  3. A place to mount it:
+
+        sudo mkdir -p /mnt/btr
+
+  4. Mount it by its label:
+
+        sudo mount LABEL=labbtr /mnt/btr
+
+  5. A subvolume — it looks like a folder, but it can be snapshotted on its own:
+
+        sudo btrfs subvolume create /mnt/btr/data
+
+  6. Put a file in it:
+
+        echo "btrfs version 1" | sudo tee /mnt/btr/data/note.txt
+
+  7. A read-only (-r) snapshot of it:
+
+        sudo btrfs subvolume snapshot -r /mnt/btr/data /mnt/btr/data-snap1
+
+  8. The subvolumes:
+
+        sudo btrfs subvolume list /mnt/btr
+
+  9. Change the file:
+
+        echo "btrfs version 2" | sudo tee /mnt/btr/data/note.txt
+
+ 10. The snapshot kept the old version:
+
+        cat /mnt/btr/data-snap1/note.txt
+
+ 11. For every boot, add to /etc/fstab:
+
+        sudoedit /etc/fstab
+
+        LABEL=labbtr  /mnt/btr  btrfs  defaults,nofail  0  0
+
+ 12. Tell systemd, and check fstab:
+
+        sudo systemctl daemon-reload
+
+ 13.    sudo findmnt --verify
+
+On Rocky/Alma: Red Hat dropped Btrfs from its kernel — use XFS (their default filesystem) with LVM, or ZFS.
+'''
+hint = "mkfs.btrfs -L labbtr on virtio-spare-part3, mount on /mnt/btr, subvolume create /mnt/btr/data, snapshot -r to /mnt/btr/data-snap1, and the fstab line with LABEL=labbtr."
+solution = '''
+sudo mkfs.btrfs -L labbtr /dev/disk/by-id/virtio-spare-part3
+sudo mkdir -p /mnt/btr && sudo mount LABEL=labbtr /mnt/btr
+sudo btrfs subvolume create /mnt/btr/data
+echo "btrfs version 1" | sudo tee /mnt/btr/data/note.txt
+sudo btrfs subvolume snapshot -r /mnt/btr/data /mnt/btr/data-snap1
+echo "LABEL=labbtr  /mnt/btr  btrfs  defaults,nofail  0  0" | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload
+'''
+done = "Btrfs: subvolumes and instant snapshots, mounted by LABEL. Same ideas as ZFS, built into the kernel."
+[[exercise.check]]
+vm = "server"
+run = "test \"$(findmnt -n -o FSTYPE /mnt/btr)\" = btrfs && btrfs subvolume list /mnt/btr | grep -q ' path data$' && btrfs subvolume list /mnt/btr | grep -q ' path data-snap1$' && grep -Eq '^LABEL=labbtr[[:space:]]+/mnt/btr' /etc/fstab"
+says = "/mnt/btr has the subvolume data, its snapshot, and an fstab line"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "\"Our reports in /data are gone!\""
+where = "server"
+intro = '''
+After last night's restart, the team says /data/reports — where the quarterly report lives — is empty. Nobody
+deleted anything. Find out where the report went and get it back, so it's in /data/reports again, and make sure
+it'll still be there after the next restart. (Something on the server was changed when you started this
+exercise.)
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+Where to start:
+
+  • What's there?
+
+        ls -la /data /data/reports
+
+  • Is /data really the disk you set up — or just an empty folder on the system disk?
+
+        findmnt /data
+
+        df -h /data
+
+  • Ask fstab to mount it, and read the error:
+
+        sudo mount -a
+
+  • Compare what fstab asks for with what the disk really is:
+
+        sudo blkid /dev/disk/by-id/virtio-spare-part1
+
+        grep /data /etc/fstab
+'''
+hint = "/data isn't mounted: fstab names a UUID no disk has (one character is wrong). Fix the UUID in /etc/fstab (blkid shows the real one), sudo systemctl daemon-reload, sudo mount -a."
+solution = '''
+findmnt /data                                    # nothing: /data is just a folder on the system disk
+sudo mount -a                                    # can't find UUID=…
+sudoedit /etc/fstab                              # put the real UUID (sudo blkid …-part1) on the /data line
+sudo systemctl daemon-reload
+sudo mount -a
+ls /data/reports
+'''
+done = "When a mount fails (nofail keeps the boot going), programs write into the empty folder underneath, and the real data seems gone. findmnt, mount -a and blkid show it."
+[exercise.break]
+server = '''
+P=/dev/disk/by-id/virtio-spare-part1
+U=$(blkid -s UUID -o value $P) || exit 1
+grep -q "^UUID=$U[[:space:]]" /etc/fstab || { echo "/etc/fstab has no UUID=… line for /data (the fstab exercise)."; exit 1; }
+findmnt -n /data >/dev/null || mount $P /data
+mkdir -p /data/reports
+echo "Q4 report: all fine" > /data/reports/q4-report.txt
+chown -R lab:lab /data/reports
+umount /data || { echo "/data is in use — cd ~ in your terminals, then start the exercise again."; exit 1; }
+case "$U" in *0) W="${U%?}1" ;; *) W="${U%?}0" ;; esac
+sed -i "s|^UUID=$U\([[:space:]]\)|UUID=$W\1|" /etc/fstab
+systemctl daemon-reload
+mkdir -p /data/reports
+chown lab:lab /data /data/reports
+'''
+[exercise.undo]
+server = '''
+P=/dev/disk/by-id/virtio-spare-part1
+U=$(blkid -s UUID -o value $P)
+sed -i "s|^UUID=[0-9a-f-]*\([[:space:]][[:space:]]*/data[[:space:]]\)|UUID=$U\1|" /etc/fstab
+systemctl daemon-reload
+findmnt -n /data >/dev/null || mount /data
+'''
+[[exercise.check]]
+vm = "server"
+run = "test \"$(findmnt -n -o SOURCE /data)\" = \"$(readlink -f /dev/disk/by-id/virtio-spare-part1)\" && grep -q 'Q4 report' /data/reports/q4-report.txt"
+says = "the disk is mounted on /data again, with the report"
+[[exercise.check]]
+vm = "server"
+run = "U=$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1) && grep -Eq \"^UUID=$U[[:space:]]+/data[[:space:]]\" /etc/fstab && findmnt --verify >/dev/null 2>&1"
+says = "fstab has the right UUID, so it survives the next restart"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 7, or getting back on track.
+[catchup]
+server = '''
+set -e
+test -e /dev/disk/by-id/virtio-spare4 || { echo "The server has no extra disks: rebuild it (Lab VMs › rebuild server), then catch up again."; exit 1; }
+export DEBIAN_FRONTEND=noninteractive
+A="apt-get -o DPkg::Lock::Timeout=300 install -y -qq"
+D=/dev/disk/by-id/virtio-spare
+if [ ! -e ${D}-part3 ]; then
+    parted -s $D mklabel gpt mkpart data ext4 1MiB 700MiB mkpart lvm 700MiB 1400MiB mkpart btrfs 1400MiB 100%
+    udevadm settle
+fi
+blkid ${D}-part1 >/dev/null 2>&1 || mkfs.ext4 -q -L data ${D}-part1
+mkdir -p /data
+U=$(blkid -s UUID -o value ${D}-part1)
+sed -i '\|[[:space:]]/data[[:space:]]|d' /etc/fstab
+echo "UUID=$U  /data  ext4  defaults,nofail  0  2" >> /etc/fstab
+[ -e /swapfile ] || { fallocate -l 256M /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; }
+swapon --show=NAME --noheadings | grep -qx /swapfile || swapon /swapfile
+grep -q '^/swapfile' /etc/fstab || echo "/swapfile  none  swap  sw  0  0" >> /etc/fstab
+vgs labvg >/dev/null 2>&1 || { pvcreate -q -y -ff ${D}-part2; vgcreate -q labvg ${D}-part2; }
+lvs labvg/web >/dev/null 2>&1 || { lvcreate -q -y -W y -L 500M -n web labvg; mkfs.ext4 -q /dev/labvg/web; }
+mkdir -p /srv/lvweb
+grep -q '^/dev/labvg/web' /etc/fstab || echo "/dev/labvg/web  /srv/lvweb  ext4  defaults,nofail  0  2" >> /etc/fstab
+command -v mkfs.btrfs >/dev/null || $A btrfs-progs
+blkid -s TYPE -o value ${D}-part3 2>/dev/null | grep -q btrfs || mkfs.btrfs -q -f -L labbtr ${D}-part3
+mkdir -p /mnt/btr
+grep -q '^LABEL=labbtr' /etc/fstab || echo "LABEL=labbtr  /mnt/btr  btrfs  defaults,nofail  0  0" >> /etc/fstab
+systemctl daemon-reload
+mount -a
+s=$(lvs --noheadings --units m -o lv_size labvg/web | tr -d ' m' | cut -d. -f1)
+[ "$s" -ge 480 ] || lvextend -q -r -L 500M /dev/labvg/web
+chown lab:lab /data
+[ -e /data/hello.txt ] || { echo "on the new disk" > /data/hello.txt; chown lab:lab /data/hello.txt; }
+[ -d /mnt/btr/data ] || btrfs subvolume create /mnt/btr/data >/dev/null
+[ -e /mnt/btr/data/note.txt ] || echo "btrfs version 1" > /mnt/btr/data/note.txt
+[ -d /mnt/btr/data-snap1 ] || btrfs subvolume snapshot -r /mnt/btr/data /mnt/btr/data-snap1 >/dev/null
+command -v zpool >/dev/null || $A zfsutils-linux
+zpool list tank >/dev/null 2>&1 || zpool create -f tank mirror /dev/disk/by-id/virtio-spare2 /dev/disk/by-id/virtio-spare4
+zfs set compression=lz4 tank
+zfs list tank/projects >/dev/null 2>&1 || zfs create tank/projects
+chown lab:lab /tank/projects
+[ -e /tank/projects/plan.txt ] || { echo "version 1" > /tank/projects/plan.txt; chown lab:lab /tank/projects/plan.txt; }
+zfs list tank/projects@before >/dev/null 2>&1 || zfs snapshot tank/projects@before
+P=/home/lab/practice; mkdir -p $P
+lsblk -o NAME,SIZE,TYPE,SERIAL > $P/disks.txt
+zfs list -t snapshot > $P/snapshots.txt
+chown -R lab:lab $P
+'''

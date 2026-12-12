@@ -98,13 +98,13 @@ must be able to read it) so they're downloaded once:
 | 2 | **Files, text and the shell** — history, variables, quotes and exit codes, find, grep, redirection and pipes, nano and a first taste of vim, links, archives and a restore test. 💥 *"The website is down!"* | about 2 h |
 | 3 | **vi and vim** — modes, moving around, delete/copy/change/undo, search and replace, visual blocks, several files, sudoedit and your own .vimrc. 💥 *"My SSH connection dropped in the middle of an edit!"* | 1–2 h |
 | 4 | **Software & services** — packages (search, install, remove, hold), repositories and updates, systemctl, journalctl, changing settings safely (test + reload), your own systemd service. 💥 *"The website died after someone changed a setting!"* | 1–2 h |
-| 5 | Users & security — sudo, password rules, SSH keys, safer SSH, AppArmor and SELinux | coming |
-| 6 | Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, datasets, snapshots) and Btrfs | coming |
-| 7 | Networking — addresses and routes, machine names, DNS, ports, the firewall, troubleshooting | coming |
-| 8 | Processes & scheduling — ps/top, signals, cron and timers | coming |
-| 9 | Scripting & backups — bash scripts, the 3-2-1 rule, rsync, restic to the other machine, ZFS send/receive, a scheduled backup, and restore tests | coming |
-| 10 | Running a web server — nginx, HTTPS, logs, fixing 403s and 502s | coming |
-| 11 | Capstone — a server with several problems at once | coming |
+| 5 | **Users & security** — narrow sudo rules with visudo, password ageing and locked accounts, SSH keys, a safer sshd, who logged in, setuid files and AppArmor. 💥 *"My SSH key stopped working!"* | 1–2 h |
+| 6 | **Storage** — disks and stable names, partitions, filesystems, fstab by UUID, swap, LVM (grow a live volume), a ZFS mirror with snapshots, scrub and a disk replacement, Btrfs subvolumes. 💥 *"Our reports in /data are gone!"* | about 3 h |
+| 7 | **Networking** — addresses and routes, names and /etc/hosts, DNS with netplan try, listening ports, a ufw firewall, the troubleshooting ladder. 💥 *"The client can't reach the website!"* | 1–2 h |
+| 8 | **Processes & scheduling** — ps and top, signals and nice, jobs and tmux, cron, systemd timers, what fills a disk. 💥 *"The server is crawling — and it keeps coming back!"* | 1–2 h |
+| 9 | **Scripting & backups** — bash scripts (if, for, exit codes, set -euo pipefail, shellcheck), the 3-2-1 rule, rsync, restic, ZFS send/receive, a nightly backup on a timer, restore tests. 💥 *"Last week's backup is missing!"* | about 2 h |
+| 10 | **Web server** — a second site chosen by name, logs with awk, HTTPS, fixing 403s and 502s, nginx in front of an app. 💥 *"Half the shop is broken!"* | 1–2 h |
+| 11 | **Capstone** — a health-check script for the whole server, then seven problems at once (two without a ticket). | 1–2 h |
 
 Want to write a module? The format is in [modules/README.md](modules/README.md).
 
@@ -118,6 +118,19 @@ module files, the lab scripts, the image cache, installing and removing modules,
 CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
+
+### 2026.12.12.3
+- **All 11 modules are written** — a first full version to work from. New: 5 Users & security, 6 Storage,
+  7 Networking, 8 Processes & scheduling, 9 Scripting & backups, 10 Web server, 11 Capstone. Each has its
+  exercises, checks on the result, a break-fix and a catch-up. None of 4–11 has been run on the lab VMs yet:
+  expect fixes after the first real run.
+- **The server gets three more small disks** (1 GB each, serials spare2–spare4) for the Storage module's ZFS
+  mirror and disk replacement. Labs built before this version: rebuild the server (Lab VMs), then catch up —
+  Module 6 says so if the disks are missing.
+- The checks and catch-ups now run from a temporary file on the VM, with no input: a command in them that
+  reads input (ssh, a "Wipe it? [y/n]" question) can no longer swallow the rest of the script.
+- A module's catch-up can now say which VM goes first (Modules 5 and 9 do the client first: keys are copied
+  while the other side still accepts a password, then SSH is hardened).
 
 ### 2026.12.12.2
 - **Module 4 — Software & services (new).** Packages in depth (apt search/show, dpkg -L/-S, remove, holds),

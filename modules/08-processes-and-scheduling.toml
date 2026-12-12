@@ -1,0 +1,527 @@
+# learn-linux-101 — Module 8. The format is explained in modules/README.md.
+id = "08-processes-and-scheduling"
+number = 8
+title = "Processes and scheduling: ps, top, signals, jobs, tmux, cron and timers"
+time = "1–2 hours"
+about = "ps and top, signals and priorities, background jobs and tmux, cron, systemd timers, and finding what fills a disk."
+intro = '''
+Every running program is a PROCESS, with a number (its PID), an owner and a parent. In this module you'll see
+what's running and what it costs, stop programs politely or by force, run things in the background and keep
+them running after you log out, and make the server do jobs on a schedule — with cron and with systemd timers.
+At the end something is eating the server's CPU, and it keeps coming back.
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: list processes and read top, send signals, change priorities, use background jobs, nohup and tmux,
+schedule jobs with cron and with systemd timers, and find what fills a disk — and you've tracked a runaway
+process back to the timer that kept restarting it. Module 9 turns all of this into scripts and backups.
+'''
+
+[[exercise]]
+id = "processes"
+title = "What's running?"
+where = "server"
+intro = '''
+ps takes a snapshot of the processes; top shows them live, busiest first. Every process has a PARENT (the
+process that started it) — systemd, PID 1, is the ancestor of them all.
+
+LOAD AVERAGE (in top and uptime): how many processes wanted the CPU (or were waiting for the disk), on average over the last 1, 5 and 15
+minutes. Compare it with the number of CPUs: below that, the machine keeps up.
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+  1. Every process, with its owner, CPU and memory use:
+
+        ps aux
+
+  2. As a family tree — who started whom:
+
+        ps -ef --forest
+
+     Find nginx: one "master" process run by root, and "worker" processes run by www-data.
+
+  3. Just the PIDs of a program, with -a for the full command:
+
+        pgrep -a nginx
+
+  4. How busy — the three load averages:
+
+        uptime
+
+  5. And how many CPUs:
+
+        nproc
+
+  6. Live. top's keys: P = sort by CPU, M = by memory, 1 = each CPU separately, q = quit.
+
+        top
+
+  7. Save the family tree:
+
+        ps -ef --forest > processes.txt
+'''
+hint = "ps -ef --forest > ~/practice/processes.txt"
+solution = '''
+cd ~/practice
+ps -ef --forest > processes.txt
+'''
+done = "ps aux and ps -ef --forest for a snapshot, pgrep to find one program, top to watch; load average vs nproc tells you if the machine keeps up."
+[[exercise.check]]
+vm = "server"
+run = "grep -q 'nginx: master' /home/lab/practice/processes.txt && grep -q 'nginx: worker' /home/lab/practice/processes.txt"
+says = "~/practice/processes.txt shows nginx's processes"
+
+[[exercise]]
+id = "signals"
+title = "Signals and priorities"
+where = "server"
+intro = '''
+You stop a process by sending it a SIGNAL:
+  • TERM (15, what kill sends by default): "please stop" — the program can tidy up first.
+  • KILL (9): the kernel ends it at once, no tidying. Only when TERM doesn't work.
+  • HUP (1): many services take it as "read your settings again" (that's what a reload often is).
+
+Every process also has a NICE value, from -20 (greediest) to 19 (nicest): how willingly it gives the CPU to
+others. Anyone can make their own process nicer; only root can make one greedier.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Start a program in the background — the & at the end gives you your prompt back at once:
+
+        sleep 600 &
+
+     bash prints its job number and PID, e.g. [1] 12345.
+
+  2. $! holds the PID of the last background program:
+
+        echo $!
+
+  3. Ask it to stop (TERM):
+
+        kill $!
+
+  4. Gone? pgrep prints nothing and returns 1 when nothing matches:
+
+        pgrep -a sleep
+
+  5. Start one at a low priority (nice 10):
+
+        nice -n 10 sleep 99999 &
+
+  6. Its nice value (NI). -o picks the columns, -C picks processes by command name:
+
+        ps -o pid,ni,cmd -C sleep
+
+  7. Make it even nicer — 19 is the lowest priority there is:
+
+        renice -n 19 -p $!
+
+  8. Check:
+
+        ps -o pid,ni,cmd -C sleep
+
+     Leave this one running — the check looks for it.
+
+  9. pkill sends a signal by NAME instead of PID. Start two more:
+
+        sleep 700 &
+
+ 10. And another:
+
+        sleep 701 &
+
+ 11. Stop both at once. -f matches the whole command line; 'sleep 70' matches both, but not your sleep 99999:
+
+        pkill -f 'sleep 70'
+
+When the server runs out of memory, the kernel's OOM ("out of memory") killer picks a process and sends it
+KILL. If a service died with no error of its own: sudo journalctl -k | grep -i oom
+'''
+hint = "A sleep 99999 started by lab must still run, with nice 19: nice -n 10 sleep 99999 &, then renice -n 19 -p PID."
+solution = '''
+nohup nice -n 19 sleep 99999 >/dev/null 2>&1 &
+'''
+done = "kill sends TERM (polite), kill -9 KILL (forced), pkill by name; nice and renice set how willingly a process shares the CPU."
+[[exercise.check]]
+vm = "server"
+run = "ps -u lab -o ni=,args= | grep -Eq '^ *19 sleep 99999$'"
+says = "your sleep 99999 runs at nice 19"
+
+[[exercise]]
+id = "jobs"
+title = "Jobs, nohup and tmux"
+where = "server"
+intro = '''
+A program you start belongs to your terminal. Close the terminal — or lose the SSH connection — and it gets a
+HUP signal and usually dies. Three ways to deal with that:
+  • job control: Ctrl+Z pauses a program, bg lets it run on in the background, fg brings it back;
+  • nohup: start it so it ignores the HUP;
+  • tmux: a terminal that keeps running on the SERVER. You detach from it, log out, log back in and attach
+    again — everything is still there. Admins run every long job inside tmux.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+── Job control ───────────────────────────────────────────────────────────────
+
+  1. Start something that takes a while, in the foreground:
+
+        sleep 300
+
+  2. Press Ctrl+Z. bash says "Stopped" — paused, not ended.
+
+  3. Your jobs:
+
+        jobs
+
+  4. Let it run on in the background:
+
+        bg
+
+  5. Bring it back to the foreground:
+
+        fg
+
+  6. Stop it: Ctrl+C.
+
+── tmux ──────────────────────────────────────────────────────────────────────
+
+  7. Is tmux there? (if not: sudo apt install tmux)
+
+        tmux -V
+
+  8. A new tmux session called work:
+
+        tmux new -s work
+
+     A green bar at the bottom: you're inside tmux.
+
+  9. Run something long in it:
+
+        top
+
+ 10. DETACH: press Ctrl+B, let go, then press d. You're back outside; top keeps running in there.
+
+ 11. The sessions:
+
+        tmux ls
+
+ 12. You could log out now and come back tomorrow. Attach again:
+
+        tmux attach -t work
+
+ 13. top is still running. Quit top (q), then detach again (Ctrl+B, then d) — leave the session there.
+
+nohup, for one command:  nohup COMMAND > out.log 2>&1 &  — it keeps running when you log out.
+'''
+hint = "tmux new -s work, then detach with Ctrl+B followed by d. tmux ls should list work."
+solution = '''
+tmux new -d -s work
+'''
+done = "Ctrl+Z, bg, fg for jobs in this terminal; nohup for one command; tmux for anything that must survive a lost connection."
+[[exercise.check]]
+vm = "server"
+run = "runuser -u lab -- tmux has-session -t work 2>/dev/null"
+says = "lab has a tmux session called work"
+
+[[exercise]]
+id = "cron"
+title = "cron: jobs on a schedule"
+where = "server"
+intro = '''
+cron runs commands at set times. Each user has a CRONTAB — a list of jobs — edited with crontab -e. A line is
+five time fields, then the command:
+
+    minute  hour  day-of-month  month  day-of-week   command
+    */5     *     *             *      *             every 5 minutes
+    30      2     *             *      1-5           at 02:30, Monday to Friday
+    0       0     1             *      *             at midnight on the 1st of every month
+
+cron runs with almost no settings — no PATH like yours, no current folder — so use full paths, and send the
+output to a file (otherwise it's lost).
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Your crontab now:
+
+        crontab -l
+
+     → "no crontab for lab".
+
+  2. Edit it. It opens in EDITOR — vim, since module 3. (The first time some systems ask you to choose an
+     editor.)
+
+        crontab -e
+
+  3. At the end, add a job that runs every minute and writes the time into a file:
+
+        * * * * * date >> /home/lab/practice/cron.log
+
+     Save and quit: "installing new crontab".
+
+  4. Check:
+
+        crontab -l
+
+  5. Wait a minute, then:
+
+        cat ~/practice/cron.log
+
+     One line per minute. Every minute is too often for a real job — change it to every 5 minutes
+     (crontab -e, */5 instead of the first *).
+
+  6. System jobs, from packages, live in files:
+
+        ls /etc/cron.d /etc/cron.daily
+'''
+hint = "crontab -e, a line like  * * * * * date >> /home/lab/practice/cron.log  — full path, and >> to add to the file. Wait a minute for the first line."
+solution = '''
+( crontab -l 2>/dev/null; echo '*/5 * * * * date >> /home/lab/practice/cron.log' ) | crontab -
+'''
+done = "crontab -e for your own jobs: five time fields and a command, full paths, output into a file."
+[[exercise.check]]
+vm = "server"
+run = "crontab -l -u lab 2>/dev/null | grep -v '^#' | grep -q 'cron.log' && test -s /home/lab/practice/cron.log"
+says = "lab's crontab writes into ~/practice/cron.log — and it has run"
+
+[[exercise]]
+id = "timers"
+title = "systemd timers"
+where = "server"
+intro = '''
+The modern alternative to cron: a TIMER unit starts a SERVICE unit on a schedule. More typing than one cron line,
+but you get what services have — the output in the journal, systemctl status shows the last run and whether it
+worked, Persistent=true runs a job that was missed while the machine was off, and dependencies.
+
+You'll make a report of the disks' free space every 5 minutes: lab-report.service does the work once,
+lab-report.timer starts it.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. The service — Type=oneshot means "run, finish, done" instead of running all the time:
+
+        sudoedit /etc/systemd/system/lab-report.service
+
+     Type (from the left edge):
+
+        [Unit]
+        Description=Write a disk space report
+
+        [Service]
+        Type=oneshot
+        ExecStart=/bin/sh -c 'df -h > /var/log/lab-report.txt'
+
+  2. The timer:
+
+        sudoedit /etc/systemd/system/lab-report.timer
+
+        [Unit]
+        Description=Disk space report every 5 minutes
+
+        [Timer]
+        OnCalendar=*:0/5
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+
+  3. What does *:0/5 mean? systemd tells you, with the next time it will fire:
+
+        systemd-analyze calendar '*:0/5'
+
+  4. Read the new units:
+
+        sudo systemctl daemon-reload
+
+  5. Switch the TIMER on (not the service — the timer starts it):
+
+        sudo systemctl enable --now lab-report.timer
+
+  6. All timers, with when they run next:
+
+        systemctl list-timers
+
+  7. Don't want to wait? Run the service by hand once:
+
+        sudo systemctl start lab-report.service
+
+  8. The result:
+
+        cat /var/log/lab-report.txt
+
+  9. The service's last run (its log lines would need sudo — lab isn't in adm):
+
+        systemctl status lab-report.service
+
+     → "inactive (dead)" with status=0/SUCCESS: a oneshot that finished well.
+'''
+hint = "Both files in /etc/systemd/system/, then daemon-reload and sudo systemctl enable --now lab-report.timer. Start lab-report.service once to get the report."
+solution = '''
+printf '[Unit]\nDescription=Write a disk space report\n\n[Service]\nType=oneshot\nExecStart=/bin/sh -c '"'"'df -h > /var/log/lab-report.txt'"'"'\n' | sudo tee /etc/systemd/system/lab-report.service
+printf '[Unit]\nDescription=Disk space report every 5 minutes\n\n[Timer]\nOnCalendar=*:0/5\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' | sudo tee /etc/systemd/system/lab-report.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now lab-report.timer
+sudo systemctl start lab-report.service
+'''
+done = "A .timer starts a .service on a schedule; systemd-analyze calendar tests the schedule, list-timers shows what's next, the journal keeps the output."
+[[exercise.check]]
+vm = "server"
+run = "systemctl is-enabled --quiet lab-report.timer && systemctl is-active --quiet lab-report.timer && test -s /var/log/lab-report.txt"
+says = "lab-report.timer is on, and the report has been written"
+
+[[exercise]]
+id = "disk-hogs"
+title = "What's filling the disk?"
+where = "server"
+intro = '''
+"The disk is full" is one of the commonest server problems — usually a log or a forgotten file. Two tricks
+find it: du sorted by size, and lsof for the sneaky case: a file that was DELETED while a program still had it
+open. Its space isn't freed until that program closes it — so df says full, and du can't find it.
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+  1. The biggest folders, one level below / (-x = this filesystem only, -d 1 = one level deep), sorted by
+     size (sort -h understands K, M and G):
+
+        sudo du -xh -d 1 / 2>/dev/null | sort -h
+
+  2. Save the five biggest:
+
+        sudo du -xh -d 1 / 2>/dev/null | sort -h | tail -n 5 > biggest.txt
+
+  3. Files over 50 MB anywhere on this filesystem:
+
+        sudo find / -xdev -type f -size +50M 2>/dev/null
+
+── The deleted-but-open file ─────────────────────────────────────────────────
+
+  4. Make a 500 MB file. dd copies data: if= from (/dev/zero, endless zeros), of= to, bs= block size,
+     count= how many blocks:
+
+        dd if=/dev/zero of=big.bin bs=1M count=500
+
+  5. Keep it open with a program in the background:
+
+        tail -f big.bin > /dev/null &
+
+  6. Delete it:
+
+        rm big.bin
+
+  7. Is the space back? (-m = in MB, so the change shows)
+
+        df -m /
+
+     No: tail still holds it.
+
+  8. lsof +L1 lists open files that have no name left:
+
+        sudo lsof +L1
+
+  9. Stop the program that holds it ($! = the last program you started in the background — tail):
+
+        kill $!
+
+ 10. Now it's freed:
+
+        df -m /
+'''
+hint = "sudo du -xh -d 1 / 2>/dev/null | sort -h | tail -n 5 > ~/practice/biggest.txt"
+solution = '''
+cd ~/practice
+sudo du -xh -d 1 / 2>/dev/null | sort -h | tail -n 5 > biggest.txt
+'''
+done = "du | sort -h finds the big folders, find -size the big files, lsof +L1 the deleted files still held open."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/practice/biggest.txt; test \"$(grep -c '/' $f)\" -ge 3 && grep -q '/usr' $f"
+says = "~/practice/biggest.txt lists the biggest folders"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "\"The server is crawling — and it keeps coming back!\""
+where = "server"
+intro = '''
+Since this morning the server is slow. A colleague found a process using all of a CPU and killed it — and a
+minute later it was back. Find out what it is, what keeps starting it, and stop it for good (it isn't needed).
+(Something on the server was set up when you started this exercise.)
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+Where to start:
+
+  • What's busy? (P sorts by CPU; note the PID; q quits)
+
+        top
+
+  • Which unit does a process belong to? systemctl status takes a PID too:
+
+        systemctl status PID
+
+  • "TriggeredBy:" — what starts that service?
+
+  • Killing the process, or even stopping the service, isn't enough if something starts it again.
+'''
+hint = "systemctl status PID shows lab-indexer.service, TriggeredBy lab-indexer.timer. sudo systemctl disable --now lab-indexer.timer, then sudo systemctl stop lab-indexer.service."
+solution = '''
+top                                              # a process at ~100% CPU
+systemctl status PID                             # lab-indexer.service, TriggeredBy: lab-indexer.timer
+sudo systemctl disable --now lab-indexer.timer
+sudo systemctl stop lab-indexer.service
+'''
+done = "A process that comes back has a parent that restarts it — here a timer. systemctl status PID leads from the process to its unit, and the unit to what triggers it."
+[exercise.break]
+server = '''
+printf '#!/bin/bash\n# "indexes" nothing, forever\nwhile :; do :; done\n' > /usr/local/bin/lab-indexer
+chmod 755 /usr/local/bin/lab-indexer
+printf '[Unit]\nDescription=Lab file indexer\n\n[Service]\nExecStart=/usr/local/bin/lab-indexer\n' > /etc/systemd/system/lab-indexer.service
+printf '[Unit]\nDescription=Start the lab indexer every minute\n\n[Timer]\nOnCalendar=minutely\n\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/lab-indexer.timer
+systemctl daemon-reload
+systemctl enable --now lab-indexer.timer
+systemctl start lab-indexer.service
+'''
+[exercise.undo]
+server = '''
+systemctl disable --now lab-indexer.timer 2>/dev/null || true
+systemctl stop lab-indexer.service 2>/dev/null || true
+'''
+[[exercise.check]]
+vm = "server"
+run = "! systemctl is-enabled --quiet lab-indexer.timer 2>/dev/null && ! systemctl is-active --quiet lab-indexer.timer"
+says = "the timer is off, and won't start at boot"
+[[exercise.check]]
+vm = "server"
+run = "! systemctl is-active --quiet lab-indexer.service && ! pgrep -f /usr/local/bin/lab-indexer >/dev/null"
+says = "the indexer isn't running"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 9, or getting back on track.
+[catchup]
+server = '''
+set -e
+systemctl disable --now lab-indexer.timer 2>/dev/null || true
+systemctl stop lab-indexer.service 2>/dev/null || true
+P=/home/lab/practice; mkdir -p $P
+ps -ef --forest > $P/processes.txt
+du -xh -d 1 / 2>/dev/null | sort -h | tail -n 5 > $P/biggest.txt || true
+chown -R lab:lab $P
+ps -u lab -o args= | grep -qx 'sleep 99999' || runuser -u lab -- bash -c 'nohup nice -n 19 sleep 99999 >/dev/null 2>&1 &'
+command -v tmux >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq tmux
+runuser -u lab -- tmux has-session -t work 2>/dev/null || runuser -l lab -c 'tmux new -d -s work'
+crontab -l -u lab 2>/dev/null | grep -q cron.log || { (crontab -l -u lab 2>/dev/null || true; echo '*/5 * * * * date >> /home/lab/practice/cron.log') | crontab -u lab -; }
+[ -s $P/cron.log ] || { date > $P/cron.log; chown lab:lab $P/cron.log; }
+printf '[Unit]\nDescription=Write a disk space report\n\n[Service]\nType=oneshot\nExecStart=/bin/sh -c '"'"'df -h > /var/log/lab-report.txt'"'"'\n' > /etc/systemd/system/lab-report.service
+printf '[Unit]\nDescription=Disk space report every 5 minutes\n\n[Timer]\nOnCalendar=*:0/5\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/lab-report.timer
+systemctl daemon-reload
+systemctl enable --now lab-report.timer
+systemctl start lab-report.service
+'''

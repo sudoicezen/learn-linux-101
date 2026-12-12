@@ -159,13 +159,21 @@ build_vm() {   # name, mac byte
     fi
     echo ">>> ll-$n"
     [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true   # a new VM, a new host key
-    disk_rm "ll-$n"; disk_rm "ll-$n-data1"
+    disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done
     disk_root "ll-$n" 15 "$BASE" || { echo "Couldn't make ll-$n's disk in $STORE."; exit 1; }
     disk_data "ll-$n-data1" 2 || { echo "Couldn't make ll-$n's spare disk."; exit 1; }
+    # the server gets three more small disks for the storage module (a ZFS mirror, and a disk to replace)
+    local extra=()
+    if [ "$n" = server ]; then
+        for i in 2 3 4; do
+            disk_data "ll-$n-data$i" 1 || { echo "Couldn't make ll-$n's spare disk $i."; exit 1; }
+            extra+=(--disk "path=$(disk_path "ll-$n-data$i"),bus=virtio,serial=spare$i,$(disk_opts)")
+        done
+    fi
     sed -e "s|%%PUBKEY%%|$PUB|" -e "s|%%PW%%|$PW|g" "user-data-$n.yaml" > "/tmp/ll101-$n.yaml"
     virt-install --connect qemu:///system --name "ll-$n" --memory @@RAM@@ --vcpus 2 --import \
         --disk "path=$(disk_path "ll-$n"),bus=virtio,$(disk_opts)" \
-        --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" \
+        --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" "${extra[@]}" \
         --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo "$OSI" \
         --cloud-init "user-data=/tmp/ll101-$n.yaml" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole
     rm -f "/tmp/ll101-$n.yaml"
@@ -215,7 +223,7 @@ done
 for n in ${ONLY:-$VMS}; do
     $VIRSH destroy "ll-$n" >/dev/null 2>&1 || true
     $VIRSH undefine "ll-$n" --snapshots-metadata --nvram >/dev/null 2>&1 || $VIRSH undefine "ll-$n" >/dev/null 2>&1 || true
-    disk_rm "ll-$n"; disk_rm "ll-$n-data1"
+    disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done
     [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true
     echo "removed ll-$n"
 done

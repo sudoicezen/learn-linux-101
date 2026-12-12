@@ -20,6 +20,9 @@ def module_problems(m: dict) -> list[str]:
                 out.append(f"exercise '{e.get('id')}': a check needs vm (server/client), run and says")
         if e.get("kind") == "breakfix" and not (e.get("break") and e.get("undo")):
             out.append(f"exercise '{e.get('id')}': a break-fix needs 'break' and 'undo'")
+    order = (m.get("catchup") or {}).get("order")
+    if order is not None and (not isinstance(order, list) or any(v not in VMS for v in order)):
+        out.append("catchup.order must list VMs (server, client)")
     return out
 
 

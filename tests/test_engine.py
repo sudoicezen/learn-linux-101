@@ -29,6 +29,8 @@ def test_lab_scripts(kind, where, image):
     assert "%%PUBKEY%%" in files["user-data-server.yaml"] and "%%PW%%" in files["user-data-server.yaml"]
     assert 's|%%PUBKEY%%|$PUB|' in up and 's|%%PW%%|$PW|g' in up            # filled in when each VM is made
     assert "server|client" in files["lab-down.sh"]                           # one VM can be removed (rebuild)
+    assert "serial=spare$i" in up and 'disk_data "ll-$n-data$i" 1' in up    # the server's extra disks (storage)
+    assert 'for i in 1 2 3 4; do disk_rm "ll-$n-data$i"' in files["lab-down.sh"]
 
 
 def test_parse_sums_formats():
@@ -177,3 +179,23 @@ def test_split_gives_back_the_pieces(tmp_path):
     shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
     r = subprocess.run(["python3", str(copy / "tools" / "build.py"), "--split"], capture_output=True, text=True)
     assert r.returncode == 0 and "0 piece(s) changed" in r.stdout, r.stdout + r.stderr
+
+
+def test_catch_up_runs_in_the_modules_order(monkeypatch):
+    """A module may run its client catch-up before the server's (Module 5: keys first, then SSH hardening)."""
+    calls = []
+    monkeypatch.setattr(LL, "run_on", lambda vm, script, cfg=None, timeout=60: calls.append((vm, script)) or (0, ""))
+    mods = [{"number": 1, "catchup": {"server": "a", "client": "b"}},
+            {"number": 5, "catchup": {"order": ["client", "server"], "server": "c", "client": "d"}}]
+    assert LL.catch_up(mods, {}, say=lambda *_: None)[0]
+    assert calls == [("server", "a"), ("client", "b"), ("client", "d"), ("server", "c")]
+    assert LL.module_problems({"id": "x", "number": 9, "title": "t", "time": "1", "intro": "i", "exercise": [],
+                               "catchup": {"order": ["nope"]}})
+
+
+def test_remote_runner_keeps_the_script_whole():
+    """A command in a module's script that reads stdin (ssh, a prompt) mustn't eat the rest of the script."""
+    inner = LL.REMOTE_RUNNER.removeprefix("sudo ")
+    r = subprocess.run(["bash", "-c", inner], input="cat > /dev/null\necho still here\nexit 3\n",
+                       text=True, capture_output=True)
+    assert r.stdout.strip() == "still here" and r.returncode == 3

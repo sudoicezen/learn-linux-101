@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.12.2"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.12.3"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -379,6 +379,9 @@ def module_problems(m: dict) -> list[str]:
                 out.append(f"exercise '{e.get('id')}': a check needs vm (server/client), run and says")
         if e.get("kind") == "breakfix" and not (e.get("break") and e.get("undo")):
             out.append(f"exercise '{e.get('id')}': a break-fix needs 'break' and 'undo'")
+    order = (m.get("catchup") or {}).get("order")
+    if order is not None and (not isinstance(order, list) or any(v not in VMS for v in order)):
+        out.append("catchup.order must list VMs (server, client)")
     return out
 
 
@@ -966,13 +969,21 @@ build_vm() {   # name, mac byte
     fi
     echo ">>> ll-$n"
     [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true   # a new VM, a new host key
-    disk_rm "ll-$n"; disk_rm "ll-$n-data1"
+    disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done
     disk_root "ll-$n" 15 "$BASE" || { echo "Couldn't make ll-$n's disk in $STORE."; exit 1; }
     disk_data "ll-$n-data1" 2 || { echo "Couldn't make ll-$n's spare disk."; exit 1; }
+    # the server gets three more small disks for the storage module (a ZFS mirror, and a disk to replace)
+    local extra=()
+    if [ "$n" = server ]; then
+        for i in 2 3 4; do
+            disk_data "ll-$n-data$i" 1 || { echo "Couldn't make ll-$n's spare disk $i."; exit 1; }
+            extra+=(--disk "path=$(disk_path "ll-$n-data$i"),bus=virtio,serial=spare$i,$(disk_opts)")
+        done
+    fi
     sed -e "s|%%PUBKEY%%|$PUB|" -e "s|%%PW%%|$PW|g" "user-data-$n.yaml" > "/tmp/ll101-$n.yaml"
     virt-install --connect qemu:///system --name "ll-$n" --memory @@RAM@@ --vcpus 2 --import \
         --disk "path=$(disk_path "ll-$n"),bus=virtio,$(disk_opts)" \
-        --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" \
+        --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" "${extra[@]}" \
         --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo "$OSI" \
         --cloud-init "user-data=/tmp/ll101-$n.yaml" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole
     rm -f "/tmp/ll101-$n.yaml"
@@ -1022,7 +1033,7 @@ done
 for n in ${ONLY:-$VMS}; do
     $VIRSH destroy "ll-$n" >/dev/null 2>&1 || true
     $VIRSH undefine "ll-$n" --snapshots-metadata --nvram >/dev/null 2>&1 || $VIRSH undefine "ll-$n" >/dev/null 2>&1 || true
-    disk_rm "ll-$n"; disk_rm "ll-$n-data1"
+    disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done
     [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true
     echo "removed ll-$n"
 done
@@ -1163,7 +1174,8 @@ SP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
 
 
 def _zvols(vm: str, cfg: dict) -> list[str]:
-    return [f"{cfg['store']}/{dom(vm)}", f"{cfg['store']}/{dom(vm)}-data1"]
+    extra = [2, 3, 4] if vm == "server" else []      # the server's extra disks for the storage module
+    return [f"{cfg['store']}/{dom(vm)}"] + [f"{cfg['store']}/{dom(vm)}-data{i}" for i in [1] + extra]
 
 
 def save_points(vm: str, cfg: dict) -> list[str]:
@@ -1214,10 +1226,15 @@ def ssh_base(cfg: dict | None = None, batch: bool = True) -> list[str]:
         (["-o", "BatchMode=yes"] if batch else [])
 
 
+# The script goes over stdin into a temporary file, and runs from there with stdin closed: a command in it that
+# reads stdin (ssh, a prompt, vim -es) can't swallow the rest of the script.
+REMOTE_RUNNER = "sudo bash -c " + shlex.quote('t=$(mktemp) && cat > "$t" && bash "$t" < /dev/null; r=$?; rm -f "$t"; exit $r')
+
+
 def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
     """Run a bash script as root on a VM (the lab user has sudo). → (exit code, output)."""
     try:
-        r = subprocess.run(ssh_base(cfg) + [f"lab@{ip_of(vm)}", "sudo", "bash", "-s"], input=fill(script),
+        r = subprocess.run(ssh_base(cfg) + [f"lab@{ip_of(vm)}", REMOTE_RUNNER], input=fill(script),
                            capture_output=True, text=True, timeout=timeout)
         return r.returncode, (r.stdout + r.stderr).strip()
     except subprocess.TimeoutExpired:
@@ -1238,7 +1255,7 @@ def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
     """Run modules' catch-up scripts in order: the VMs then look as if those modules were done."""
     for m in mods:
         cu = m.get("catchup") or {}
-        for vm in VMS:
+        for vm in cu.get("order") or list(VMS):      # "order": a module whose catch-up must do the client first
             if cu.get(vm):
                 say(f"Module {m['number']} — {vm}…")
                 rc, out = run_on(vm, cu[vm], cfg, timeout=900)

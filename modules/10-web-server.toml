@@ -1,0 +1,498 @@
+# learn-linux-101 — Module 10. The format is explained in modules/README.md.
+id = "10-web-server"
+number = 10
+title = "Running a web server: sites, logs, HTTPS, 403s and 502s"
+time = "1–2 hours"
+about = "A second nginx site chosen by name, reading access logs with awk, a self-signed HTTPS certificate, fixing a 403 with namei, and nginx as a proxy in front of an app — and its 502."
+intro = '''
+nginx has been running since module 1. Now you'll run it the way it's run for real: a second website on the same
+server, chosen by its name; reading its logs to answer questions; HTTPS; and nginx as the front door for an
+application — the little app from module 4. Along the way you'll cause and fix the two errors every web admin
+meets weekly: 403 Forbidden and 502 Bad Gateway.
+
+You'll use almost everything from before: permissions (1), grep and pipes (2), vim (3), services and logs (4),
+the firewall (7).
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: host several sites on one nginx, choose them by name, read access logs with awk, set up HTTPS,
+find a 403's cause with namei and the error log, proxy to an application and understand a 502 — and you've fixed
+a site broken in two places at once. Module 11 puts everything together.
+'''
+
+[[exercise]]
+id = "second-site"
+title = "A second website on the same server"
+where = "server, then client"
+intro = '''
+One nginx can serve many websites. Each has a SERVER BLOCK — its own settings file in sites-available, switched
+on with a symlink in sites-enabled (module 2). nginx picks the block by the NAME the visitor asked for: the
+browser sends it along in a "Host:" header with every request.
+
+The new site is a shop: shop.lab. That name exists nowhere else, so you'll put it in the client's /etc/hosts
+(module 7).
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. nginx's whole configuration, as it reads it — every included file, in order (q leaves):
+
+        sudo nginx -T | less
+
+  2. A folder for the shop's pages:
+
+        sudo mkdir -p /var/www/shop
+
+  3. Its front page:
+
+        echo "Welcome to the shop" | sudo tee /var/www/shop/index.html
+
+  4. Its server block:
+
+        sudoedit /etc/nginx/sites-available/shop
+
+        server {
+            listen 80;
+            listen [::]:80;
+            server_name shop.lab;
+            root /var/www/shop;
+            index index.html;
+            access_log /var/log/nginx/shop.access.log;
+            error_log /var/log/nginx/shop.error.log;
+        }
+
+  5. Switch it on — a symlink into sites-enabled:
+
+        sudo ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop
+
+  6. Test (module 4):
+
+        sudo nginx -t
+
+  7. Reload:
+
+        sudo systemctl reload nginx
+
+  8. Ask for it by name, from the server itself — -H sends the Host header:
+
+        curl -H "Host: shop.lab" http://localhost
+
+     → Welcome to the shop. Without the header you get the default site.
+     (Why both listen lines? localhost can mean the IPv6 address ::1 — and curl tries that first. listen 80
+     covers IPv4, listen [::]:80 IPv6. The default site has both too.)
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  9. Give the client the name: add shop.lab to the server's line in /etc/hosts:
+
+        sudoedit /etc/hosts
+
+        {server_ip} server www shop.lab
+
+ 10. Now the name just works:
+
+        curl http://shop.lab
+'''
+hint = "/etc/nginx/sites-available/shop with server_name shop.lab and root /var/www/shop, symlinked into sites-enabled, nginx -t, reload. On the client, shop.lab on the server's line in /etc/hosts."
+solution = '''
+sudo mkdir -p /var/www/shop && echo "Welcome to the shop" | sudo tee /var/www/shop/index.html
+printf 'server {\n    listen 80;\n    listen [::]:80;\n    server_name shop.lab;\n    root /var/www/shop;\n    index index.html;\n    access_log /var/log/nginx/shop.access.log;\n    error_log /var/log/nginx/shop.error.log;\n}\n' | sudo tee /etc/nginx/sites-available/shop
+sudo ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop
+sudo nginx -t && sudo systemctl reload nginx
+# client
+sudo sed -i 's/^{server_ip}[[:space:]].*/& shop.lab/' /etc/hosts
+'''
+done = "One server block per site, enabled with a symlink, chosen by the Host header. nginx -T shows the whole configuration."
+[[exercise.check]]
+vm = "server"
+run = "test -L /etc/nginx/sites-enabled/shop && curl -s --max-time 5 -H 'Host: shop.lab' http://localhost | grep -q 'Welcome to the shop'"
+says = "the shop site is enabled on the server"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://shop.lab | grep -q 'Welcome to the shop'"
+says = "the client opens http://shop.lab"
+
+[[exercise]]
+id = "web-logs"
+title = "Reading web logs with awk"
+where = "client, then server"
+intro = '''
+Every request is a line in the access log: who, when, what, the STATUS CODE (200 = fine, 404 = not found, 403 =
+forbidden, 5xx = the server's fault), and how big the answer was.
+
+awk is made for this kind of file: it splits each line into FIELDS at the spaces — $1, $2, $3 … — and can print
+the ones you want. In nginx's log format the status code is field 9.
+'''
+steps = '''
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  1. A few visits. The front page — run it twice (Up arrow, Enter):
+
+        curl -s http://shop.lab > /dev/null
+
+  2. A page that doesn't exist:
+
+        curl -s http://shop.lab/basket > /dev/null
+
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+  3. The shop's log:
+
+        sudo cat /var/log/nginx/shop.access.log
+
+  4. Only the status codes — awk prints field 9 of every line:
+
+        sudo awk '{print $9}' /var/log/nginx/shop.access.log
+
+  5. How often each one (module 2's pipe):
+
+        sudo awk '{print $9}' /var/log/nginx/shop.access.log | sort | uniq -c
+
+  6. Save it:
+
+        sudo awk '{print $9}' /var/log/nginx/shop.access.log | sort | uniq -c > status-codes.txt
+
+  7. Which pages were NOT found? awk can test a field too — print field 7 (the page) where field 9 is 404:
+
+        sudo awk '$9 == 404 {print $7}' /var/log/nginx/shop.access.log
+
+  8. Mistakes and warnings go to the error log:
+
+        sudo tail /var/log/nginx/shop.error.log
+'''
+hint = "sudo awk '{print $9}' /var/log/nginx/shop.access.log | sort | uniq -c > ~/practice/status-codes.txt — visit a page that doesn't exist first, so there's a 404."
+solution = '''
+cd ~/practice
+sudo awk '{print $9}' /var/log/nginx/shop.access.log | sort | uniq -c > status-codes.txt
+'''
+done = "awk '{print $9}' pulls a field out of every line; awk '$9 == 404 {print $7}' only from matching lines. With sort | uniq -c, a log answers almost any question."
+[[exercise.check]]
+vm = "server"
+run = "f=/home/lab/practice/status-codes.txt; grep -Eq '^ *[0-9]+ 200$' $f && grep -Eq '^ *[0-9]+ 404$' $f"
+says = "~/practice/status-codes.txt counts the 200s and the 404s"
+
+[[exercise]]
+id = "https"
+title = "HTTPS with a self-signed certificate"
+where = "server, then client"
+intro = '''
+HTTPS encrypts the traffic, and proves to the visitor that they're talking to the right server. For that the
+server needs a CERTIFICATE (public, sent to every visitor) and its PRIVATE KEY (secret, readable by root only).
+
+On the internet, a certificate is signed by an authority that browsers trust — free from Let's Encrypt, with the
+certbot tool. In a lab there's no public name to prove, so you'll SIGN IT YOURSELF: just as encrypted, but no
+browser trusts it, so they warn.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Make a key and a self-signed certificate for shop.lab, valid for a year. -nodes = don't protect the key
+     with a passphrase (nginx must read it at every start). One long command:
+
+        sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout /etc/ssl/private/shop.key -out /etc/ssl/certs/shop.crt -subj "/CN=shop.lab" -addext "subjectAltName=DNS:shop.lab"
+
+  2. What's in the certificate (it sits in /etc/ssl/certs with the system's others; that's only a folder —
+     putting it there doesn't make the system trust it):
+
+        openssl x509 -in /etc/ssl/certs/shop.crt -noout -subject -dates
+
+  3. The key is root's alone:
+
+        sudo ls -l /etc/ssl/private/shop.key
+
+  4. Add HTTPS to the shop's server block. Below the line  listen [::]:80;  (inside the { }) add four lines:
+
+        sudoedit /etc/nginx/sites-available/shop
+
+            listen 443 ssl;
+            listen [::]:443 ssl;
+            ssl_certificate /etc/ssl/certs/shop.crt;
+            ssl_certificate_key /etc/ssl/private/shop.key;
+
+  5. Test:
+
+        sudo nginx -t
+
+  6. Reload:
+
+        sudo systemctl reload nginx
+
+  7. HTTPS is port 443 — the firewall (module 7) only lets 80 in. Open 443 for the client:
+
+        sudo ufw allow from {client_ip} to any port 443 proto tcp
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  8. Try it:
+
+        curl https://shop.lab
+
+     → an error: "self-signed certificate". curl, like a browser, doesn't trust it.
+
+  9. -k says "I know, connect anyway" — only for certificates you made yourself:
+
+        curl -k https://shop.lab
+
+ 10. -v shows the encrypted connection being set up (TLS, the certificate's name):
+
+        curl -kv https://shop.lab
+'''
+hint = "openssl req -x509 … -keyout /etc/ssl/private/shop.key -out /etc/ssl/certs/shop.crt -subj \"/CN=shop.lab\", the four lines in the shop's server block, nginx -t, reload, and ufw allow from {client_ip} to any port 443 proto tcp."
+solution = '''
+sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout /etc/ssl/private/shop.key -out /etc/ssl/certs/shop.crt -subj "/CN=shop.lab" -addext "subjectAltName=DNS:shop.lab"
+sudo sed -i 's|^\(\s*\)listen \[::\]:80;|&\n\1listen 443 ssl;\n\1listen [::]:443 ssl;\n\1ssl_certificate /etc/ssl/certs/shop.crt;\n\1ssl_certificate_key /etc/ssl/private/shop.key;|' /etc/nginx/sites-available/shop
+sudo nginx -t && sudo systemctl reload nginx
+sudo ufw allow from {client_ip} to any port 443 proto tcp
+'''
+done = "A certificate (public) and a key (root only), listen 443 ssl with both in the server block, port 443 in the firewall. Self-signed = encrypted but not trusted: curl -k."
+[[exercise.check]]
+vm = "server"
+run = "openssl x509 -in /etc/ssl/certs/shop.crt -noout -subject 2>/dev/null | grep -q shop.lab && test \"$(stat -c %U /etc/ssl/private/shop.key)\" = root && test $(( 0$(stat -c %a /etc/ssl/private/shop.key) & 4 )) -eq 0"
+says = "shop.lab has a certificate, and its key is private"
+[[exercise.check]]
+vm = "client"
+run = "curl -sk --max-time 5 https://shop.lab | grep -q 'Welcome to the shop'"
+says = "the client opens https://shop.lab"
+
+[[exercise]]
+id = "forbidden"
+title = "403 Forbidden: who may read what"
+where = "server"
+intro = '''
+nginx's workers run as the user www-data, not root. To serve a file, www-data must be allowed to read the file —
+AND to go into every folder on the way to it (the x permission on folders, module 1). One folder too strict,
+anywhere on the path, and the visitor gets 403 Forbidden.
+
+namei -l shows the permissions of every part of a path at once — the fastest way to find the folder that's in
+the way.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Who runs nginx's workers?
+
+        ps -o user,cmd -C nginx
+
+  2. A reports section for the shop:
+
+        sudo mkdir /var/www/shop/reports
+
+  3. Its page:
+
+        echo "Monthly report" | sudo tee /var/www/shop/reports/index.html
+
+  4. Someone makes the folder "private" — only its owner (root) may enter:
+
+        sudo chmod 700 /var/www/shop/reports
+
+  5. Ask for it:
+
+        curl -H "Host: shop.lab" http://localhost/reports/
+
+     → 403 Forbidden.
+
+  6. Why? The error log says exactly:
+
+        sudo tail -n 3 /var/log/nginx/shop.error.log
+
+     → "…/reports/index.html" is forbidden (13: Permission denied)
+
+  7. Every part of the path, with its permissions:
+
+        namei -l /var/www/shop/reports/index.html
+
+     reports: drwx------ root — www-data may not go in.
+
+  8. Let everyone go in and read (but only root change it):
+
+        sudo chmod 755 /var/www/shop/reports
+
+  9. Again:
+
+        curl -H "Host: shop.lab" http://localhost/reports/
+
+On Rocky/Alma, a 403 with all the right permissions is usually SELinux: files need the label httpd_sys_content_t.
+ls -Z shows it, sudo restorecon -Rv /var/www fixes it.
+'''
+hint = "/var/www/shop/reports must be 755 (sudo chmod 755 /var/www/shop/reports) so www-data can go in. namei -l shows every folder's permissions."
+solution = '''
+sudo mkdir -p /var/www/shop/reports
+echo "Monthly report" | sudo tee /var/www/shop/reports/index.html
+sudo chmod 755 /var/www/shop/reports
+'''
+done = "403 = nginx may not read it. The error log says which file; namei -l shows which folder on the path is in the way."
+[[exercise.check]]
+vm = "server"
+run = "test \"$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: shop.lab' http://localhost/reports/)\" = 200 && curl -s --max-time 5 -H 'Host: shop.lab' http://localhost/reports/ | grep -q 'Monthly report'"
+says = "the reports page opens (200)"
+
+[[exercise]]
+id = "proxy"
+title = "nginx in front of an app — and 502 Bad Gateway"
+where = "server, then client"
+intro = '''
+Applications (written in Python, PHP, Node …) usually don't face the internet themselves. nginx stands in front
+as a REVERSE PROXY: it takes the visitor's request, passes it to the application on a local port, and hands the
+answer back. nginx does what it's good at (HTTPS, many visitors, logs); the app only does its own job.
+
+Your app from module 4 listens on 127.0.0.1:8000 — unreachable from outside on purpose (module 7). nginx will
+make it reachable at shop.lab/app/. And when the app is down, nginx has no one to pass the request to: 502 Bad
+Gateway.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. In the shop's server block, before the closing }, add:
+
+        sudoedit /etc/nginx/sites-available/shop
+
+            location /app/ {
+                proxy_pass http://127.0.0.1:8000/;
+            }
+
+     location /app/ = requests whose path starts with /app/; proxy_pass = hand them to the app.
+
+  2. Test:
+
+        sudo nginx -t
+
+  3. Reload:
+
+        sudo systemctl reload nginx
+
+  4. Through nginx:
+
+        curl -H "Host: shop.lab" http://localhost/app/
+
+     → Hello from the lab app.
+
+  5. Stop the app:
+
+        sudo systemctl stop lab-app
+
+  6. Again:
+
+        curl -H "Host: shop.lab" http://localhost/app/
+
+     → 502 Bad Gateway: nginx is fine, the thing BEHIND it isn't.
+
+  7. The error log says what nginx tried:
+
+        sudo tail -n 3 /var/log/nginx/shop.error.log
+
+     → connect() failed (111: Connection refused) while connecting to upstream … 127.0.0.1:8000
+
+  8. Start the app again:
+
+        sudo systemctl start lab-app
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  9. From outside, through nginx — the only way in:
+
+        curl http://shop.lab/app/
+'''
+hint = "location /app/ { proxy_pass http://127.0.0.1:8000/; } inside the shop's server block, nginx -t, reload — and lab-app running (sudo systemctl start lab-app)."
+solution = '''
+sudo sed -i 's|^}$|    location /app/ {\n        proxy_pass http://127.0.0.1:8000/;\n    }\n}|' /etc/nginx/sites-available/shop
+sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl start lab-app
+'''
+done = "proxy_pass puts nginx in front of an app. 502 = nginx couldn't reach what's behind it: check that service, not nginx."
+[[exercise.check]]
+vm = "server"
+run = "systemctl is-active --quiet lab-app && grep -q 'proxy_pass http://127.0.0.1:8000' /etc/nginx/sites-available/shop"
+says = "nginx passes /app/ to the running app"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://shop.lab/app/ | grep -q 'Hello from the lab app'"
+says = "the client reaches the app through nginx"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "\"Half the shop is broken!\""
+where = "server, and the client to test"
+intro = '''
+Customers write in: the shop's pictures don't load, and the app page shows an error. The front page still works.
+Two things are wrong. Find both and fix them, so http://shop.lab/images/logo.txt and http://shop.lab/app/ work
+again from the client. (Something on the server was changed when you started this exercise.)
+'''
+steps = '''
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  • Reproduce the first — -i shows the status line:
+
+        curl -i http://shop.lab/images/logo.txt
+
+  • And the second:
+
+        curl -i http://shop.lab/app/
+
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  • The error log says why for each:
+
+        sudo tail -n 10 /var/log/nginx/shop.error.log
+
+  • A 403: which folder is in the way?   namei -l …
+  • A 502: what's behind nginx, and is it running?
+'''
+hint = "403: /var/www/shop/images is drwx------ (sudo chmod 755 /var/www/shop/images). 502: lab-app was stopped (sudo systemctl start lab-app)."
+solution = '''
+sudo tail -n 10 /var/log/nginx/shop.error.log
+namei -l /var/www/shop/images/logo.txt
+sudo chmod 755 /var/www/shop/images
+sudo systemctl start lab-app
+'''
+done = "Two status codes, two causes: 403 = permissions on the path (namei -l), 502 = the app behind nginx (systemctl status). The error log named both."
+[exercise.break]
+server = '''
+mkdir -p /var/www/shop/images
+echo "LOGO" > /var/www/shop/images/logo.txt
+chmod 644 /var/www/shop/images/logo.txt
+chmod 700 /var/www/shop/images
+systemctl stop lab-app
+'''
+[exercise.undo]
+server = '''
+chmod 755 /var/www/shop/images
+systemctl start lab-app
+'''
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://shop.lab/images/logo.txt | grep -q LOGO"
+says = "the pictures load again"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://shop.lab/app/ | grep -q 'Hello from the lab app'"
+says = "the app page works again"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 11, or getting back on track.
+[catchup]
+server = '''
+set -e
+mkdir -p /var/www/shop/reports /var/www/shop/images
+echo "Welcome to the shop" > /var/www/shop/index.html
+echo "Monthly report" > /var/www/shop/reports/index.html
+echo "LOGO" > /var/www/shop/images/logo.txt
+chmod 755 /var/www/shop /var/www/shop/reports /var/www/shop/images
+chmod 644 /var/www/shop/index.html /var/www/shop/reports/index.html /var/www/shop/images/logo.txt
+[ -f /etc/ssl/private/shop.key ] || openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout /etc/ssl/private/shop.key -out /etc/ssl/certs/shop.crt -subj "/CN=shop.lab" -addext "subjectAltName=DNS:shop.lab" 2>/dev/null
+printf 'server {\n    listen 80;\n    listen [::]:80;\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    ssl_certificate /etc/ssl/certs/shop.crt;\n    ssl_certificate_key /etc/ssl/private/shop.key;\n    server_name shop.lab;\n    root /var/www/shop;\n    index index.html;\n    access_log /var/log/nginx/shop.access.log;\n    error_log /var/log/nginx/shop.error.log;\n    location /app/ {\n        proxy_pass http://127.0.0.1:8000/;\n    }\n}\n' > /etc/nginx/sites-available/shop
+ln -sfn /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop
+nginx -t
+systemctl reload nginx
+systemctl start lab-app
+ufw allow from {client_ip} to any port 443 proto tcp >/dev/null
+for p in / / /basket; do curl -s -o /dev/null -H 'Host: shop.lab' http://localhost$p || true; done
+P=/home/lab/practice; mkdir -p $P
+awk '{print $9}' /var/log/nginx/shop.access.log | sort | uniq -c > $P/status-codes.txt
+chown -R lab:lab $P
+'''
+client = '''
+grep -qw shop.lab /etc/hosts || sed -i 's/^{server_ip}[[:space:]].*/& shop.lab/' /etc/hosts
+'''

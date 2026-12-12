@@ -82,18 +82,24 @@ checks on Ubuntu (option A).
    apt-mark hold (tree), systemctl now vs boot, journalctl (lab isn't in adm → sudo), edit/nginx -t/reload
    (add_header X-Lab "module4" in sites-available/default), own unit lab-app.service (python3 http.server on
    127.0.0.1:8000, User=nobody, Restart=on-failure; Modules 8 and 10 build on it). 💥 `root` line without its ;.
-5. Users & security — sudoers.d + visudo, password ageing/locking, SSH keys, sshd_config.d hardening (sshd -t),
-   last/lastb, setuid files, AppArmor vs SELinux. 💥 bad sshd drop-in (lab check access must survive it).
-6. Storage — disks, partitions, filesystems, fstab, LVM, swap, ZFS (pools, mirror, datasets, snapshots, scrub,
-   replacing a failed disk) and Btrfs; ~3 h, a save point before ZFS. Each VM has ONE 2 GB spare disk (serial
-   `spare`) today: add small extra disks to lab-up.sh before writing this module. 💥 wrong UUID in fstab.
-7. Networking — ip addr/route, hostname + /etc/hosts, DNS (resolvectl, dig, netplan try), ss, ufw/firewalld,
-   a troubleshooting ladder. 💥 firewall rule + wrong /etc/hosts on the client.
-8. Processes & scheduling — ps/top, signals, jobs + tmux, nice, cron, systemd timers, lsof +L1. 💥 runaway timer job.
-9. Scripting & backups — bash scripts (if/for/exit codes, set -euo pipefail, shellcheck), 3-2-1, rsync, restic
-   to the client VM, ZFS send/receive, a timer-run backup, restore tests. 💥 backup silently failing.
-10. Web server — nginx layout, a second site, logs, self-signed HTTPS, fixing 403 (perms / SELinux) and 502.
-11. Capstone — several faults at once, one per earlier area, each checked on its own.
+5. ✅ Users & security (2026.12.12.3) — web-team sudoers.d rule, chage/intern locked+expiring, lab@client key →
+   maria@server, 10-hardening.conf (must sort before 50-cloud-init.conf), journalctl -u ssh, setuid list.
+   💥 maria's authorized_keys 664 (StrictModes). catchup.order = client first (askpass ssh-copy-id while passwords
+   still work). NEVER touch lab's key or 90-cloud-init-users: the app's checks log in as lab.
+6. ✅ Storage (2026.12.12.3, requires that app version: lab-up.sh gives the server spare2–spare4, 1 GB) — by-id
+   names, parted (3 partitions on spare), ext4 /data by UUID+nofail, swapfile, LVM labvg/web on part2, ZFS tank
+   mirror spare2+spare3 → replace with spare4, Btrfs on part3 by LABEL. 💥 wrong UUID in fstab + /data unmounted.
+7. ✅ Networking (2026.12.12.3) — ip/route, /etc/hosts www alias (no hostname change), DNS via netplan try,
+   ss/nc, ufw (OpenSSH + 80 from client), troubleshooting ladder. 💥 client hosts → .99 + ufw deny at the top.
+8. ✅ Processes & scheduling (2026.12.12.3) — ps/top, signals/nice (sleep 6000 at nice 19), jobs + tmux session
+   "work", lab's crontab → ~/practice/cron.log, lab-report.timer, du/lsof +L1. 💥 lab-indexer timer + busy loop.
+9. ✅ Scripting & backups (2026.12.12.3) — ~/scripts hello/checkdisk/backup.sh, shellcheck, lab@server key →
+   lab@client, rsync, restic sftp repo on the client (excludes /data/lost+found), ZFS send to client pool
+   "backup", lab-backup.timer (User=lab). 💥 restic password file renamed. catchup.order = client first.
+10. ✅ Web server (2026.12.12.3) — shop.lab site (+ client hosts), awk on logs, self-signed HTTPS + ufw 443,
+   403 via namei, proxy /app/ → lab-app, 502. 💥 images dir 700 + lab-app stopped.
+11. ✅ Capstone (2026.12.12.3) — ~/scripts/healthcheck.sh (11 checks), then 7 faults at once (2 silent: ZFS disk
+   offline, backup timer disabled).
 
 Each module needs: an intro, 6–8 exercises (idea before command, one command per step), checks on the result
 (not the command typed), a break-fix with `break` + `undo`, and an idempotent `catchup` so the next module can
@@ -101,7 +107,7 @@ be started directly. Test new checks against real Linux where possible.
 
 ## Not yet verified on real VMs
 
-Building the VMs, Module 2's checks, Module 3 (is vim installed on the cloud images? the swap break-fix as root via runuser), Module 4, save
+Building the VMs, Module 2's checks, Module 3 (is vim installed on the cloud images? the swap break-fix as root via runuser), Modules 4–11 (none run yet), the server's extra disks, save
 points, rebuild, and the non-Ubuntu images booting with the lab's cloud-init — the first real run is the
 owner's. Expect fixes there.
 

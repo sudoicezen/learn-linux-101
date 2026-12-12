@@ -1,0 +1,569 @@
+# learn-linux-101 — Module 7. The format is explained in modules/README.md.
+id = "07-networking"
+number = 7
+title = "Networking: addresses, names, DNS, ports, the firewall and troubleshooting"
+time = "1–2 hours"
+about = "ip addr and routes, hostnames and /etc/hosts, DNS with resolvectl and netplan try, listening ports with ss, a ufw firewall, and a troubleshooting ladder."
+intro = '''
+Your two machines talk over a network: the server answers web pages, the client asks for them. In this module
+you'll learn what makes that work — addresses, routes, names, DNS, ports — change network settings without
+cutting yourself off, put up a firewall, and learn a fixed order of checks that finds almost any "it can't
+connect" problem. At the end the client can't reach the website, for two reasons at once.
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You can now: read addresses and routes, give machines names, see and safely change which DNS servers are used,
+list which programs listen on which ports, run a firewall that allows only what's needed, and walk the
+troubleshooting ladder — and you've found two network problems stacked on top of each other. Module 8 is about
+processes and scheduling.
+'''
+
+[[exercise]]
+id = "addresses"
+title = "Addresses and routes"
+where = "server"
+intro = '''
+Every network card has an IP ADDRESS. Your lab's network is 192.168.124.0/24: the /24 means the first three
+numbers are the network, the last one the machine — the server is {server_ip}, the client {client_ip}, and .1 is
+the GATEWAY (your own computer, which passes traffic on to the internet).
+
+A ROUTE says where to send traffic for an address. The DEFAULT route is "everything else": to the gateway.
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practice
+
+  1. The network cards and their addresses (-br = brief):
+
+        ip -br a
+
+     lo = "loopback", the machine talking to itself (127.0.0.1). The other card has {server_ip}/24.
+     Remember its name (enp1s0 or similar) — you'll need it.
+
+  2. The routes:
+
+        ip route
+
+     "default via 192.168.124.1" = the gateway. The other line: the lab's network is reached directly.
+
+  3. Can the server reach the gateway? -c 3 = three tries, then stop:
+
+        ping -c 3 192.168.124.1
+
+  4. And something on the internet, by address (1.1.1.1 is a public DNS server):
+
+        ping -c 3 1.1.1.1
+
+  5. The way there, hop by hop (each router on the way answers):
+
+        tracepath -n 1.1.1.1
+
+     Ctrl+C if it takes long.
+
+  6. Save the routes:
+
+        ip route > routes.txt
+'''
+hint = "ip route > ~/practice/routes.txt — it must have the default route."
+solution = '''
+cd ~/practice
+ip route > routes.txt
+'''
+done = "ip -br a for addresses, ip route for routes, ping to test, tracepath to see the way. The default route goes to the gateway."
+[[exercise.check]]
+vm = "server"
+run = "grep -q '^default via' /home/lab/practice/routes.txt"
+says = "~/practice/routes.txt has the default route"
+
+[[exercise]]
+id = "names"
+title = "Machine names: hostname and /etc/hosts"
+where = "server, then client"
+intro = '''
+People use NAMES; the network uses addresses. Something has to turn one into the other.
+
+In a real network that's a DNS server: you set a name ONCE there, and every machine can look it up. There's also
+a small file on every machine, /etc/hosts, that is read BEFORE DNS. It's handy for a lab, for a quick test, or
+when DNS is down — but it's per machine, easy to forget, and it quietly overrides DNS. A forgotten line in
+/etc/hosts is a classic cause of "it works on my machine". So in a real network, editing /etc/hosts is one of
+the last things you reach for.
+
+This lab has no DNS server of its own, so here /etc/hosts is the right tool. You'll give the web server a second
+name, www.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. The server's name:
+
+        hostnamectl
+
+     (sudo hostnamectl set-hostname NEWNAME would change it. Not now: the lessons call it server.)
+
+  2. How does it know the client's address?
+
+        cat /etc/hosts
+
+     The last lines: {server_ip} server and {client_ip} client — the lab put them there.
+
+  3. getent asks the system exactly the way programs do (hosts file first, then DNS):
+
+        getent hosts client
+
+  4. Add the name www to the server's line (sudoedit, module 3). Find the line  {server_ip} server  and add
+     www at its end — one line can hold several names for one address:
+
+        sudoedit /etc/hosts
+
+        {server_ip} server www
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  5. The client doesn't know www yet:
+
+        getent hosts www
+
+     → nothing (getent prints nothing when a name isn't found).
+
+  6. The same change on the client:
+
+        sudoedit /etc/hosts
+
+  7. Now:
+
+        getent hosts www
+
+  8. Ask the web server by its new name:
+
+        curl http://www
+'''
+hint = "On BOTH machines the line {server_ip} server becomes {server_ip} server www (sudoedit /etc/hosts)."
+solution = '''
+# on the server and on the client
+sudo sed -i 's/^{server_ip}[[:space:]]\+server$/{server_ip} server www/' /etc/hosts
+'''
+done = "Names come from DNS in a real network; /etc/hosts is the local exception, read first. getent hosts NAME shows what the system finds."
+[[exercise.check]]
+vm = "server"
+run = "getent hosts www | grep -q '^{server_ip} '"
+says = "the server knows www"
+[[exercise.check]]
+vm = "client"
+run = "getent hosts www | grep -q '^{server_ip} '"
+says = "the client knows www"
+
+[[exercise]]
+id = "dns"
+title = "DNS servers, set safely with netplan"
+where = "server"
+intro = '''
+To look up names it doesn't have in /etc/hosts (like ubuntu.com), a machine asks DNS SERVERS. Which ones it asks
+is a network setting. On Ubuntu, network settings live in small text files in /etc/netplan/, written in a format
+called YAML.
+
+Changing network settings on a machine you're logged in to over the network is risky: one mistake and you've cut
+yourself off. That's why netplan has  netplan try : it applies the change, and if you don't confirm within two
+minutes — because you can't, you're cut off — it puts the old settings back by itself.
+'''
+steps = '''
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  1. Which DNS servers does the server ask now?
+
+        resolvectl dns
+
+     The lab's network (libvirt) handed one out along with the address — that's called DHCP.
+
+  2. Look a name up through DNS:
+
+        resolvectl query ubuntu.com
+
+  3. Programs read /etc/resolv.conf. On Ubuntu it points to a small local helper, systemd-resolved, which
+     asks the real servers:
+
+        cat /etc/resolv.conf
+
+     → nameserver 127.0.0.53
+
+  4. Netplan's files:
+
+        ls -l /etc/netplan/
+
+     50-cloud-init.yaml was written when the VM was built. You'll ADD a file of your own; netplan reads them
+     all, in the order of their names — so 60-… comes after 50-….
+
+  5. Make your file:
+
+        sudoedit /etc/netplan/60-dns.yaml
+
+     Type this. In YAML the indentation is part of the meaning: use SPACES, two per level — never Tab. If your
+     card isn't called enp1s0 (ip -br a), write its name instead:
+
+        network:
+          version: 2
+          ethernets:
+            enp1s0:
+              nameservers:
+                addresses: [1.1.1.1, 9.9.9.9]
+
+     (1.1.1.1 is Cloudflare's public DNS, 9.9.9.9 is Quad9's.)
+
+  6. Netplan wants its files readable by root only (they can hold Wi-Fi passwords). Remember 600?
+
+        sudo chmod 600 /etc/netplan/60-dns.yaml
+
+  7. Try the change:
+
+        sudo netplan try
+
+     • A mistake in the file? netplan names the line. Fix it with sudoedit and try again.
+     • Otherwise it applies the settings and asks "Do you want to keep these settings?", counting down from
+       120 seconds.
+     • You can still type — so the change didn't cut you off. Press Enter to KEEP it.
+     • (Had it cut you off, after 120 seconds netplan would put the old settings back by itself. That's why
+       "try" beats "apply" over the network.)
+
+  8. Check:
+
+        resolvectl dns
+
+     Netplan ADDS your servers to the one the network handed out.
+
+On Rocky/Alma: NetworkManager — nmcli connection modify NAME ipv4.dns "1.1.1.1 9.9.9.9", then
+nmcli connection up NAME.
+'''
+hint = "YAML is picky: spaces, two per level, exactly like the example — and the card's real name (ip -br a). sudo netplan try names the line it doesn't like."
+solution = '''
+nic=$(ip -o -4 addr show | awk '/{server_ip}/{print $2; exit}')
+printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' "$nic" | sudo tee /etc/netplan/60-dns.yaml
+sudo chmod 600 /etc/netplan/60-dns.yaml
+sudo netplan apply
+'''
+done = "DNS servers are a network setting; on Ubuntu that's netplan, and netplan try is the safe way to change it over the network."
+[[exercise.check]]
+vm = "server"
+run = "resolvectl dns | grep -q 1.1.1.1 && test \"$(stat -c %a /etc/netplan/60-dns.yaml)\" = 600"
+says = "it uses 1.1.1.1 for DNS, from a private netplan file"
+
+[[exercise]]
+id = "ports"
+title = "Ports: who's listening?"
+where = "server, then client"
+intro = '''
+An address gets traffic to the right MACHINE; a PORT gets it to the right PROGRAM on it. Web servers listen on
+port 80 (and 443 for HTTPS), SSH on 22, DNS on 53. A program can listen on all the machine's addresses
+(0.0.0.0, or * ) — or only on 127.0.0.1, so only programs on the same machine can reach it.
+
+ss lists the sockets (the open "doors"): -t TCP, -l listening, -n numbers instead of names, -p which program.
+'''
+steps = '''
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+  1. What's listening (sudo, to see the program names):
+
+        sudo ss -tlnp
+
+     Find: sshd on :22, nginx on :80, python3 on 127.0.0.1:8000 (module 4's app), systemd-resolved on
+     127.0.0.53:53.
+
+  2. Save it:
+
+        sudo ss -tlnp > listening.txt
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  3. nc -z only checks whether a port answers (-v says what happened, -w 5 = give up after 5 seconds):
+
+        nc -zv -w 5 server 80
+
+     → succeeded.
+
+  4. The app's port:
+
+        nc -zv -w 5 server 8000
+
+     → refused: it listens on 127.0.0.1 only, so from outside nothing answers. That's on purpose.
+
+  5. A port nothing listens on, for comparison:
+
+        nc -zv -w 5 server 8080
+
+     → refused as well. "Refused" = the machine answered, but nothing listens there (or it's not for you).
+     A FIREWALL that drops the traffic looks different: no answer at all, until it times out. You'll see that
+     next.
+'''
+hint = "sudo ss -tlnp > ~/practice/listening.txt on the server — it should show nginx on :80 and the app on 127.0.0.1:8000."
+solution = '''
+cd ~/practice
+sudo ss -tlnp > listening.txt
+'''
+done = "ss -tlnp shows who listens where; 127.0.0.1 = this machine only. nc -zv tests a port from outside: refused ≠ dropped."
+[[exercise.check]]
+vm = "server"
+run = "grep -q ':80 ' /home/lab/practice/listening.txt && grep -q '127.0.0.1:8000' /home/lab/practice/listening.txt"
+says = "~/practice/listening.txt shows port 80 and the app on 127.0.0.1:8000"
+
+[[exercise]]
+id = "firewall"
+title = "A basic firewall"
+where = "client, then server, then client"
+intro = '''
+A FIREWALL decides which network connections may come in. The usual rule: block everything coming in, then open
+only what's needed. Ubuntu's simple firewall is ufw.
+
+⚠ The order matters: ALLOW SSH BEFORE switching it on. You're logged in over SSH — switch the firewall on first
+and every NEW login is blocked (your open window keeps working, which is how you'd undo it). (If that happens anyway: 🖥 Lab VMs › Screen shows the VM's own
+screen, where you can log in as lab and run  sudo ufw allow OpenSSH .)
+
+You'll watch the effect from the client: the web page works now, then the firewall blocks it, then you open it
+again — but only for the client.
+'''
+steps = '''
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  1. The client can open the web page — there's no firewall yet:
+
+        curl http://server
+
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  2. The firewall's state:
+
+        sudo ufw status
+
+     → inactive: everything may come in.
+
+  3. FIRST, keep SSH open:
+
+        sudo ufw allow OpenSSH
+
+  4. Switch it on. It warns that it may disrupt SSH — you've just allowed it, so: y and Enter.
+
+        sudo ufw enable
+
+     You're still logged in — good.
+
+  5. The rules and the defaults (ufw takes words here, not dashes):
+
+        sudo ufw status verbose
+
+     "Default: deny (incoming)" — whatever isn't allowed is blocked. SSH (port 22) is allowed.
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  6. The same request. --max-time 5 = give up after 5 seconds:
+
+        curl --max-time 5 http://server
+
+     → it times out: the firewall DROPS the traffic — no answer at all (compare "refused" in the last
+     exercise).
+
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  7. Open port 80 (the web) — but only to the client's address:
+
+        sudo ufw allow from {client_ip} to any port 80 proto tcp
+
+  8. The rules, numbered:
+
+        sudo ufw status numbered
+
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  9. Once more:
+
+        curl http://server
+
+     → the page again. From any other address it would still be blocked.
+
+On Rocky/Alma: firewalld — sudo firewall-cmd --add-service=http --permanent, then sudo firewall-cmd --reload.
+SSH is allowed there by default.
+'''
+hint = "ufw rules are read top to bottom. sudo ufw status numbered lists them; sudo ufw delete N removes rule N."
+solution = '''
+sudo ufw allow OpenSSH
+sudo ufw --force enable
+sudo ufw allow from {client_ip} to any port 80 proto tcp
+'''
+done = "Block by default, allow what's needed, as narrowly as you can — and SSH first."
+[[exercise.check]]
+vm = "server"
+run = "ufw status | grep -q 'Status: active' && ufw status | grep -qi openssh"
+says = "the firewall is on, SSH is allowed"
+[[exercise.check]]
+vm = "server"
+run = "ufw status | grep -E '^80/tcp' | grep -q '{client_ip}'"
+says = "port 80 is open to the client only"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://server | grep -qi nginx"
+says = "the client reaches the web page through the firewall"
+
+[[exercise]]
+id = "ladder"
+title = "The troubleshooting ladder"
+where = "client, then server"
+intro = '''
+"It can't connect" has a dozen possible causes. Admins don't guess — they climb a LADDER, from the bottom up,
+and the first rung that fails is where the problem is:
+
+  1. NAME     does the name give the right address?        getent hosts NAME
+  2. REACH    does the machine answer at all?               ping -c 3 NAME
+  3. PORT     does the port answer from here?               nc -zv -w 5 NAME PORT
+  4. LISTEN   on the server: does a program listen there,
+              and on which address?                          sudo ss -tlnp
+  5. FIREWALL on the server: is it allowed in?              sudo ufw status numbered
+  6. SERVICE  on the server: is it running, what does
+              its log say?                                   systemctl status · journalctl -u
+
+You'll climb it once now, for the app on port 8000, and write down what you find.
+'''
+steps = '''
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  1. Name:
+
+        getent hosts server
+
+  2. Reach:
+
+        ping -c 3 server
+
+  3. Port:
+
+        nc -zv -w 5 server 8000
+
+     → timed out: no answer at all (the firewall drops it). Rungs 1 and 2 are fine, rung 3 fails. Climb on,
+     on the server.
+
+── On: server · as: lab · in: ~/practice ─────────────────────────────────────
+
+  4. Listen — is anything on 8000, and on which address?
+
+        sudo ss -tlnp | grep 8000
+
+     → 127.0.0.1:8000: it only listens on this machine.
+
+  5. Firewall — is 8000 allowed in?
+
+        sudo ufw status numbered
+
+     → no rule for 8000. So TWO rungs say no: the firewall drops it, and even without the firewall nothing
+     listens for the outside. (Neither is a fault: module 4 made the app local on purpose, and module 10 puts
+     nginx in front of it.)
+
+  6. Write your finding down — on a real problem, notes like this save the next person an hour:
+
+        echo "port 8000: the app listens on 127.0.0.1 only, and the firewall has no rule for it" > ladder.txt
+
+  7. Read it:
+
+        cat ladder.txt
+'''
+hint = "The finding goes in ~/practice/ladder.txt on the server, and should say the app listens on 127.0.0.1."
+solution = '''
+cd ~/practice
+echo "port 8000: the app listens on 127.0.0.1 only, and the firewall has no rule for it" > ladder.txt
+'''
+done = "Name, reach, port, listen, firewall, service — the first rung that fails is where to look. Write down what you find."
+[[exercise.check]]
+vm = "server"
+run = "grep -q '127.0.0.1' /home/lab/practice/ladder.txt && grep -q 8000 /home/lab/practice/ladder.txt"
+says = "~/practice/ladder.txt has your finding"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "\"The client can't reach the website!\""
+where = "client and server"
+intro = '''
+The client reports that http://server doesn't work any more. Two people changed things today — one on each
+machine. Climb the ladder, find what's wrong, and fix it, so the client sees the welcome page at http://server
+again. (Something was changed on both machines when you started this exercise.)
+'''
+steps = '''
+── On: client · as: lab ──────────────────────────────────────────────────────
+
+  • Reproduce it:
+
+        curl --max-time 5 http://server
+
+  • Then climb: name, reach, port — getent hosts server · ping -c 3 server · nc -zv -w 5 server 80
+
+── On: server · as: lab ──────────────────────────────────────────────────────
+
+  • listen, firewall, service — sudo ss -tlnp · sudo ufw status numbered · systemctl status nginx
+
+There are TWO problems. Fixing the first one doesn't make it work yet.
+'''
+hint = "1) On the client, /etc/hosts gives server the wrong address. 2) On the server, a ufw rule at the top DENIES port 80 for the client — rules are read top to bottom (sudo ufw status numbered, sudo ufw delete N)."
+solution = '''
+# client: the name points to the wrong address
+getent hosts server                      # 192.168.124.99
+sudoedit /etc/hosts                      # back to {server_ip} server www
+# server: a deny rule above the allow rule
+sudo ufw status numbered
+sudo ufw delete 1                        # the DENY … 80/tcp … {client_ip} rule
+'''
+done = "Two faults on two machines: a wrong /etc/hosts line (rung 1) and a deny rule read before the allow (rung 5). The ladder finds both, one after the other."
+[exercise.break]
+server = '''
+ufw status | grep -q 'Status: active' || exit 1
+ufw insert 1 deny from {client_ip} to any port 80 proto tcp
+'''
+client = '''
+sed -i 's/^{server_ip}\([[:space:]]\+server\)/192.168.124.99\1/' /etc/hosts
+grep -q '^192.168.124.99[[:space:]]\+server' /etc/hosts
+'''
+[exercise.undo]
+server = '''
+ufw delete deny from {client_ip} to any port 80 proto tcp || true
+'''
+client = '''
+sed -i 's/^192.168.124.99\([[:space:]]\+server\)/{server_ip}\1/' /etc/hosts
+'''
+[[exercise.check]]
+vm = "client"
+run = "getent hosts server | grep -q '^{server_ip} '"
+says = "the client finds the server's right address"
+[[exercise.check]]
+vm = "server"
+run = "ufw status | grep -q 'Status: active' && ! ufw status | grep -i deny | grep -q '{client_ip}'"
+says = "the firewall is on, and no rule blocks the client"
+[[exercise.check]]
+vm = "client"
+run = "curl -s --max-time 5 http://server | grep -qi nginx"
+says = "the client sees the welcome page"
+
+# Sets the VMs up as if this module was done — for skipping ahead to module 8, or getting back on track.
+[catchup]
+server = '''
+set -e
+grep -qw www /etc/hosts || sed -i 's/^{server_ip}[[:space:]]\+server$/{server_ip} server www/' /etc/hosts
+grep -qw www /etc/hosts || echo "{server_ip} www" >> /etc/hosts
+nic=$(ip -o -4 addr show | awk '/{server_ip}/{print $2; exit}')
+N=$(mktemp)
+printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' "$nic" > $N
+if ! cmp -s $N /etc/netplan/60-dns.yaml; then
+    install -m 600 $N /etc/netplan/60-dns.yaml
+    netplan apply
+fi
+rm -f $N
+chmod 600 /etc/netplan/60-dns.yaml
+ufw allow OpenSSH >/dev/null
+ufw allow from {client_ip} to any port 80 proto tcp >/dev/null
+ufw delete deny from {client_ip} to any port 80 proto tcp >/dev/null 2>&1 || true
+ufw --force enable >/dev/null
+P=/home/lab/practice; mkdir -p $P
+ip route > $P/routes.txt
+ss -tlnp > $P/listening.txt
+echo "port 8000: the app listens on 127.0.0.1 only, and the firewall has no rule for it" > $P/ladder.txt
+chown -R lab:lab $P
+'''
+client = '''
+sed -i 's/^192.168.124.99\([[:space:]]\+server\)/{server_ip}\1/' /etc/hosts
+grep -qw www /etc/hosts || sed -i 's/^{server_ip}[[:space:]]\+server$/{server_ip} server www/' /etc/hosts
+grep -qw www /etc/hosts || echo "{server_ip} www" >> /etc/hosts
+'''

@@ -119,6 +119,18 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.20.1
+For the people writing the modules (nothing changes in the app):
+- **A tool that checks the lesson checks on the real VMs:** `python3 tools/check_the_checks.py` (on freshly built
+  VMs; it asks first). For each module: every exercise must still be open before, every check must pass after the
+  catch-up and after running the catch-up twice, the break-fix's check must fail after the break, and everything
+  must pass after the undo. A check that's already green on a fresh VM teaches nothing, and the learner can't
+  tell, so this has to be found before learners do. It writes a log into the lab folder. Why a separate tool and
+  not CI: only the real two-VM lab (disks, ZFS, SSH between the VMs) can answer; CI tests the tool itself on a
+  fake lab, with each fault it should find planted.
+- `docs/MISTAKES.md` (mistakes to stop repeating) and `docs/DECISIONS.md` (choices and why), started from what the
+  sister project backupmanager learned (`docs/LESSONS-FROM-BACKUPMANAGER.md`).
+
 ### 2026.12.12.4
 A full Python review of the app (every file), and what it found, fixed:
 - **lab-down.sh --all no longer deletes the whole disk folder.** It used to remove the folder you typed with

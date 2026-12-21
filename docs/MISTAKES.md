@@ -1,0 +1,41 @@
+# Mistakes we keep making — read before any change (and give it to every helper agent)
+
+One line each: the mistake, then what to do instead. A line leaves only when a test makes the mistake
+impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FROM-BACKUPMANAGER.md`.
+
+## Code and app
+
+- **Fixed in one place, not its twins.** The lesson runs in two places: the app (`src/app/02_lesson.py`) and the
+  plain terminal (`src/lib/09_cli.py`); a module has a server and a client side, and there are four images. Before a
+  fix, `grep` for every place with the same cause. Put the fix in `src/lib/`, shared, with one test over all of them.
+- **"✅" after a step that failed.** Whoever calls something that can fail (`run_on`, `catch_up`, a sudo command,
+  a download) looks at its answer before saying "done".
+- **"Couldn't look" taken for "nothing there".** Three answers: yes / no / couldn't tell. A VM that doesn't answer
+  over SSH (`run_on` → 255 or 124) is not a learner who hasn't done the exercise, and it never deletes, resets or
+  ticks anything off.
+- **A window opened by a test, but nothing inside it pressed.** A window's test goes the whole way: fill it in,
+  press its own buttons, OK. (test_app.py presses page buttons, not yet the ones inside windows.)
+- **Testing on `-k` and committing.** One namespace: a name clash breaks a page far away. Run the whole suite.
+- **Proposing what already exists, or calling built work "still to do".** `grep` the code and read `DECISIONS.md`
+  before *proposing*, not only before building.
+- **Numbers estimated, results assumed.** Count them; read the "N passed" line yourself; never
+  `pytest … | tail && git push`.
+
+## Modules and checks
+
+- **A check trusted because it's green.** Every lesson check must fail on a fresh VM, pass after the exercise, and
+  the break-fix's check must fail after `break` and pass after `undo`. Run `tools/check_the_checks.py` on fresh VMs
+  after changing a module (the tool itself: `tests/test_check_the_checks.py`, which plants each fault).
+- **Promising output you haven't seen on the real VM** (an exact listing, an error message). Say "something
+  like", or run it first.
+- **Breaking the app's own way in.** Never touch lab's key, lab's sudo, or `90-cloud-init-users` in a module or a
+  catch-up: every check logs in as lab.
+- **A catch-up that isn't safe twice** (`mkdir` without `-p`, appending a line again, `useradd` of an existing
+  user). tools/check_the_checks.py runs every catch-up twice.
+- **A new idea used before it's explained**, or a step with two commands. See modules/README.md.
+
+## Working with the owner
+
+- **Running root or host-changing things yourself.** No sudo here: write the script, the owner runs it. Lab
+  building and the lab check tool on the VMs are theirs to start.
+- **Pushing without a yes.** Commit locally; ask before push / tag / release.

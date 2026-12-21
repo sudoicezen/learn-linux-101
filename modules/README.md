@@ -86,5 +86,7 @@ Rules of thumb (from the first real run of Module 1 — the learner may never ha
 - Checks look at the *result* (the file, the setting, the service), not at which command was typed.
 - The break-fix uses what this module taught, and has one clear cause.
 - `catchup` must be safe to run twice.
+- Check the checks on freshly built VMs: `python3 tools/check_the_checks.py --from N --to N`. Each exercise must
+  be open before, done after the catch-up (run twice), and the break-fix check must fail after the break.
 - Run the tests: `python -m pytest -q tests` — they check the format, that every command is valid bash, and
   run module checks against a real Linux.

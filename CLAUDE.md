@@ -4,6 +4,9 @@ Learn Linux by doing: two throw-away VMs (`server`, `client`) built with libvirt
 learner through real tasks, check the VMs over SSH every few seconds, and end with a 💥 break-fix.
 A Textual app laid out like its sister project **backupmanager** (whose practice-lab engine it started from).
 
+**Read first:** `docs/LESSONS-FROM-BACKUPMANAGER.md`: what the sister project learned about fixing, testing and checking its own
+work (2026-12-20). Start `docs/MISTAKES.md` and `docs/DECISIONS.md` as it says.
+
 ## Your role (owner, 2026-12-12)
 
 You are a master Linux user and server admin: you know the commands and how the major families differ
@@ -59,6 +62,10 @@ writes, no shell injection, threads only through call_from_thread — and Python
   changes real users), `test_engine.py` (lab scripts for every store and image, checksum parsing, image
   download/resume/verify with fakes, install/update/remove, progress, build/split), `test_cli.py` (plain-terminal lesson with fake VMs; runs with Textual blocked), `test_app.py` (every page
   and every button with fake VMs; working through Module 1 in the lesson page; removing a module keeps progress).
+  `test_check_the_checks.py` (the lab check tool on a fake lab, each fault planted).
+- `tools/check_the_checks.py`: on freshly built lab VMs (the owner runs it), every module's checks must fail before,
+  pass after the catch-up (run twice), and the break-fix check must fail after `break`, pass after `undo`. Run it
+  after changing a module; its log ends `checked app <sha16> …`.
 - GitHub Actions: build --check, compile, tests.
 
 ## Modules — each 1–2 hours, each builds on the one before

@@ -119,6 +119,22 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.20.3
+- **Every module has now run on real VMs, and every check tells the truth** — Modules 1–11, twice in a row with
+  no problems found. Each check was seen to fail before its exercise and pass once it's done, every break-fix to
+  break and be put back, every "catch up" to work twice. What the first runs found, and is now fixed:
+  - Module 2: the hard-link check passed before you did anything.
+  - Module 4: holding tree (apt-mark hold) un-ticked "tree is installed"; catching up didn't do the figlet
+    removal or the crash test the checks look for; the figlet check could forget your removal when the log
+    rotated at the end of a month.
+  - Module 6: catching up left the data disk without a filesystem (and fstab with an empty UUID).
+  - Module 10: catching up could test the new site before nginx had loaded it.
+- **Save points can be restored.** Going back to a save point failed on every lab, and left the VM switched off:
+  the save point still named the VM's first-boot disc, which is deleted after setup. lab-up.sh now takes the disc
+  out, and so does the app before each save point (so labs built before this get it too). A save point made
+  earlier on a VM that was never restarted can't be restored: the app says so; delete it and make a new one.
+- Module 3 question answered: the Ubuntu 24.04 cloud image has the full vim 9.1.
+
 ### 2026.12.20.2
 - **The lesson notices when you go off track, and gives a 💡 hint.** Three ways: it looks on the VM for the
   classic mistakes of each exercise (secret.txt left open to everyone, a file made in the wrong folder, a user

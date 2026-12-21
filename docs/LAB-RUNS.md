@@ -20,18 +20,40 @@ here. Plain facts, numbers counted from the logs.
 | Module | check_the_checks | Notes |
 |---|---|---|
 | 1 Introduction | ✅ clean 2026-12-20 (with 24 watchers) | 1 note: the break also re-opens “shared” (expected) |
-| 2 Files & text | not yet | |
-| 3 vi and vim | not yet | |
-| 4 Software & services | not yet | |
-| 5 Users & security | not yet | |
-| 6 Storage | not yet | |
-| 7 Networking | not yet | |
-| 8 Processes & scheduling | not yet | |
-| 9 Scripting & backups | not yet | |
-| 10 Web server | not yet | |
-| 11 Capstone | not yet | |
+| 2 Files & text | ✅ clean 2026-12-20 | first run found the hard-link check passing on a fresh VM; fixed |
+| 3 vi and vim | ✅ clean 2026-12-20 | the cloud image has full vim 9.1.0016. Not yet: real keystrokes (vim -s) give the files the checks expect |
+| 4 Software & services | ✅ clean 2026-12-20 | first run: 3 findings (hold un-ticked “tree installed”; figlet removal never in the log; crash test never done by the catch-up); fixed |
+| 5 Users & security | ✅ clean 2026-12-20 |  |
+| 6 Storage | ✅ clean 2026-12-20 | first run: blkid saw the GPT label as “a filesystem”, mkfs skipped, fstab got `UUID=  /data`; the report file missing after catch-up; fixed |
+| 7 Networking | ✅ clean 2026-12-20 | note: “client reaches the page through the firewall” passes before ufw is on (another check keeps it open) |
+| 8 Processes & scheduling | ✅ clean 2026-12-20 |  |
+| 9 Scripting & backups | ✅ clean 2026-12-20 |  |
+| 10 Web server | ✅ clean 2026-12-20 | one run: the catch-up's requests raced nginx's reload (went to the old site); now waits for the shop's log |
+| 11 Capstone | ✅ clean 2026-12-20 |  |
 
 ## Runs
+
+### 2026-12-20 — Modules 4–11, then all 11 twice (app 2026.12.20.3 before release)
+- First run of 4–11 from `fresh`: 7 findings in Modules 4 and 6 (see the table), 3 minutes. Fixed and re-run.
+- A full run 1–11 found Module 10's catch-up racing nginx's reload (its test requests reached the old default site,
+  in access.log, not shop.access.log). Module 4's catch-up had the same pattern (fixed before it showed).
+- Then two full runs 1–11 back to back: **0 findings, 10 notes each, 4 minutes each.** The notes: each break-fix
+  that also re-opens other exercises (expected), and two checks that pass before their exercise while another check
+  keeps it open (Module 4 nginx enabled since Module 1; Module 7 the client reaches the page before ufw is on).
+- What this proves: every check fails before its exercise and passes on the done state; every catch-up works twice;
+  every break is seen and undone. What it doesn't: that the lesson TEXT works step by step for a learner (next).
+
+### 2026-12-20 — save points, Modules 2 and 3 (app 2026.12.20.3 before release)
+- **Going back to a save point failed** ("Cannot access storage file …/virtinst-…-cloudinit.iso") and left both VMs
+  shut off. virt-install's first-boot disc is deleted after setup, but the running VM still named it, so every
+  save point taken before the VM's first restart held a missing file. Fixed: lab-up.sh ejects it when each VM is
+  ready; the app ejects any disc before a save point; a failed revert starts the VM again and says why.
+  Verified: rebuild → save point → change → revert (1.3 s) → running, change gone.
+- Module 2: the first run found “config-hard.txt is a hard link” passing on a fresh VM: `test "$(stat …)" =
+  "$(stat …)"` with both files missing compares two empty strings. Fixed with `test -ef`; a test now refuses the
+  pattern in every module (it found two more in Module 6, safe by luck, changed too). Second run: clean.
+- Module 3: clean. `vim --version`: 9.1 (2024 Jan 02), packages vim, vim-runtime, vim-tiny 2:9.1.0016-1ubuntu7.20.
+- check_the_checks got `--save-point NAME` (both VMs back to it first): each module now runs from `fresh`.
 
 ### 2026-12-20 — Module 1 + the hints, Ubuntu 24.04 (app 2026.12.20.2 before release)
 - Rebuilt both VMs (`lab-down.sh server`, `client`, `lab-up.sh`): ready 14 s after boot. Save points `fresh`

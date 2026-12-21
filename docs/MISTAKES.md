@@ -31,6 +31,15 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
 - **A check trusted because it's green.** Every lesson check must fail on a fresh VM, pass after the exercise, and
   the break-fix's check must fail after `break` and pass after `undo`. Run `tools/check_the_checks.py` on fresh VMs
   after changing a module (the tool itself: `tests/test_check_the_checks.py`, which plants each fault).
+- **`test "$(cmd A)" = "$(cmd B)"` in a check:** both fail, both print nothing, the check passes on a fresh VM.
+  Now refused by `test_modules.py::test_no_check_compares_two_command_outputs`. Same family: any check that can pass
+  on EMPTY output (`grep -c` = 0, `wc -l` of a missing file): check_the_checks step 1 finds those on real VMs.
+- **`blkid DEVICE` to ask "is there a filesystem?"** It also answers for a GPT partition's own label/UUID. Ask
+  `blkid -s TYPE -o value`; and never use an empty `$U` (`grep "^UUID=$U"` then matches a broken line).
+- **Acting right after `systemctl reload`.** nginx (and others) finish a reload in the background: wait for the
+  new state (the header, the log line), never a fixed sleep.
+- **A catch-up that sets the result but not the evidence a check looks for** (dpkg.log lines, NRestarts, a file
+  only the break script makes). Read every check of the module when writing its catch-up.
 - **Promising output you haven't seen on the real VM** (an exact listing, an error message). Say "something
   like", or run it first.
 - **Breaking the app's own way in.** Never touch lab's key, lab's sudo, or `90-cloud-init-users` in a module or a

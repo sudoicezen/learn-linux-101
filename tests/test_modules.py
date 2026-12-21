@@ -1,5 +1,6 @@
 """The module files: their format, that every command is valid bash, and Module 1's checks against a real Linux."""
 import os
+import re
 import shutil
 import subprocess
 
@@ -44,6 +45,16 @@ def test_every_snippet_is_valid_bash_and_text_is_filled(m):
             assert all(v in LL.VMS for v in s)
             continue
         assert vm in LL.VMS and bash_ok(LL.fill(s))
+
+
+def test_no_check_compares_two_command_outputs():
+    """test "$(cmd A)" = "$(cmd B)" passes when both commands fail and print nothing — on a fresh VM, before the
+    learner did anything (found by check_the_checks in Module 2's hard-link check, 2026-12-20). Use test A -ef B,
+    or check that the files exist first."""
+    pat = re.compile(r'"\$\([^)]*\)"\s*!?=\s*"\$\(')
+    bad = [(m["id"], e["id"], c["run"][:60]) for m in MODS for e in m["exercise"] for c in e.get("check", [])
+           if pat.search(c["run"])]
+    assert not bad, bad
 
 
 def _root_runner():

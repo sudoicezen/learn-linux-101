@@ -582,7 +582,7 @@ run = 'test "$(readlink /home/lab/practice/current.txt)" = config-v2.txt && grep
 says = "current.txt is a symlink to config-v2.txt"
 [[exercise.check]]
 vm = "server"
-run = 'test "$(stat -c %i /home/lab/practice/config-v1.txt)" = "$(stat -c %i /home/lab/practice/config-hard.txt)"'
+run = "f=/home/lab/practice/config-hard.txt; test -f $f && ! test -L $f && test $f -ef /home/lab/practice/config-v1.txt"
 says = "config-hard.txt is a hard link to config-v1.txt"
 [[exercise.check]]
 vm = "server"

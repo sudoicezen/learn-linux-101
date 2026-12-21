@@ -214,6 +214,14 @@ build_vm() {   # name, mac byte
     rm -f "$ud"
 }
 ''' + builds + r'''
+# virt-install's first-boot disc (cloud-init settings) is deleted once the VM is set up, but the running VM still
+# names it: a save point taken then couldn't be restored ("Cannot access storage file …cloudinit.iso"). Eject it.
+eject_seed() {
+    local t
+    for t in $($VIRSH domblklist "ll-$1" --details 2>/dev/null | awk '$2 == "cdrom" && $4 != "-" {print $3}'); do
+        $VIRSH change-media "ll-$1" "$t" --eject --live >/dev/null 2>&1 || true
+    done
+}
 echo ">>> Waiting for the first boot (a minute or two; progress below)..."
 SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
 for n in $VMS; do
@@ -223,7 +231,7 @@ for n in $VMS; do
         if st=$("${SSHL[@]}" "lab@$ip" "cloud-init status 2>/dev/null | sed -n 's/^status: //p'" 2>/dev/null); then
             [ -z "$up" ] && { up=1; echo "    $n is up ($mm), finishing its first-boot setup…"; }
             case "$st" in
-                done) echo "    $n ready at $ip ($mm)"; break ;;
+                done) echo "    $n ready at $ip ($mm)"; eject_seed "$n"; break ;;
                 error|degraded*) echo "    $n finished with problems — see: ./lab-ssh.sh $n sudo tail -30 /var/log/cloud-init-output.log"; break ;;
             esac
             if [ $(( el - last )) -ge 30 ]; then last=$el

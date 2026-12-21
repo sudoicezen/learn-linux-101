@@ -42,5 +42,18 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
 ## libvirt save points
 
 - **`virsh snapshot-create-as DOMAIN NAME --atomic` [v laptop, libvirt 10.0]** on a running VM with qcow2 overlay
-  disks (backing file = the base image) and four extra disks: worked in under a second. Going back (`snapshot-revert`)
-  not tried yet.
+  disks (backing file = the base image) and four extra disks: worked in under a second. `snapshot-revert`: 1.3 s, the
+  VM runs on with its memory. **Trap:** virt-install's `--cloud-init` disc (/var/lib/libvirt/boot/virtinst-*-cloudinit.iso)
+  is deleted after the first boot while the running VM still names it; a snapshot then can't be reverted, and the
+  failed revert leaves the VM shut off. `virsh change-media DOM sda --eject --live` first (virt-install 4.1.0).
+
+## test and stat (writing checks)
+
+- **`test A -ef B` [v dev, bash 5.2]**: true only if both exist and are the same file (device + inode); follows
+  symlinks (so add `! test -L` to require a hard link); works for device nodes through /dev/disk/by-* links;
+  `test "" -ef X` is false. Safer than comparing two `$(stat …)` outputs, which are both empty when the files
+  are missing.
+
+## The lab image (Ubuntu 24.04 cloud image, 2026-12-20)
+
+- **vim [v lab]**: the full vim 9.1.0016 (packages vim, vim-runtime, vim-tiny), not only vim-tiny.

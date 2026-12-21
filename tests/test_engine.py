@@ -309,3 +309,55 @@ def test_lab_up_checks_the_image_by_the_publishers_name(image, tmp_path):
     assert LL.parse_sums(sums, pub) is not None, "the app's own lookup finds it under the same name"
     bad = subprocess.run(["bash", "-c", script.replace(good, "f" * 64)], capture_output=True, text=True)
     assert bad.returncode == 1 and not img.exists(), "a mismatch deletes the download"
+
+
+BLKLIST = """ Type   Device   Target   Source
+------------------------------------------------
+ file   disk     vda      /x/ll-server.qcow2
+ file   cdrom    sda      /var/lib/libvirt/boot/virtinst-abc-cloudinit.iso
+ file   cdrom    sdb      -
+"""
+
+
+def test_save_point_ejects_the_first_boot_disc_first(monkeypatch):
+    """Found on the test bed (2026-12-20): a save point that still named virt-install's deleted first-boot disc
+    couldn't be restored. The disc is ejected before every save point; an empty drive is left alone."""
+    calls = []
+
+    def virsh(*a, timeout=30):
+        calls.append(a)
+        return (0, BLKLIST) if a[0] == "domblklist" else (0, "ok")
+    monkeypatch.setattr(LL, "virsh", virsh)
+    assert LL.save_point("server", "s1", {}, "create")[0]
+    names = [c[0] for c in calls]
+    assert names == ["domblklist", "change-media", "snapshot-create-as"]
+    assert calls[1] == ("change-media", "ll-server", "sda", "--eject", "--live")
+
+
+def test_a_failed_revert_starts_the_vm_again_and_says_why(monkeypatch):
+    state = {"s": "running"}
+    calls = []
+
+    def virsh(*a, timeout=30):
+        calls.append(a[0])
+        if a[0] == "snapshot-revert":
+            state["s"] = "shut off"
+            return 1, "error: Cannot access storage file '/var/lib/libvirt/boot/virtinst-x-cloudinit.iso'"
+        if a[0] == "start":
+            state["s"] = "running"
+        return 0, ""
+    monkeypatch.setattr(LL, "virsh", virsh)
+    monkeypatch.setattr(LL, "vm_info", lambda vm, cfg=None: {"state": state["s"]})
+    ok, msg = LL.save_point("server", "fresh", {}, "revert")
+    assert not ok and "start" in calls and state["s"] == "running"
+    assert "names a file that no longer exists" in msg
+
+
+def test_lab_up_ejects_the_first_boot_disc_when_a_vm_is_ready(tmp_path):
+    up = LL.lab_files("dir", str(tmp_path))["lab-up.sh"]
+    assert 'eject_seed "$n"; break' in up
+    fn = up[up.index("eject_seed() {"):up.index("\n}\n", up.index("eject_seed() {")) + 3]
+    script = ("VIRSH=fake\nfake() { if [ \"$1\" = domblklist ]; then printf '%s' " + shlex.quote(BLKLIST) +
+              "; else echo \"$@\"; fi; }\n" + fn.replace(">/dev/null 2>&1 || true", "|| true") + "\neject_seed server")
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert r.stdout.strip() == "change-media ll-server sda --eject --live", r.stdout + r.stderr

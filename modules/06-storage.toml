@@ -173,7 +173,7 @@ sudo mkdir -p /data && sudo mount ${D}-part1 /data && sudo chown lab:lab /data
 done = "parted makes partitions, mkfs makes a filesystem, mount puts it on a folder. Always check the disk's name first."
 [[exercise.check]]
 vm = "server"
-run = "test -b /dev/disk/by-id/virtio-spare-part3 && test \"$(stat -c %U /data/hello.txt 2>/dev/null)\" = lab && test \"$(findmnt -n -o FSTYPE /data)\" = ext4 && test \"$(findmnt -n -o SOURCE /data)\" = \"$(readlink -f /dev/disk/by-id/virtio-spare-part1)\""
+run = "test -b /dev/disk/by-id/virtio-spare-part3 && test \"$(stat -c %U /data/hello.txt 2>/dev/null)\" = lab && test \"$(findmnt -n -o FSTYPE /data)\" = ext4 && test \"$(findmnt -n -o SOURCE /data)\" -ef /dev/disk/by-id/virtio-spare-part1"
 says = "three partitions, the first one ext4, mounted on /data, with your file on it"
 
 [[exercise]]
@@ -281,7 +281,7 @@ sudo systemctl daemon-reload && sudo mount -a
 done = "fstab by UUID with nofail, then daemon-reload, findmnt --verify and mount -a before any reboot. Swap: a 600 file, mkswap, swapon, a line in fstab."
 [[exercise.check]]
 vm = "server"
-run = "U=$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1) && grep -Eq \"^UUID=$U[[:space:]]+/data[[:space:]]+ext4[[:space:]]+[^[:space:]]*nofail\" /etc/fstab && findmnt -n /data >/dev/null"
+run = "U=$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1) && test -n \"$U\" && grep -Eq \"^UUID=$U[[:space:]]+/data[[:space:]]+ext4[[:space:]]+[^[:space:]]*nofail\" /etc/fstab && findmnt -n /data >/dev/null"
 says = "/data is in fstab by UUID, with nofail, and mounted"
 [[exercise.check]]
 vm = "server"
@@ -670,7 +670,7 @@ done = "When a mount fails (nofail keeps the boot going), programs write into th
 [exercise.break]
 server = '''
 P=/dev/disk/by-id/virtio-spare-part1
-U=$(blkid -s UUID -o value $P) || exit 1
+U=$(blkid -s UUID -o value $P) && [ -n "$U" ] || { echo "The disk's first partition has no filesystem yet (the partitions exercise)."; exit 1; }
 grep -q "^UUID=$U[[:space:]]" /etc/fstab || { echo "/etc/fstab has no UUID=… line for /data (the fstab exercise)."; exit 1; }
 findmnt -n /data >/dev/null || mount $P /data
 mkdir -p /data/reports
@@ -693,11 +693,11 @@ findmnt -n /data >/dev/null || mount /data
 '''
 [[exercise.check]]
 vm = "server"
-run = "test \"$(findmnt -n -o SOURCE /data)\" = \"$(readlink -f /dev/disk/by-id/virtio-spare-part1)\" && grep -q 'Q4 report' /data/reports/q4-report.txt"
+run = "test \"$(findmnt -n -o SOURCE /data)\" -ef /dev/disk/by-id/virtio-spare-part1 && grep -q 'Q4 report' /data/reports/q4-report.txt"
 says = "the disk is mounted on /data again, with the report"
 [[exercise.check]]
 vm = "server"
-run = "U=$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1) && grep -Eq \"^UUID=$U[[:space:]]+/data[[:space:]]\" /etc/fstab && findmnt --verify >/dev/null 2>&1"
+run = "U=$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1) && test -n \"$U\" && grep -Eq \"^UUID=$U[[:space:]]+/data[[:space:]]\" /etc/fstab && findmnt --verify >/dev/null 2>&1"
 says = "fstab has the right UUID, so it survives the next restart"
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 7, or getting back on track.
@@ -712,9 +712,11 @@ if [ ! -e ${D}-part3 ]; then
     parted -s $D mklabel gpt mkpart data ext4 1MiB 700MiB mkpart lvm 700MiB 1400MiB mkpart btrfs 1400MiB 100%
     udevadm settle
 fi
-blkid ${D}-part1 >/dev/null 2>&1 || mkfs.ext4 -q -L data ${D}-part1
+# blkid alone also answers for a partition's own GPT label, with no filesystem on it: ask for the TYPE
+[ "$(blkid -s TYPE -o value ${D}-part1)" = ext4 ] || mkfs.ext4 -q -F -L data ${D}-part1
 mkdir -p /data
 U=$(blkid -s UUID -o value ${D}-part1)
+[ -n "$U" ] || { echo "${D}-part1 has no filesystem UUID."; exit 1; }
 sed -i '\|[[:space:]]/data[[:space:]]|d' /etc/fstab
 echo "UUID=$U  /data  ext4  defaults,nofail  0  2" >> /etc/fstab
 [ -e /swapfile ] || { fallocate -l 256M /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; }
@@ -734,6 +736,10 @@ s=$(lvs --noheadings --units m -o lv_size labvg/web | tr -d ' m' | cut -d. -f1)
 [ "$s" -ge 480 ] || lvextend -q -r -L 500M /dev/labvg/web
 chown lab:lab /data
 [ -e /data/hello.txt ] || { echo "on the new disk" > /data/hello.txt; chown lab:lab /data/hello.txt; }
+# the break-fix's report, as it is once the break-fix is solved
+if findmnt -n /data >/dev/null && [ ! -e /data/reports/q4-report.txt ]; then
+    mkdir -p /data/reports; echo "Q4 report: all fine" > /data/reports/q4-report.txt; chown -R lab:lab /data/reports
+fi
 [ -d /mnt/btr/data ] || btrfs subvolume create /mnt/btr/data >/dev/null
 [ -e /mnt/btr/data/note.txt ] || echo "btrfs version 1" > /mnt/btr/data/note.txt
 [ -d /mnt/btr/data-snap1 ] || btrfs subvolume snapshot -r /mnt/btr/data /mnt/btr/data-snap1 >/dev/null

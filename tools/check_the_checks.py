@@ -25,6 +25,7 @@ with the lab's key. Nothing on your own computer changes, except the log it writ
   python3 tools/check_the_checks.py --from 4        catch up Modules 1–3 first (no checking), then check 4 onwards
   python3 tools/check_the_checks.py --from 4 --to 4 only Module 4
   python3 tools/check_the_checks.py --modules DIR   the modules in DIR (default: this repo's modules/)
+  python3 tools/check_the_checks.py --save-point fresh   first take both VMs back to that save point
 
 Exit code: 0 every check told the truth, 1 findings, 2 couldn't run (VMs not answering, catch-up failed…).
 """
@@ -280,6 +281,8 @@ def main(argv=None) -> int:
     ap.add_argument("--to", dest="stop", type=int, help="last module to check")
     ap.add_argument("--modules", type=Path, default=ROOT / "modules", help="folder with the module files")
     ap.add_argument("--yes", action="store_true", help="don't ask before changing the VMs")
+    ap.add_argument("--save-point", help="take both VMs back to this save point first (e.g. one made right after "
+                                        "building them)")
     a = ap.parse_args(argv)
 
     ll = load_app()
@@ -289,6 +292,16 @@ def main(argv=None) -> int:
         print("The modules didn't load:", *problems, sep="\n  ")
         return 2
     cfg = ll.load_cfg()
+    if a.save_point:
+        for vm in ll.VMS:
+            ok, msg = ll.save_point(vm, a.save_point, cfg, "revert")
+            print(f"{vm}: back to save point {a.save_point}: {'done' if ok else msg}")
+            if not ok:
+                return 2
+        for _ in range(30):                       # give SSH a moment after the VMs resume
+            if all(ll.reachable(vm, cfg) for vm in ll.VMS):
+                break
+            time.sleep(2)
     for vm in ll.VMS:
         if not ll.reachable(vm, cfg):
             print(f"The {vm} VM isn't answering over SSH ({ll.ip_of(vm)}). Start the lab (🖥 Lab VMs) and try again.")

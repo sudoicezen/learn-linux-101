@@ -488,7 +488,13 @@ nginx -t
 systemctl reload nginx
 systemctl start lab-app
 ufw allow from {client_ip} to any port 443 proto tcp >/dev/null
-for p in / / /basket; do curl -s -o /dev/null -H 'Host: shop.lab' http://localhost$p || true; done
+# nginx's reload finishes in the background: until it has, these requests reach the old default site. So ask
+# again until the shop's own log has them (seen on the test bed, 2026-12-20).
+for i in $(seq 1 20); do
+    for p in / / /basket; do curl -s -o /dev/null -H 'Host: shop.lab' http://localhost$p || true; done
+    grep -q '"GET /basket[^"]*" 404' /var/log/nginx/shop.access.log 2>/dev/null && break
+    sleep 1
+done
 P=/home/lab/practice; mkdir -p $P
 awk '{print $9}' /var/log/nginx/shop.access.log | sort | uniq -c > $P/status-codes.txt
 chown -R lab:lab $P

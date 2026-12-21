@@ -4,6 +4,14 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
+## 2026-12-20 — Save points: eject the first-boot disc (both in lab-up.sh and before each save point)
+- **Chosen:** eject in lab-up.sh when a VM is ready (new labs), AND in the app before every save point (labs built
+  before: no rebuild needed). A failed revert starts a VM that was running and explains a missing-file error.
+- **Why both:** lab-up.sh alone leaves every existing lab broken; the app alone leaves a learner who uses virsh by
+  hand with the trap. Ejecting an empty drive is harmless; the lab uses no discs.
+- **Existing users:** save points made before this version on a VM that wasn't restarted since it was built can't be
+  restored; the message says to delete them.
+
 ## 2026-12-20 — 👀 Hints when the learner goes off track (owner asked for "more senses")
 - **Chosen (owner picked all three, 2026-12-20):** mistake watchers (bash on the VM, `[[exercise.watch]] run`),
   a command log on the VMs with general + module rules (`typed`), and step hints (`hint` on a check). Engine in

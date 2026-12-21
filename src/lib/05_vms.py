@@ -131,15 +131,33 @@ def _virsh_off(vm: str) -> list[list[str]]:
     return [["bash", "-c", f"virsh -c qemu:///system destroy {dom(vm)} >/dev/null 2>&1 || true"]]
 
 
+def eject_discs(vm: str) -> None:
+    """Take any disc out of a running VM's drive (the lab uses none). virt-install's first-boot disc is deleted
+    after setup, and a save point that still names it can't be restored."""
+    rc, out = virsh("domblklist", dom(vm), "--details", timeout=15)
+    for line in out.splitlines() if rc == 0 else []:
+        p = line.split()
+        if len(p) >= 4 and p[1] == "cdrom" and p[3] != "-":
+            virsh("change-media", dom(vm), p[2], "--eject", "--live", timeout=30)
+
+
 def save_point(vm: str, name: str, cfg: dict, what: str) -> tuple[bool, str]:
     """libvirt snapshots (qcow2 disks): create keeps a running VM's memory too, so going back resumes it."""
     if what == "create":
+        eject_discs(vm)
         rc, out = virsh("snapshot-create-as", dom(vm), name, "--description", "learn-linux-101 save point",
                         "--atomic", timeout=300)
     elif what == "revert":
+        was = vm_info(vm, cfg)["state"]
         rc, out = virsh("snapshot-revert", dom(vm), name, timeout=300)
         if rc == 0 and vm_info(vm, cfg)["state"] != "running":
             virsh("start", dom(vm))
+        elif rc != 0:
+            if was == "running" and vm_info(vm, cfg)["state"] != "running":
+                virsh("start", dom(vm))          # a failed revert can leave it off: put it back as it was
+            if "Cannot access storage file" in out:
+                out += ("\n\nThis save point names a file that no longer exists (often the first-boot disc of a "
+                        "lab built before 2026.12.20.3), so it can't be restored. Delete it and make a new one.")
     else:
         rc, out = virsh("snapshot-delete", dom(vm), name, timeout=300)
     return rc == 0, out or "done"

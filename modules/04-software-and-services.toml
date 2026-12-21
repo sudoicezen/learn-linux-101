@@ -95,11 +95,11 @@ sudo apt remove -y figlet
 done = "apt search / show / install / remove; dpkg -L lists a package's files, dpkg -S finds a file's package."
 [[exercise.check]]
 vm = "server"
-run = "dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -q 'install ok installed'"
+run = "dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -Eq '^(install|hold) ok installed$'"
 says = "tree is installed"
 [[exercise.check]]
 vm = "server"
-run = "! dpkg-query -W -f='${Status}' figlet 2>/dev/null | grep -q 'install ok installed' && grep -q ' remove figlet:' /var/log/dpkg.log"
+run = "! dpkg-query -W -f='${Status}' figlet 2>/dev/null | grep -q 'install ok installed' && zgrep -q ' remove figlet:' /var/log/dpkg.log*"
 says = "figlet was removed again"
 
 [[exercise]]
@@ -595,7 +595,9 @@ says = "the client sees the welcome page again"
 server = '''
 set -e
 export DEBIAN_FRONTEND=noninteractive
-dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -q 'install ok installed' || { apt-get -o DPkg::Lock::Timeout=300 update -qq; apt-get -o DPkg::Lock::Timeout=300 install -y -qq tree; }
+dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -Eq '^(install|hold) ok installed$' || { apt-get -o DPkg::Lock::Timeout=300 update -qq; apt-get -o DPkg::Lock::Timeout=300 install -y -qq tree; }
+# installed and removed again, as in the exercise (its check looks for the removal in dpkg's log)
+zgrep -q ' remove figlet:' /var/log/dpkg.log* || apt-get -o DPkg::Lock::Timeout=300 install -y -qq figlet >/dev/null
 apt-get -o DPkg::Lock::Timeout=300 remove -y -qq figlet >/dev/null 2>&1 || true
 apt-mark hold tree >/dev/null
 f=/etc/nginx/sites-available/default
@@ -604,6 +606,8 @@ grep -q 'X-Lab' $f || sed -i '/server_name _;/a\	add_header X-Lab "module4";' $f
 nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
+# the reload finishes in the background: wait until nginx sends the new header
+for i in $(seq 1 20); do curl -sI --max-time 3 http://localhost/ | grep -qi '^X-Lab' && break; sleep 1; done
 P=/home/lab/practice; mkdir -p $P
 systemctl status nginx --no-pager > $P/nginx-status.txt || true
 journalctl -u nginx --no-pager > $P/nginx-journal.txt || true
@@ -613,4 +617,12 @@ mkdir -p /srv/app
 printf '[Unit]\nDescription=The lab'"'"'s little web app\n\n[Service]\nExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app\nUser=nobody\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/lab-app.service
 systemctl daemon-reload
 systemctl enable --now lab-app
+# the crash test: killed once, systemd brings it back (Restart=on-failure)
+if [ "$(systemctl show -p NRestarts --value lab-app)" -lt 1 ]; then
+    systemctl kill -s KILL lab-app
+    for i in $(seq 1 30); do
+        sleep 1
+        [ "$(systemctl show -p NRestarts --value lab-app)" -ge 1 ] && systemctl is-active --quiet lab-app && break
+    done
+fi
 '''

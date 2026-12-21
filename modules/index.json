@@ -27,7 +27,7 @@
       "requires": "",
       "exercises": 9,
       "file": "02-files-and-text.toml",
-      "sha256": "02ef2f0d25d608fbad95a77fc9305753c79955cb333735b197e40168b4ee257e"
+      "sha256": "e0fbd2bd3cf44f55c4efb902e2f7f8fe72afa3037408c61a748bcc8d6fb55cc0"
     },
     {
       "id": "03-vi-and-vim",
@@ -55,7 +55,7 @@
       "requires": "",
       "exercises": 7,
       "file": "04-software-and-services.toml",
-      "sha256": "ca727c7249d094feb3607d141b9d5f8b9baa5475d5f2c10e64bde2d3f023d132"
+      "sha256": "13991a6a103080ae29d28439af42088403b4b41102f6165738f5c6c2193d95c2"
     },
     {
       "id": "05-users-and-security",
@@ -83,7 +83,7 @@
       "requires": "2026.12.12.3",
       "exercises": 8,
       "file": "06-storage.toml",
-      "sha256": "c5e88333aed5f617b98438b5f5dc11333850305d2fcaf99708ed33159626ae26"
+      "sha256": "1907e38f1348eaf92bed51d6874d945077247637b173e0bf1796f933bfb1780b"
     },
     {
       "id": "07-networking",
@@ -139,7 +139,7 @@
       "requires": "",
       "exercises": 6,
       "file": "10-web-server.toml",
-      "sha256": "a2aca7de0e0bd80f1759c1fcf46503c09f34aa5319be6d8f08b56e5d21a6793f"
+      "sha256": "2703f8f38db6ae6187b6fd45f5eb435fe33e94772242ba6b579086ececa00c6e"
     },
     {
       "id": "11-capstone",

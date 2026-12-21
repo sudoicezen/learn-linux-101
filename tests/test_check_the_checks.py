@@ -176,14 +176,56 @@ def test_catchup_order_runs_that_vm_first(lab):
     assert cu[:2] == ["client", "server"]
 
 
+def with_watcher(**over):
+    m = module()
+    w = {"vm": "server", "run": "test -f $D/oops", "says": "an oops file", "example": "touch $D/oops",
+         "example_undo": "rm $D/oops"}
+    w.update(over)
+    m["exercise"][0]["watch"] = [w]
+    return m
+
+
+def test_a_truthful_watcher_has_no_findings(lab):
+    finished, rep = go(with_watcher(), lab)
+    assert finished and not rep.findings and not rep.unknown
+    assert any(s == "touch $D/oops" for _vm, s in lab.log), "its example was really made"
+
+
+def test_a_watcher_that_fires_on_a_fresh_vm_is_a_finding(lab):
+    finished, rep = go(with_watcher(run="true"), lab)
+    assert any("fires on a fresh VM" in f for f in rep.findings)
+
+
+def test_a_watcher_that_fires_on_the_finished_module_is_a_finding(lab):
+    finished, rep = go(with_watcher(run="test -f $D/made1"), lab)
+    assert [f for f in rep.findings if "false alarm" in f] and any("finished module" in f for f in rep.findings)
+    assert not any("fresh VM" in f for f in rep.findings)
+
+
+def test_a_watcher_blind_to_its_example_is_a_finding(lab):
+    finished, rep = go(with_watcher(run="test -f $D/other"), lab)
+    assert finished and rep.findings == ["Module 1 › make: watcher “an oops file” can't see its own example mistake"]
+
+
+def test_an_example_undo_that_doesnt_undo_is_a_finding(lab):
+    finished, rep = go(with_watcher(example_undo="true"), lab)
+    assert any("still fires after its example_undo" in f for f in rep.findings)
+
+
+def test_an_example_undo_that_breaks_a_check_is_a_finding(lab):
+    finished, rep = go(with_watcher(example_undo="rm $D/oops $D/made1"), lab)
+    assert any("“made” fails after the watchers' examples were undone" in f for f in rep.findings)
+
+
 def test_the_real_modules_go_through_the_tool_on_a_lab_that_does_nothing(lab):
     """Every real module, against VMs where every script 'works' but nothing changes (all checks fail): the tool
     must get through all of them without crashing, reporting only checks that fail after a catch-up or undo."""
-    lab.run = lambda vm, script, t: (0, "") if not any(script == c["run"] for m in MODS for e in m["exercise"]
-                                                        for c in e.get("check", [])) else (1, "")
+    looks = {c["run"] for m in MODS for e in m["exercise"] for c in e.get("check", [])} | \
+        {w["run"] for m in MODS for e in m["exercise"] for w in e.get("watch", []) if w.get("run")}
+    lab.run = lambda vm, script, t: (1, "") if script in looks else (0, "")
     finished, rep = go(copy.deepcopy(MODS), lab)
     assert finished and not rep.unknown
-    assert rep.findings and all(" fails after the " in f for f in rep.findings)
+    assert rep.findings and all(" fails after the " in f or "can't see its own example" in f for f in rep.findings)
     assert {f.split(" ›")[0] for f in rep.findings} == {f"Module {m['number']}" for m in MODS}, "every module checked"
 
 

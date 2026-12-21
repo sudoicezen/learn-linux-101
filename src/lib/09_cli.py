@@ -124,12 +124,20 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
             print(f"{Y}💥 Done. Now find out what's wrong and fix it.{X}  {D}(u: give up and put it back){X}")
     print(f"{D}{LINE_KEYS} — then Enter{X}")
     last, last_line = 0.0, ""
+    watch = LessonWatch(key)          # 👀 hints when they go off track (src/lib/05w_watch.py)
     while True:
         res, down = [], False
         for c in e.get("check", []):
             rc, _o = run_on(c["vm"], c["run"], cfg, timeout=40)
             down = down or rc in (124, 255)
             res.append((rc == 0, fill(c["says"])))
+        hints = []
+        if res and not down and not all(ok for ok, _s in res):
+            try:
+                watch.poll(e, lambda vm, s, t: run_on(vm, s, cfg, timeout=t))
+                hints = watch.hints(e, res)
+            except Exception:     # a hint is never worth breaking the lesson for
+                hints = []
         if res and all(ok for ok, _s in res):
             print(f"{G}✔ " + "\n✔ ".join(s for _o, s in res) + f"{X}")
             if e.get("done"):
@@ -145,7 +153,8 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
         if down:
             line = f"{Y}The VMs aren't answering. Start them: ./learn-linux-101.py up{X}"
         elif res:
-            line = "\n".join(("✔ " if ok else "· ") + s for ok, s in res)
+            line = "\n".join(("✔ " if ok else "· ") + s for ok, s in res) + \
+                "".join(f"\n{Y}💡 {reflow(h)}{X}{D}" for h in hints)
         else:
             line = "(no automatic check — c + Enter when you're done)"
         if line != last_line or time.time() - last > 120:

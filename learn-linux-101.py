@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.20.1"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.20.2"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -121,6 +121,7 @@ if not (_ARGS and _ARGS[0] in CLI_COMMANDS):
 sys.argv = [a for a in sys.argv if a != "--bootstrapped"]
 
 import argparse
+import base64
 import hashlib
 import json
 import re
@@ -855,7 +856,11 @@ def delete_image(iid: str, cfg: dict) -> tuple[bool, str]:
 # --- 🏗 THE LAB'S SCRIPTS: plain bash (lab-up.sh, lab-down.sh, lab-ssh.sh) you can read and run without the app ---
 # =========================================================================================
 # where the VMs' disks go: a folder, a ZFS pool (one zvol per disk) or a Btrfs subvolume
-STORE_FUNCS = r'''SUDO=${SUDO:-sudo}
+STORE_FUNCS = r'''# sudo only where it's needed: not for a disk folder you can already write to. (SUDO= ./lab-up.sh: never.)
+if [ -z "${SUDO+x}" ]; then
+    SUDO=sudo
+    if [ "$STORE_KIND" = dir ]; then p=$STORE; while [ ! -e "$p" ]; do p=$(dirname "$p"); done; [ -w "$p" ] && SUDO=; fi
+fi
 store_prep() {
     case "$STORE_KIND" in
         zvol)  $SUDO zfs list -H -o name "$STORE" >/dev/null 2>&1 || $SUDO zfs create -p -o canmount=off "$STORE" || return 1 ;;
@@ -1000,7 +1005,7 @@ fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
 }
 verify() {   # FILE: does it match the publisher's checksum list? (a damaged or changed download is deleted)
     local sums file re want got
-    file=@@FILE@@; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
+    file=@@UPFILE@@; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
     sums=$(curl -fsSL --retry 3 --connect-timeout 20 "@@SUMS@@") || { echo "Couldn't read the checksum list @@SUMS@@ — without it the download can't be checked."; return 1; }
     want=$(printf '%s\n' "$sums" | grep -E "(^|[ *(/])$re([ )]|$)" | grep -oE '[0-9a-f]{128}|[0-9a-f]{64}' | head -n 1)
     case ${#want} in
@@ -1013,20 +1018,21 @@ verify() {   # FILE: does it match the publisher's checksum list? (a damaged or 
     fi
     echo "    checked: it matches the publisher's checksum."
 }
-if ! sudo test -f "$BASE"; then
+if ! $SUDO test -f "$BASE"; then
     if [ -n "${LAB_IMAGE:-}" ]; then
-        sudo cp "$LAB_IMAGE" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
+        $SUDO cp "$LAB_IMAGE" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
     else
         if [ ! -f "$CACHED" ]; then
             [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
             echo ">>> Downloading @@NAME@@ into the image cache (once). Ctrl+C is safe: running this again resumes."
-            fetch "@@URL@@" "$CACHED.unverified" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
+            # a finished download that wasn't checked yet (the check failed to run) is checked, not fetched again
+            [ -f "$CACHED.unverified" ] || fetch "@@URL@@" "$CACHED.unverified" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
                                         echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
             verify "$CACHED.unverified" || exit 1
             mv "$CACHED.unverified" "$CACHED"
         fi
         echo ">>> Copying @@NAME@@ from the image cache"
-        sudo cp "$CACHED" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
+        $SUDO cp "$CACHED" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
     fi
 fi
 OSI=@@OSINFO@@     # older virt-install doesn't know the newest systems: use a generic recent Linux then
@@ -1087,7 +1093,7 @@ echo
 echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
 '''
     up = (up.replace("@@NAME@@", img["name"]).replace("@@URL@@", img["url"]).replace("@@OSINFO@@", img["osinfo"])
-          .replace("@@FILE@@", img["file"]).replace("@@SUMS@@", img["sums"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
+          .replace("@@FILE@@", img["file"]).replace("@@UPFILE@@", img["url"].rsplit("/", 1)[1]).replace("@@SUMS@@", img["sums"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
           .replace("@@CACHE@@", q(cache)).replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb)))
           .replace("@@PW@@", PASSWORD))
     down = ("#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n"
@@ -1391,6 +1397,245 @@ def open_screen(vm: str) -> bool:
         return False
 
 
+# --- 👀 WATCHING THE LESSON: hints when the learner goes off track (the app and the plain terminal share this) ---
+# Three senses, all hints only: none ticks anything off, blocks anything or changes the VMs' state.
+#   1. Mistake watchers  ([[exercise.watch]] with run = …): a small check on the VM for a known wrong turn
+#      (exit 0 = the mistake is there); its hint shows while it's there.
+#   2. The command log   (/etc/profile.d/ll101-watch.sh on each VM): each command typed in an interactive shell
+#      is noted (time, user, folder, exit code, command). General rules (command not found, needs sudo, wrong VM)
+#      and the module's own ([[exercise.watch]] with typed = 'regex') turn it into hints.
+#   3. Step hints        (hint = … on an [[exercise.check]]): shown for the first check still failing, once the
+#      learner has been on the exercise a while or the checks before it pass.
+
+WATCH_LOG = "/var/log/ll101/commands.log"
+WATCH_HOOK_PATH = "/etc/profile.d/ll101-watch.sh"
+# Bash only, interactive shells only. history 1 gives the command just run; its number tells a new command from a
+# plain Enter. The first prompt of a shell notes nothing (history 1 is then the last command of an earlier session).
+WATCH_HOOK = r'''# learn-linux-101: notes each command you type (time, user, folder, exit code, the command) in
+# /var/log/ll101/commands.log, so the lesson can spot a wrong turn and give a hint. Only root can read that log.
+# To stop it: delete this file and the line that mentions it at the end of /etc/bash.bashrc.
+[ -n "${BASH_VERSION:-}" ] || return 0
+case $- in *i*) ;; *) return 0 ;; esac
+__ll101_user=$(id -un 2>/dev/null)
+__ll101_note() {
+    local rc=$? n line
+    line=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+    line=${line#"${line%%[![:space:]]*}"}
+    n=${line%%[!0-9]*}
+    line=${line#"$n"}; line=${line#"${line%%[![:space:]]*}"}
+    if [ -n "$n" ] && [ "$n" != "${__ll101_last:-}" ]; then
+        line=${line//$'\t'/ }; line=${line//$'\n'/ }
+        [ -n "${__ll101_last:-}" ] && printf '%s\t%s\t%s\t%s\t%s\n' "${EPOCHSECONDS:-0}" "$__ll101_user" "$PWD" "$rc" \
+            "$line" >> /var/log/ll101/commands.log 2>/dev/null
+        __ll101_last=$n
+    fi
+    [ -n "${__ll101_last:-}" ] || __ll101_last=0
+    return $rc
+}
+case ";${PROMPT_COMMAND:-};" in
+    *";__ll101_note;"*) ;;
+    *) PROMPT_COMMAND="__ll101_note${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
+esac
+'''
+# Run as root on each VM when a lesson starts (safe to run again). /etc/bash.bashrc covers shells that aren't
+# login shells (su without -); on Rocky/Alma /etc/bashrc already reads /etc/profile.d for those.
+WATCH_INSTALL = ("install -d -m 0755 /var/log/ll101\n"
+                 f"[ -e {WATCH_LOG} ] || install -m 0622 /dev/null {WATCH_LOG}\n"
+                 f"cat > {WATCH_HOOK_PATH}.new <<'LL101_WATCH_EOF'\n{WATCH_HOOK}LL101_WATCH_EOF\n"
+                 f"chmod 0644 {WATCH_HOOK_PATH}.new && mv -f {WATCH_HOOK_PATH}.new {WATCH_HOOK_PATH}\n"
+                 "if [ -f /etc/bash.bashrc ] && ! grep -q ll101-watch /etc/bash.bashrc; then\n"
+                 f"    echo '[ -r {WATCH_HOOK_PATH} ] && . {WATCH_HOOK_PATH}   # learn-linux-101' >> /etc/bash.bashrc\n"
+                 "fi\n")
+
+# Commands that change the system: run by a normal user without sudo, a failure most likely means "needs root".
+ROOT_CMDS = {"useradd", "adduser", "usermod", "userdel", "deluser", "groupadd", "groupdel", "groupmod", "gpasswd",
+             "chpasswd", "chage", "visudo", "mount", "umount", "ufw", "firewall-cmd", "fdisk", "parted", "mkswap",
+             "swapon", "swapoff", "pvcreate", "vgcreate", "lvcreate", "lvextend", "zpool", "zfs", "netplan",
+             "hostnamectl", "reboot", "shutdown", "dnf", "yum"}
+ROOT_SUBCMDS = {"apt": {"install", "remove", "purge", "update", "upgrade", "full-upgrade", "autoremove"},
+                "apt-get": {"install", "remove", "purge", "update", "upgrade", "dist-upgrade", "autoremove"},
+                "systemctl": {"start", "stop", "restart", "reload", "enable", "disable", "mask", "unmask",
+                              "daemon-reload", "edit"},
+                "apt-mark": {"hold", "unhold"}, "dpkg": {"-i", "--install", "-r", "--remove", "-P", "--purge"}}
+SYSTEM_PATHS = ("/etc/", "/srv/", "/usr/", "/opt/", "/var/", "/root/", "/boot/")
+WRITE_CMDS = {"nano", "vim", "vi", "tee", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "chmod", "chown", "chgrp", "ln"}
+# Commands that start a session: their exit code is the last command's INSIDE that session (su returns what
+# maria's last command returned), so it says nothing about the command itself.
+SESSION_CMDS = {"su", "bash", "sh", "zsh", "dash", "ssh", "tmux", "screen", "exec", "newgrp", "sg", "login"}
+# Which hints win when there are more than fit: the module's own first, typos last.
+P_MODULE, P_WRONG_VM, P_ROOT, P_RUN, P_TYPO = 0, 1, 2, 3, 4
+MAX_HINTS = 3
+HINT_SECONDS = 180                 # a hint from the command log shows this long after its command
+STEP_HINT_AFTER = 90               # a step hint shows after this many seconds on the exercise (sooner if a check passes)
+
+
+def parse_cmdlog(text: str) -> list[dict]:
+    """Lines of the command log → [{t, user, cwd, rc, cmd}] (a damaged line is skipped)."""
+    out = []
+    for line in text.splitlines():
+        p = line.split("\t", 4)
+        if len(p) == 5 and p[3].lstrip("-").isdigit() and p[4].strip():
+            out.append({"t": int(p[0]) if p[0].isdigit() else 0, "user": p[1], "cwd": p[2], "rc": int(p[3]),
+                        "cmd": p[4].strip()})
+    return out
+
+
+def _words(cmd: str) -> list[str]:
+    try:
+        w = shlex.split(cmd, comments=True)
+    except ValueError:              # an unfinished quote: good enough for a hint
+        w = cmd.split()
+    while w and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w[0]):      # VAR=value before the command
+        w = w[1:]
+    return w
+
+
+def general_hints(entry: dict, vm: str, e: dict) -> list[str]:
+    """The rules every module gets, for one noted command on one VM."""
+    return [h for _p, h in general_hints_ranked(entry, vm, e)]
+
+
+def general_hints_ranked(entry: dict, vm: str, e: dict) -> list[tuple[int, str]]:
+    w = _words(entry["cmd"])
+    if not w:
+        return []
+    out, rc, cmd = [], entry["rc"], w[0]
+    where = e.get("where", "")
+    if where in VMS and vm != where:
+        out.append((P_WRONG_VM, f"You typed “{short(entry['cmd'], 40)}” on the {vm}, but this exercise is on the {where}. "
+                   f"Use a terminal on the {where} (its prompt says @{where})."))
+    if cmd in SESSION_CMDS or (cmd == "sudo" and len(w) > 1 and (w[1] in ("-i", "-s", "su") or w[1] in SESSION_CMDS)):
+        return out                        # its exit code is the session's last command's
+    if rc == 127:
+        out.append((P_TYPO, f"“{short(cmd, 30)}: command not found”: check the spelling. Linux cares about capitals, "
+                   "so ls and LS are different. (Or the program isn't installed yet.)"))
+    elif rc == 126:
+        out.append((P_RUN, f"“{short(cmd, 30)}” was found but can't be run. A script needs the x permission first "
+                   "(chmod +x), and ./ in front to run it from this folder."))
+    elif rc != 0 and entry["user"] != "root" and cmd != "sudo":
+        sub = next((a for a in w[1:] if not a.startswith("-") or cmd == "dpkg"), "")
+        needs_root = cmd in ROOT_CMDS or sub in ROOT_SUBCMDS.get(cmd, ()) or \
+            (cmd in WRITE_CMDS and any(a.startswith(SYSTEM_PATHS) for a in w[1:]))
+        if needs_root:
+            out.append((P_ROOT, f"“{short(entry['cmd'], 40)}” failed: changing the system needs root. "
+                       f"Run it again with sudo in front:  sudo {short(entry['cmd'], 50)}"))
+        elif cmd in WRITE_CMDS and entry["user"] != "root" and not _own_place(entry["cwd"], entry["user"]) and \
+                any(not a.startswith(("-", "/", "~")) for a in w[1:]):
+            out.append((P_ROOT, f"“{short(entry['cmd'], 40)}” failed: you're in {entry['cwd']}, which isn't yours. "
+                       "Check the prompt; cd on its own takes you home."))
+    return out
+
+
+def _own_place(cwd: str, user: str) -> bool:
+    """A folder a normal user can usually write in: their home or /tmp."""
+    home = "/root" if user == "root" else f"/home/{user}"
+    return cwd == home or cwd.startswith((home + "/", "/tmp", "/var/tmp"))
+
+
+def typed_hints(entry: dict, vm: str, e: dict) -> list[str]:
+    """The module's own rules for this exercise: [[exercise.watch]] with typed = 'regex'. Optional: vm, user (a
+    regex the user name must match), failed = true (only when the command failed)."""
+    out = []
+    for w in e.get("watch", []):
+        if w.get("typed") and w.get("vm", vm) == vm and (not w.get("failed") or entry["rc"] != 0):
+            try:
+                if (not w.get("user") or re.fullmatch(w["user"], entry["user"])) and re.search(w["typed"], entry["cmd"]):
+                    out.append(fill(w["says"]))
+            except re.error:
+                pass
+    return out
+
+
+def watch_script(e: dict, vm: str, offset: int | None) -> str:
+    """One script per VM and tick: the new lines of the command log, then each mistake watcher's exit code.
+    Each watcher runs from its own file, with no input and a time limit, so one can't spoil the others."""
+    lines = [f"awk -v o={int(offset or 0)} 'NR>o {{print \"C\\t\" $0}} END {{print \"L \" NR}}' {WATCH_LOG} "
+             "2>/dev/null || echo 'L 0'"]
+    for i, w in enumerate(e.get("watch", [])):
+        if w.get("run") and w.get("vm", "server") == vm:
+            b64 = base64.b64encode(fill(w["run"]).encode()).decode()
+            lines.append(f"t=$(mktemp); echo {b64} | base64 -d > \"$t\"; timeout 15 bash \"$t\" </dev/null "
+                         f">/dev/null 2>&1; echo \"W {i} $?\"; rm -f \"$t\"")
+    return "\n".join(lines) + "\n"
+
+
+def parse_watch_output(out: str) -> tuple[int | None, list[dict], dict[int, int]]:
+    """→ (lines in the log now, new log entries, {watcher index: exit code})."""
+    count, entries, rcs = None, [], {}
+    for line in out.splitlines():
+        if line.startswith("L ") and line[2:].strip().isdigit():
+            count = int(line[2:])
+        elif line.startswith("W "):
+            p = line.split()
+            if len(p) == 3 and p[1].isdigit() and p[2].lstrip("-").isdigit():
+                rcs[int(p[1])] = int(p[2])
+        elif line.startswith("C\t"):
+            entries += parse_cmdlog(line[2:])
+    return count, entries, rcs
+
+
+class LessonWatch:
+    """What the lesson has seen on one exercise: where it is in each VM's log, and the hints still showing."""
+
+    def __init__(self, key: str = ""):
+        self.key = key
+        self.opened = time.time()
+        self.offsets: dict[str, int | None] = {}
+        self.recent: dict[str, tuple[int, float]] = {}   # hint → (priority, when its command was seen)
+        self.mistakes: list[str] = []            # hints of the mistake watchers that fire right now
+        self.mistakes_on: dict[str, list[str]] = {}   # …per VM: a VM that doesn't answer keeps its last ones
+        self.installed: set[str] = set()
+
+    def vms(self, e: dict) -> list[str]:
+        named = [v for v in VMS if v in e.get("where", "")] or ["server"]
+        return list(dict.fromkeys(named + [w.get("vm", "server") for w in e.get("watch", []) if w.get("run")]
+                                  + list(VMS)))   # every VM's log: a command on the wrong one is worth a hint
+
+    def poll(self, e: dict, run) -> None:
+        """One tick (in a worker thread). run(vm, script, timeout) → (exit code, output), like run_on."""
+        for vm in self.vms(e):
+            if vm not in self.installed:
+                if run(vm, WATCH_INSTALL, 30)[0] == 0:
+                    self.installed.add(vm)
+            rc, out = run(vm, watch_script(e, vm, self.offsets.get(vm)), 60)
+            if rc in (124, 255):
+                continue                          # couldn't look: nothing is concluded, nothing cleared
+            count, entries, rcs = parse_watch_output(out)
+            first = self.offsets.get(vm) is None
+            if count is not None:                 # emptied (a rebuilt VM): read it from the top next time
+                self.offsets[vm] = 0 if count < (self.offsets.get(vm) or 0) else count
+            if not first:                         # only commands typed since the exercise was opened
+                for entry in entries:
+                    for prio, h in general_hints_ranked(entry, vm, e) + [(P_MODULE, h) for h in typed_hints(entry, vm, e)]:
+                        self.recent[h] = (prio, time.time())
+            self.mistakes_on[vm] = [fill(e["watch"][i]["says"]) for i, r in sorted(rcs.items()) if r == 0]
+        self.mistakes = list(dict.fromkeys(h for v in self.vms(e) for h in self.mistakes_on.get(v, [])))
+
+    def hints(self, e: dict, results: list[tuple[bool, str]], now: float | None = None) -> list[str]:
+        """What to show under the checks: mistakes first, then the most useful of the recent command hints (the
+        module's own, wrong VM, needs sudo, then typos; newest first within each), then a step hint."""
+        now = now or time.time()
+        self.recent = {h: pt for h, pt in self.recent.items() if now - pt[1] < HINT_SECONDS}
+        typed = [h for h, _pt in sorted(self.recent.items(), key=lambda x: (x[1][0], -x[1][1]))][:MAX_HINTS]
+        out = self.mistakes + [h for h in typed if h not in self.mistakes]
+        step = step_hint(e, results, now - self.opened)
+        if step and step not in out:
+            out.append(step)
+        return out
+
+
+def step_hint(e: dict, results: list[tuple[bool, str]], seconds_open: float) -> str | None:
+    """The hint of the first check still failing — once a check before it passes, or after a while."""
+    if not results or all(ok for ok, _s in results):
+        return None
+    ok_by_says = {s: ok for ok, s in results}
+    any_ok = any(ok for ok, _s in results)
+    for c in e.get("check", []):
+        if not ok_by_says.get(fill(c["says"]), False):
+            if c.get("hint") and (any_ok or seconds_open >= STEP_HINT_AFTER):
+                return fill(c["hint"])
+            return None
+    return None
 # =========================================================================================
 # --- ⬆ UPDATES: a newer learn-linux-101 from GitHub (and newer versions of installed modules) ---
 # =========================================================================================
@@ -1937,12 +2182,20 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
             print(f"{Y}💥 Done. Now find out what's wrong and fix it.{X}  {D}(u: give up and put it back){X}")
     print(f"{D}{LINE_KEYS} — then Enter{X}")
     last, last_line = 0.0, ""
+    watch = LessonWatch(key)          # 👀 hints when they go off track (src/lib/05w_watch.py)
     while True:
         res, down = [], False
         for c in e.get("check", []):
             rc, _o = run_on(c["vm"], c["run"], cfg, timeout=40)
             down = down or rc in (124, 255)
             res.append((rc == 0, fill(c["says"])))
+        hints = []
+        if res and not down and not all(ok for ok, _s in res):
+            try:
+                watch.poll(e, lambda vm, s, t: run_on(vm, s, cfg, timeout=t))
+                hints = watch.hints(e, res)
+            except Exception:     # a hint is never worth breaking the lesson for
+                hints = []
         if res and all(ok for ok, _s in res):
             print(f"{G}✔ " + "\n✔ ".join(s for _o, s in res) + f"{X}")
             if e.get("done"):
@@ -1958,7 +2211,8 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
         if down:
             line = f"{Y}The VMs aren't answering. Start them: ./learn-linux-101.py up{X}"
         elif res:
-            line = "\n".join(("✔ " if ok else "· ") + s for ok, s in res)
+            line = "\n".join(("✔ " if ok else "· ") + s for ok, s in res) + \
+                "".join(f"\n{Y}💡 {reflow(h)}{X}{D}" for h in hints)
         else:
             line = "(no automatic check — c + Enter when you're done)"
         if line != last_line or time.time() - last > 120:
@@ -2160,6 +2414,8 @@ class LearnLinuxApp(App):
         self.lesson_mod: dict | None = None
         self.lesson_idx = 0
         self.lesson_results: list[tuple[bool, str]] = []
+        self.lesson_hints: list[str] = []            # 👀 what the watchers saw (src/lib/05w_watch.py)
+        self.lesson_watch = None                     # LessonWatch of the exercise on screen
         self.lesson_checking = False
         self.lesson_busy_note = ""
         self.lesson_busy = ""          # "break", "undo" or "catch-up" while that runs on the VMs (no checks then)
@@ -2562,6 +2818,7 @@ class LearnLinuxApp(App):
             if idx is None:
                 idx = first_open(m, p) or 0
         self.lesson_mod, self.lesson_idx, self.lesson_results = m, idx, []
+        self.lesson_hints = []
         t = p["touched"].get(m["id"], {})
         set_position(p, m, m["exercise"][idx])
         behind = self.modules_before(m)
@@ -2671,6 +2928,9 @@ class LearnLinuxApp(App):
                 says = fill(c["says"])
                 ok = done or res.get(says)
                 lines.append(("[green]✔[/green] " if ok else "[dim]·[/dim] ") + esc(says))
+            if not done and self.lesson_watch is not None and self.lesson_watch.key == key:   # this exercise's
+                for h in self.lesson_hints:
+                    lines.append(f"[yellow]💡 {esc(h)}[/yellow]")
         self.query_one("#lesson-checks", Static).update("\n".join(lines))
         msg = []
         if self.lesson_busy:
@@ -2713,10 +2973,21 @@ class LearnLinuxApp(App):
             rc, _out = run_on(c["vm"], c["run"], self.cfg, timeout=40)
             unreachable = unreachable or rc in (124, 255)
             results.append((rc == 0, fill(c["says"])))
-        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable)
+        hints = []
+        if not unreachable and not all(ok for ok, _s in results):      # 👀 hints only while it's still open
+            watch = self.lesson_watch
+            if watch is None or watch.key != ex_key(m, e):
+                watch = self.lesson_watch = LessonWatch(ex_key(m, e))
+            try:
+                watch.poll(e, lambda vm, s, t: run_on(vm, s, self.cfg, timeout=t))
+                hints = watch.hints(e, results)
+            except Exception:     # a hint is never worth breaking the lesson for
+                hints = []
+        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable, hints)
 
-    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool) -> None:
+    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool, hints: list | None = None) -> None:
         self.lesson_checking = False
+        self.lesson_hints = hints or []
         self.lesson_last_check = time.time()
         self.lesson_reachable = not unreachable
         if self.lesson_mod is None or self.lesson_mod["id"] != m["id"] or self.lesson_idx != idx:

@@ -117,3 +117,28 @@ def test_start_on_a_finished_module_begins_at_exercise_1(lab, monkeypatch, capsy
     ll.cli_start("1")
     out = capsys.readouterr().out
     assert f"Exercise 1/{len(M1['exercise'])}" in out and "Break-fix" not in out.split("Exercise 1/")[0]
+
+
+def test_plain_terminal_lesson_shows_watcher_hints(lab, monkeypatch, capsys):
+    """👀 The plain-terminal lesson shows the same hints as the app: here a command typed on the wrong VM."""
+    ll, _calls, _state = lab
+    log = {"server": [], "client": []}
+    ticks = {"n": 0}
+
+    def run_on(vm, script, cfg=None, timeout=60):
+        if script == "true":
+            return 0, ""
+        if script.startswith("awk -v o="):
+            off = int(script.split("-v o=")[1].split()[0])
+            return 0, "\n".join([f"C\t{x}" for x in log[vm][off:]] + [f"L {len(log[vm])}"])
+        if script == ll.WATCH_INSTALL:
+            return 0, ""
+        ticks["n"] += 1
+        if ticks["n"] == 3:
+            log["client"].append("1\tlab\t/home/lab\t0\tmkdir practice")    # typed on the client
+        return 1, ""
+    monkeypatch.setattr(ll, "run_on", run_on)
+    typed(monkeypatch, "c\nc\nc\nq\n")
+    ll.cli_start("1")
+    out = capsys.readouterr().out
+    assert "💡 You typed “mkdir practice” on the client" in out

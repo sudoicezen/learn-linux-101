@@ -119,6 +119,23 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.20.2
+- **The lesson notices when you go off track, and gives a 💡 hint.** Three ways: it looks on the VM for the
+  classic mistakes of each exercise (secret.txt left open to everyone, a file made in the wrong folder, a user
+  made without a home folder, -G instead of -aG…); it notes the commands you type on the VMs and spots a typo, a
+  missing sudo, a command typed on the wrong machine or as the wrong user; and when you're stuck on a step, it
+  says what that step needs. Module 1 has hints for every exercise; the other modules get them as they're
+  tested. Hints never tick anything off or change anything.
+- The command notes: when a lesson starts, a small file is put on each lab VM (/etc/profile.d/ll101-watch.sh).
+  It writes each command you type there into /var/log/ll101/commands.log, which only root can read. It's on the
+  practice VMs only, never on your own computer, and you can read or delete it.
+- **lab-up.sh can download the system image again:** it looked for the image under the wrong name in Ubuntu's
+  checksum list, so a download it did itself was always refused. (The app's 💿 page was right.) After such a
+  refusal it no longer downloads the whole image again: it checks the one it has.
+- lab-up.sh uses sudo only when it needs it: not for a disk folder you can already write to.
+- Module 1 ran on real VMs for the first time with the check tool: clean. Building the lab and save points
+  worked too. Why it took until now: the lab now has a test bed where Claude runs every module before you do.
+
 ### 2026.12.20.1
 For the people writing the modules (nothing changes in the app):
 - **A tool that checks the lesson checks on the real VMs:** `python3 tools/check_the_checks.py` (on freshly built

@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.20.1"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.20.2"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -121,6 +121,7 @@ if not (_ARGS and _ARGS[0] in CLI_COMMANDS):
 sys.argv = [a for a in sys.argv if a != "--bootstrapped"]
 
 import argparse
+import base64
 import hashlib
 import json
 import re

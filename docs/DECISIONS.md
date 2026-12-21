@@ -4,6 +4,33 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
+## 2026-12-20 — 👀 Hints when the learner goes off track (owner asked for "more senses")
+- **Chosen (owner picked all three, 2026-12-20):** mistake watchers (bash on the VM, `[[exercise.watch]] run`),
+  a command log on the VMs with general + module rules (`typed`), and step hints (`hint` on a check). Engine in
+  `src/lib/05w_watch.py`, shared by the app and the CLI. Hints only: never tick, block or change anything.
+- **The command log** is a bash PROMPT_COMMAND hook in /etc/profile.d (login shells: the app's terminals, `su -`)
+  plus a line in /etc/bash.bashrc (`su` without -). Installed over SSH when a lesson starts (owner's choice), so
+  labs built before get it without a rebuild. Log 0622: anyone appends, only root reads. Plain files the learner can
+  read and delete ("guide, don't own").
+- **Calls:** only commands typed after the exercise was opened count. A session command (su, sudo -i, bash, ssh…)
+  isn't judged by its exit code — su returns the last exit code inside the session (seen on the real VMs). When
+  there are more hints than fit (3), the module's own win, then wrong VM, needs sudo, can't run, typos. A VM that
+  doesn't answer keeps its last mistake hints. Every watcher has an `example`: run watchers are proven on the real
+  VMs by tools/check_the_checks.py (fires on its example, quiet after the undo, quiet on fresh and finished VMs),
+  typed ones by the tests (the rule matches its example).
+- **Given up:** typing in a shell that was open before the lesson started isn't seen until the next login; shells
+  other than bash aren't watched; stderr isn't captured (exit codes only), so "Permission denied" is inferred.
+- **Existing users:** the lesson adds two files and a line on the lab VMs (never the host).
+
+## 2026-12-20 — The test bed: the owner's laptop, folders made by libvirt
+- **Chosen:** test on the owner's laptop (offered 2026-12-20) rather than the dev machine (itself a VM, less RAM).
+  No sudo there: the lab's folders are made by libvirt storage pools owned by the user, so the lab is built exactly
+  as for a learner, at the app's usual paths.
+- **Found on the first build:** lab-up.sh looked the image up in the publisher's checksum list under the cache's
+  name (ubuntu-24.04.img), not the publisher's (noble-server-cloudimg-amd64.img): every download it did itself
+  was refused. The app's 💿 page used the right name, so only lab-up.sh's twin was wrong. Also: sudo was called
+  directly for the image copy (SUDO ignored); now sudo only when the disk folder isn't writable.
+
 ## 2026-12-20 — Lesson checks are tested on the real VMs by a tool, not by the app
 - **Chosen:** `tools/check_the_checks.py`, a developer tool (not shipped in the app, which stays feature-frozen).
   On the lab VMs, per module: every exercise open before → catch-up → every check passes → catch-up again (safe

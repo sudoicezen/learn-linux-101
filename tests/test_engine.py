@@ -1,6 +1,7 @@
 """The parts without screens: lab scripts, images, the module catalog, installing/removing, progress."""
 import hashlib
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -271,3 +272,40 @@ def test_complete_part_after_a_stop_is_checked_not_refetched(ll, monkeypatch):
     monkeypatch.setattr(ll.urllib.request, "urlopen", urlopen)
     ok, msg = ll.download_image(iid, cfg)
     assert ok, msg
+
+
+def test_lab_scripts_use_sudo_only_where_needed(tmp_path):
+    """A disk folder the user can write to (or whose nearest existing parent they can) needs no sudo; one they
+    can't does; SUDO= turns it off, SUDO=x is used as given; zvol and btrfs always use it."""
+    def sudo_for(kind, store, env_sudo=None):
+        funcs = LL.lab_files(kind, str(store))["lab-up.sh"].split("for t in virsh")[0]
+        env = {"PATH": "/usr/bin:/bin"} | ({} if env_sudo is None else {"SUDO": env_sudo})
+        r = subprocess.run(["bash", "-c", funcs.split("\n", 1)[1].replace('cd "$(dirname', ': "$(dirname')
+                            + '\necho "[$SUDO]"'], env=env, capture_output=True, text=True)
+        return r.stdout.strip().splitlines()[-1]
+    assert sudo_for("dir", tmp_path / "vms" / "deeper") == "[]"
+    assert sudo_for("dir", "/proc/ll101-not-writable") == "[sudo]"
+    assert sudo_for("dir", "/proc/ll101-not-writable", "") == "[]"
+    assert sudo_for("dir", tmp_path, "doas") == "[doas]"
+    assert sudo_for("zvol", "tank/ll101") == "[sudo]"
+    assert sudo_for("btrfs", tmp_path / "sub") == "[sudo]"
+
+
+@pytest.mark.parametrize("image", list(LL.IMAGES))
+def test_lab_up_checks_the_image_by_the_publishers_name(image, tmp_path):
+    """lab-up.sh's verify(), run for real with curl replaced by the publisher's list: it must find the image under
+    the name the publisher uses (the last part of its URL — as the app's 💿 page does), not the cache's file name.
+    (Found on the first real build, 2026-12-20: "The checksum list doesn't mention ubuntu-24.04.img".)"""
+    up = LL.lab_files("dir", str(tmp_path), 1536, image)["lab-up.sh"]
+    verify = up[up.index("verify() {"):up.index("\n}\n", up.index("verify() {")) + 3]
+    img = tmp_path / "download"
+    img.write_bytes(b"pretend image")
+    good = hashlib.sha256(b"pretend image").hexdigest()
+    pub = LL.IMAGES[image]["url"].rsplit("/", 1)[1]
+    sums = f"{'0' * 64} *other.img\n{good} *{pub}\n"
+    script = f"curl() {{ printf '%s' {shlex.quote(sums)}; }}\n{verify}\nverify {shlex.quote(str(img))}"
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert r.returncode == 0 and "matches" in r.stdout, r.stdout + r.stderr
+    assert LL.parse_sums(sums, pub) is not None, "the app's own lookup finds it under the same name"
+    bad = subprocess.run(["bash", "-c", script.replace(good, "f" * 64)], capture_output=True, text=True)
+    assert bad.returncode == 1 and not img.exists(), "a mismatch deletes the download"

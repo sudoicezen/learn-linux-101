@@ -4,8 +4,11 @@ Learn Linux by doing: two throw-away VMs (`server`, `client`) built with libvirt
 learner through real tasks, check the VMs over SSH every few seconds, and end with a 💥 break-fix.
 A Textual app laid out like its sister project **backupmanager** (whose practice-lab engine it started from).
 
-**Read first:** `docs/LESSONS-FROM-BACKUPMANAGER.md`: what the sister project learned about fixing, testing and checking its own
-work (2026-12-20). Start `docs/MISTAKES.md` and `docs/DECISIONS.md` as it says.
+**Read first:** `docs/MISTAKES.md` (before any change), then `docs/DECISIONS.md` and `docs/LAB-RUNS.md` (what really
+ran on VMs). Background: `docs/LESSONS-FROM-BACKUPMANAGER.md`; verified tool behaviour: `docs/LINUX_TOOLS.md`.
+**The owner made the project Claude's (2026-12-20):** Claude builds and runs the lab on the test bed, tests every
+module, and drives the work; the owner gives input. Still ask before a push/release or anything on their machines
+beyond the lab.
 
 ## Your role (owner, 2026-12-12)
 
@@ -49,6 +52,12 @@ writes, no shell injection, threads only through call_from_thread — and Python
   `lab-up.sh` copies the image from the cache to `base-<image>.img` next to the disks (refreshing the cache never
   breaks VMs). `lab-down.sh server` removes one VM (rebuild). Save points: libvirt snapshots (qcow2) or ZFS
   snapshots via sudo (zvol). VM management touches ONLY the lab's own VMs.
+- 👀 Hints (2026.12.20.2): `src/lib/05w_watch.py` (`LessonWatch`), used by the lesson page and the CLI. Mistake
+  watchers + typed rules (`[[exercise.watch]]`), the command log (`/etc/profile.d/ll101-watch.sh` → `/var/log/ll101/
+  commands.log`, installed over SSH when a lesson starts), step hints (`hint` on a check). Format: modules/README.md.
+- **Test bed (2026-12-20):** the owner's laptop at 192.168.1.104 (ssh, no password-free sudo). The repo is synced to
+  `~/ll101-testbed` there; lab folders made by libvirt storage pools. Save point `fresh` on both VMs = just built.
+  Claude runs the lab and the modules there; records go in `docs/LAB-RUNS.md`.
 - Placeholders in VM user-data are `%%PUBKEY%%` / `%%PW%%` (NOT `@@…@@`: those are replaced in lab-up.sh itself).
 - Modules: `modules/NN-name.toml`, format in `modules/README.md`. `{server_ip}`, `{client_ip}`, `{password}` are
   filled by `fill()`. Checks are bash run as root on a VM (exit 0 = done). Optional `systems`, `requires`, `about`.
@@ -117,9 +126,10 @@ be started directly. Test new checks against real Linux where possible.
 
 ## Not yet verified on real VMs
 
-Building the VMs, Module 2's checks, Module 3 (is vim installed on the cloud images? the swap break-fix as root via runuser), Modules 4–11 (none run yet), the server's extra disks, save
-points, rebuild, and the non-Ubuntu images booting with the lab's cloud-init — the first real run is the
-owner's. Expect fixes there.
+Verified on the test bed 2026-12-20 (docs/LAB-RUNS.md): building the VMs (Ubuntu 24.04), save points (create),
+Module 1 with its watchers, the command log, rebuilding a VM. Still not: Modules 2–11, Module 3's questions (is vim
+on the cloud images? the swap break-fix as root via runuser), the server's extra disks, going back to a save point,
+and the non-Ubuntu images with the lab's cloud-init. Claude runs these on the test bed, module by module.
 
 ## Rules the owner set (copied from backupmanager 2026-12-12 — keep them)
 

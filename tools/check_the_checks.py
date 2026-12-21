@@ -11,6 +11,9 @@ For each module, in order, on VMs where the modules before it are done:
   5. break   — the break-fix's break runs; its check must FAIL now.
   6. undo    — the undo runs; every check passes again, so the next module starts from a clean state.
 
+Mistake watchers ([[exercise.watch]] with run = …, they give hints) are checked too: silent on a fresh VM (1) and
+on the finished module (3); and in 4b each one's example mistake is made — the watcher must see it — and undone.
+
 A check has three answers: passed, failed, or "couldn't tell" (the VM didn't answer over SSH, or it timed out).
 "Couldn't tell" is reported on its own and never counted as passed or failed.
 
@@ -120,6 +123,59 @@ def all_pass(m: dict, run, rep: Report, when: str, known: set | None = None) -> 
     return True
 
 
+def watchers(e: dict) -> list[dict]:
+    return [w for w in e.get("watch", []) if w.get("run")]
+
+
+def watcher_fires(w: dict, run) -> str:
+    """"fires" | "quiet" | "unknown"."""
+    rc, _ = run(w.get("vm", "server"), w["run"], T_CHECK)
+    return "unknown" if rc in UNREACHABLE else "fires" if rc == 0 else "quiet"
+
+
+def quiet_watchers(m: dict, exs: list[dict], run, rep: Report, when: str) -> bool:
+    """No mistake watcher may fire `when` (a false alarm). → False if a VM didn't answer."""
+    for e in exs:
+        for w in watchers(e):
+            s = watcher_fires(w, run)
+            if s == "unknown":
+                rep.couldnt(f"Module {m['number']} › {e['id']}: watcher “{w['says'][:50]}” {when}: no answer")
+                return False
+            if s == "fires":
+                rep.finding(f"Module {m['number']} › {e['id']}: watcher “{w['says'][:50]}” fires {when} — a false alarm")
+    return True
+
+
+def try_watchers(m: dict, run, rep: Report) -> bool:
+    """4b. Each watcher's example mistake: it must fire then, and be quiet after example_undo. → False: no answer."""
+    tried = False
+    for e in m["exercise"]:
+        for w in watchers(e):
+            if not w.get("example"):
+                continue
+            tried, vm, name = True, w.get("vm", "server"), f"Module {m['number']} › {e['id']}: watcher “{w['says'][:50]}”"
+            rc, out = run(vm, w["example"], T_FAULT)
+            if rc in UNREACHABLE:
+                rep.couldnt(f"{name}: its example: no answer")
+                return False
+            if rc != 0:
+                rep.finding(f"{name}: its example failed (exit {rc}): {out[-200:]}")
+            elif (s := watcher_fires(w, run)) == "quiet":
+                rep.finding(f"{name} can't see its own example mistake")
+            elif s == "unknown":
+                rep.couldnt(f"{name}: no answer after its example")
+                return False
+            rc, out = run(vm, w.get("example_undo") or "true", T_FAULT)
+            if rc in UNREACHABLE:
+                rep.couldnt(f"{name}: its example_undo: no answer")
+                return False
+            if rc != 0:
+                rep.finding(f"{name}: its example_undo failed (exit {rc}): {out[-200:]}")
+            elif watcher_fires(w, run) == "fires":
+                rep.finding(f"{name} still fires after its example_undo")
+    return not tried or all_pass(m, run, rep, "after the watchers' examples were undone")
+
+
 def check_module(m: dict, run, rep: Report) -> bool:
     """The six steps for one module. → False when it couldn't go on (no answer, or a step that must work didn't)."""
     n = m["number"]
@@ -141,6 +197,8 @@ def check_module(m: dict, run, rep: Report) -> bool:
                 if s == "pass":                 # (only reached when another check keeps it open)
                     rep.note(f"Module {n} › {e['id']}: “{c['says']}” already passes before the exercise "
                              "(the exercise's other checks still keep it open)")
+    if not quiet_watchers(m, exercises, run, rep, "on a fresh VM"):
+        return False
 
     # 2–4. The catch-up, then every check; then the catch-up again (safe twice?).
     failing: set = set()                     # checks already reported failing: not reported again after the undo
@@ -156,6 +214,12 @@ def check_module(m: dict, run, rep: Report) -> bool:
             return False
         rep.say("  3. after: every check passes" if first else "     …every check still passes")
         if not all_pass(m, run, rep, "after the catch-up" if first else "after a second catch-up", failing):
+            return False
+        if first and not quiet_watchers(m, m["exercise"], run, rep, "on the finished module"):
+            return False
+    if any(watchers(e) for e in m["exercise"]):
+        rep.say("  4b. watchers: each one's example mistake, then its undo")
+        if not try_watchers(m, run, rep):
             return False
 
     for e in fixes:

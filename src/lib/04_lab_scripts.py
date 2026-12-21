@@ -2,7 +2,11 @@
 # --- 🏗 THE LAB'S SCRIPTS: plain bash (lab-up.sh, lab-down.sh, lab-ssh.sh) you can read and run without the app ---
 # =========================================================================================
 # where the VMs' disks go: a folder, a ZFS pool (one zvol per disk) or a Btrfs subvolume
-STORE_FUNCS = r'''SUDO=${SUDO:-sudo}
+STORE_FUNCS = r'''# sudo only where it's needed: not for a disk folder you can already write to. (SUDO= ./lab-up.sh: never.)
+if [ -z "${SUDO+x}" ]; then
+    SUDO=sudo
+    if [ "$STORE_KIND" = dir ]; then p=$STORE; while [ ! -e "$p" ]; do p=$(dirname "$p"); done; [ -w "$p" ] && SUDO=; fi
+fi
 store_prep() {
     case "$STORE_KIND" in
         zvol)  $SUDO zfs list -H -o name "$STORE" >/dev/null 2>&1 || $SUDO zfs create -p -o canmount=off "$STORE" || return 1 ;;
@@ -147,7 +151,7 @@ fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
 }
 verify() {   # FILE: does it match the publisher's checksum list? (a damaged or changed download is deleted)
     local sums file re want got
-    file=@@FILE@@; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
+    file=@@UPFILE@@; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
     sums=$(curl -fsSL --retry 3 --connect-timeout 20 "@@SUMS@@") || { echo "Couldn't read the checksum list @@SUMS@@ — without it the download can't be checked."; return 1; }
     want=$(printf '%s\n' "$sums" | grep -E "(^|[ *(/])$re([ )]|$)" | grep -oE '[0-9a-f]{128}|[0-9a-f]{64}' | head -n 1)
     case ${#want} in
@@ -160,20 +164,21 @@ verify() {   # FILE: does it match the publisher's checksum list? (a damaged or 
     fi
     echo "    checked: it matches the publisher's checksum."
 }
-if ! sudo test -f "$BASE"; then
+if ! $SUDO test -f "$BASE"; then
     if [ -n "${LAB_IMAGE:-}" ]; then
-        sudo cp "$LAB_IMAGE" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
+        $SUDO cp "$LAB_IMAGE" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
     else
         if [ ! -f "$CACHED" ]; then
             [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
             echo ">>> Downloading @@NAME@@ into the image cache (once). Ctrl+C is safe: running this again resumes."
-            fetch "@@URL@@" "$CACHED.unverified" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
+            # a finished download that wasn't checked yet (the check failed to run) is checked, not fetched again
+            [ -f "$CACHED.unverified" ] || fetch "@@URL@@" "$CACHED.unverified" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
                                         echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
             verify "$CACHED.unverified" || exit 1
             mv "$CACHED.unverified" "$CACHED"
         fi
         echo ">>> Copying @@NAME@@ from the image cache"
-        sudo cp "$CACHED" "$BASE.part" && sudo mv "$BASE.part" "$BASE"
+        $SUDO cp "$CACHED" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
     fi
 fi
 OSI=@@OSINFO@@     # older virt-install doesn't know the newest systems: use a generic recent Linux then
@@ -234,7 +239,7 @@ echo
 echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
 '''
     up = (up.replace("@@NAME@@", img["name"]).replace("@@URL@@", img["url"]).replace("@@OSINFO@@", img["osinfo"])
-          .replace("@@FILE@@", img["file"]).replace("@@SUMS@@", img["sums"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
+          .replace("@@FILE@@", img["file"]).replace("@@UPFILE@@", img["url"].rsplit("/", 1)[1]).replace("@@SUMS@@", img["sums"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
           .replace("@@CACHE@@", q(cache)).replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb)))
           .replace("@@PW@@", PASSWORD))
     down = ("#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n"

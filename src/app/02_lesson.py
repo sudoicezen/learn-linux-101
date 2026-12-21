@@ -23,6 +23,7 @@
             if idx is None:
                 idx = first_open(m, p) or 0
         self.lesson_mod, self.lesson_idx, self.lesson_results = m, idx, []
+        self.lesson_hints = []
         t = p["touched"].get(m["id"], {})
         set_position(p, m, m["exercise"][idx])
         behind = self.modules_before(m)
@@ -132,6 +133,9 @@
                 says = fill(c["says"])
                 ok = done or res.get(says)
                 lines.append(("[green]✔[/green] " if ok else "[dim]·[/dim] ") + esc(says))
+            if not done and self.lesson_watch is not None and self.lesson_watch.key == key:   # this exercise's
+                for h in self.lesson_hints:
+                    lines.append(f"[yellow]💡 {esc(h)}[/yellow]")
         self.query_one("#lesson-checks", Static).update("\n".join(lines))
         msg = []
         if self.lesson_busy:
@@ -174,10 +178,21 @@
             rc, _out = run_on(c["vm"], c["run"], self.cfg, timeout=40)
             unreachable = unreachable or rc in (124, 255)
             results.append((rc == 0, fill(c["says"])))
-        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable)
+        hints = []
+        if not unreachable and not all(ok for ok, _s in results):      # 👀 hints only while it's still open
+            watch = self.lesson_watch
+            if watch is None or watch.key != ex_key(m, e):
+                watch = self.lesson_watch = LessonWatch(ex_key(m, e))
+            try:
+                watch.poll(e, lambda vm, s, t: run_on(vm, s, self.cfg, timeout=t))
+                hints = watch.hints(e, results)
+            except Exception:     # a hint is never worth breaking the lesson for
+                hints = []
+        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable, hints)
 
-    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool) -> None:
+    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool, hints: list | None = None) -> None:
         self.lesson_checking = False
+        self.lesson_hints = hints or []
         self.lesson_last_check = time.time()
         self.lesson_reachable = not unreachable
         if self.lesson_mod is None or self.lesson_mod["id"] != m["id"] or self.lesson_idx != idx:

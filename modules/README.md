@@ -45,6 +45,23 @@ vm = "server"                     # server or client
 run = "test -f /home/lab/found.txt"   # bash, run as root on that VM; exit code 0 = done
 says = "found.txt exists"         # what passing means, shown with ✔
 
+hint = "optional: shown when this is the first check still failing (step hint), once a check before it
+        passes or the learner has been on the exercise 90 seconds"
+
+[[exercise.watch]]                # optional, any number: a classic MISTAKE, and the hint for it
+vm = "server"                     # a watcher that looks at the VM:
+run = "test -f /home/lab/notes.txt && ! test -f /home/lab/practice/notes.txt"   # exit 0 = the mistake is there
+says = "notes.txt is in /home/lab, not in practice. Move it: mv ~/notes.txt ~/practice/"
+example = "mv /home/lab/practice/notes.txt /home/lab/notes.txt"     # makes the mistake (tools/check_the_checks.py
+example_undo = "mv /home/lab/notes.txt /home/lab/practice/notes.txt" #  proves the watcher sees it, then undoes it)
+
+[[exercise.watch]]                # …or one that reads what the learner TYPED (the command log, see below)
+typed = '\bchmod\s+(-R\s+)?0?777\b'      # a Python regex, searched in each command line
+says = "777 lets everyone read, change and run it."
+example = "chmod 777 /tmp/secret.txt"     # must match (the tests check it)
+# optional: vm = "client" (only commands typed there), user = "maria|sam" (regex for the whole user name),
+#           failed = true (only when the command failed)
+
 [[exercise]]                      # the last exercise of every module is a break-fix
 id = "breakfix"
 kind = "breakfix"
@@ -67,6 +84,25 @@ order = ["client", "server"]      # optional: which VM's catch-up runs first (de
 ```
 
 In any text or command, `{server_ip}`, `{client_ip}` and `{password}` are filled in.
+
+## Hints when the learner goes off track (👀, since 2026.12.20.2)
+
+While an exercise is open, the lesson looks for wrong turns and shows a 💡 hint under the checks. Hints only:
+nothing is ticked off, blocked or changed. Three kinds, most useful first:
+
+1. **Mistake watchers** (`[[exercise.watch]]` with `run`): a check for a known wrong state. Shown while it's there.
+   It must be quiet on a fresh VM and on the finished exercise: watch for clearly WRONG states (777, the file in
+   the wrong folder), not for "not done yet" (that's what the checks show). Every watcher needs an `example`.
+2. **The command log**: when a lesson starts, `/etc/profile.d/ll101-watch.sh` is put on each VM. It notes every
+   command typed in an interactive bash (time, user, folder, exit code) in `/var/log/ll101/commands.log` (only
+   root can read it). Every module gets the general rules: command not found, can't be run (126), needs sudo,
+   "you're in a folder that isn't yours", typed on the wrong VM (when `where` names one VM). The module adds its
+   own with `typed` watchers. Commands typed before the exercise was opened are ignored.
+3. **Step hints** (`hint` on a check).
+
+Write watchers for the mistakes a beginner really makes in that exercise (the lesson's own "⚠ classic mistake"
+lines are the first candidates), with a hint that says what happened AND the command that fixes it.
+Then run `tools/check_the_checks.py`: it checks every `run` watcher's example on the real VMs.
 
 Rules of thumb (from the first real run of Module 1 — the learner may never have used a terminal):
 

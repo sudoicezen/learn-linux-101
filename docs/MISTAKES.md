@@ -21,6 +21,11 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
 - **Numbers estimated, results assumed.** Count them; read the "N passed" line yourself; never
   `pytest … | tail && git push`.
 
+- **A new test that passes the first time, trusted.** Twice on 2026-12-20 a new test passed on the old code too
+  (a weak assert, a case that never reached the code). Prove it: break the code (stash, sed) and see it fail.
+- **A shell session's exit code read as the command's.** `su`, `sudo -i`, `bash`, `ssh` return the last exit code
+  INSIDE the session. (Command-log rules skip them: test_watch.py `test_general_hints_stay_quiet`.)
+
 ## Modules and checks
 
 - **A check trusted because it's green.** Every lesson check must fail on a fresh VM, pass after the exercise, and

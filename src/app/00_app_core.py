@@ -80,6 +80,8 @@ class LearnLinuxApp(App):
         self.lesson_mod: dict | None = None
         self.lesson_idx = 0
         self.lesson_results: list[tuple[bool, str]] = []
+        self.lesson_hints: list[str] = []            # 👀 what the watchers saw (src/lib/05w_watch.py)
+        self.lesson_watch = None                     # LessonWatch of the exercise on screen
         self.lesson_checking = False
         self.lesson_busy_note = ""
         self.lesson_busy = ""          # "break", "undo" or "catch-up" while that runs on the VMs (no checks then)

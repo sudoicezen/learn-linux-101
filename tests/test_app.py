@@ -153,3 +153,41 @@ def test_removing_a_module_keeps_progress(app_env):
             row = next(r for r in app.mod_items if r["id"] == m["id"])
             assert row["state"] == "available"
     run(go())
+
+
+def test_lesson_shows_watcher_hints_and_drops_them_when_done(app_env, monkeypatch):
+    """👀 While an exercise is open, what the watchers see shows under its checks: a typed command that needed
+    sudo, from the command log. Once the checks pass, no hints. (The rules themselves: test_watch.py.)"""
+    state = {"done": False, "log": []}
+    m1 = LL.load_modules()[0]
+    checks = {c["run"] for e in m1["exercise"] for c in e.get("check", [])}
+
+    def run_on(vm, s, cfg=None, timeout=60):
+        if s in checks:
+            return (0 if state["done"] else 1), ""
+        if s.startswith("awk -v o="):
+            off = int(s.split("-v o=")[1].split()[0])
+            return 0, "\n".join([f"C\t{x}" for x in state["log"][off:]] + [f"L {len(state['log'])}"])
+        return 0, ""
+    monkeypatch.setattr(LL, "run_on", run_on)
+
+    async def go():
+        app = LL.LearnLinuxApp()
+        async with app.run_test(size=(170, 50)) as pilot:
+            await settle(app, pilot)
+            app.continue_learning()
+            await settle(app, pilot)
+            await close_modals(app, pilot)
+            app.lesson_tick(force=True)                 # first look: learns where the log is
+            await settle(app, pilot)
+            assert app.lesson_hints == []
+            state["log"].append("1\tlab\t/home/lab\t1\tmkdir /srv/team")
+            app.lesson_tick(force=True)
+            await settle(app, pilot)
+            assert any("sudo mkdir /srv/team" in h for h in app.lesson_hints)
+            assert "💡" in str(app.query_one("#lesson-checks").render())
+            state["done"] = True
+            app.lesson_tick(force=True)
+            await settle(app, pilot)
+            assert app.lesson_hints == []
+    run(go())

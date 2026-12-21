@@ -155,6 +155,13 @@ done = "Everything on Linux is somewhere in that one tree — settings in /etc, 
 vm = "server"
 run = "test -d /home/lab/practice"
 says = "the folder /home/lab/practice exists"
+hint = "Make it in your home folder: cd (on its own) takes you home, then mkdir practice."
+[[exercise.watch]]
+vm = "server"
+run = "ls -d /home/lab/*/ 2>/dev/null | grep -i '/home/lab/pract' | grep -vx '/home/lab/practice/'"
+says = "There's a folder with a name like practice, but not exactly practice. Linux cares about capitals and spelling: the lesson needs ~/practice, all lower case. Rename it: mv ~/Practice ~/practice"
+example = "mkdir /home/lab/Practice"
+example_undo = "rmdir /home/lab/Practice"
 
 [[exercise]]
 id = "files"
@@ -261,10 +268,24 @@ done = "> makes or replaces a file, >> adds to it, nano edits it, cat and less r
 vm = "server"
 run = "grep -qi first /home/lab/practice/notes.txt && grep -qi nano /home/lab/practice/notes.txt"
 says = "~/practice/notes.txt has your line from nano"
+hint = "Open the file with nano notes.txt (in ~/practice), add the line written with nano, then Ctrl+O, Enter to save and Ctrl+X to leave."
 [[exercise.check]]
 vm = "server"
 run = "test -s /home/lab/practice/archive/notes-backup.txt && ! test -e /home/lab/practice/archive/notes-2.txt && ! test -e /home/lab/practice/archive/old.txt"
 says = "archive/ holds only notes-backup.txt"
+hint = "Look with ls archive. Copy with cp notes.txt archive/notes-backup.txt; remove the others with rm archive/notes-2.txt archive/old.txt."
+[[exercise.watch]]
+vm = "server"
+run = "test -f /home/lab/notes.txt && ! test -f /home/lab/practice/notes.txt"
+says = "notes.txt is in /home/lab, not in practice: you weren't in ~/practice when you made it. Move it there: mv ~/notes.txt ~/practice/"
+example = "mv /home/lab/practice/notes.txt /home/lab/notes.txt"
+example_undo = "mv /home/lab/notes.txt /home/lab/practice/notes.txt"
+[[exercise.watch]]
+vm = "server"
+run = "f=/home/lab/practice/notes.txt; test -f $f && grep -q 'added with echo' $f && ! grep -qi first $f"
+says = "notes.txt only has the line from echo: one > (instead of >>) replaced the whole file. Write the first two lines again with nano."
+example = "echo 'added with echo' > /home/lab/practice/notes.txt"
+example_undo = "printf 'my first file\nwritten with nano\nadded with echo\n' > /home/lab/practice/notes.txt"
 
 [[exercise]]
 id = "help"
@@ -345,6 +366,23 @@ done = "--help for a quick look, man for everything (/ searches, q quits), aprop
 vm = "server"
 run = "f=/home/lab/practice/by-size.txt; test -s $f && test $(wc -l < $f) -gt 5 && awk 'NR>1{print $5}' $f | sort -nrc"
 says = "~/practice/by-size.txt lists /etc, biggest first"
+hint = "In ~/practice:  ls -lS /etc > by-size.txt   (a capital S sorts by size)."
+[[exercise.watch]]
+vm = "server"
+run = "test -f /home/lab/by-size.txt && ! test -f /home/lab/practice/by-size.txt"
+says = "by-size.txt is in /home/lab, not in practice. Move it: mv ~/by-size.txt ~/practice/"
+example = "mv /home/lab/practice/by-size.txt /home/lab/by-size.txt"
+example_undo = "mv /home/lab/by-size.txt /home/lab/practice/by-size.txt"
+[[exercise.watch]]
+vm = "server"
+run = "f=/home/lab/practice/by-size.txt; test -s $f && test $(wc -l < $f) -gt 5 && ! awk 'NR>1{print $5}' $f | sort -nrc 2>/dev/null"
+says = "by-size.txt isn't biggest-first. The option is a capital S: ls -lS /etc > by-size.txt (a small -s means something else)."
+example = "ls -ls /etc > /home/lab/practice/by-size.txt"
+example_undo = "ls -lS /etc > /home/lab/practice/by-size.txt"
+[[exercise.watch]]
+typed = '\bls\s+-(?=[a-zA-Z]*s)(?![a-zA-Z]*S)[a-zA-Z]+\s+/etc'
+says = "That's a small s. Sorting by size is a capital S: ls -lS /etc. Upper and lower case are different options."
+example = "ls -ls /etc > by-size.txt"
 
 [[exercise]]
 id = "users"
@@ -443,10 +481,28 @@ done = "Accounts are lines in /etc/passwd; their scrambled passwords are in /etc
 vm = "server"
 run = "id maria && test -d /home/maria && passwd -S maria | awk '{exit $2 != \"P\"}'"
 says = "maria exists, with a home folder and a password"
+hint = "sudo adduser maria, then type the password twice ({password}) and press Enter through the questions."
 [[exercise.check]]
 vm = "server"
 run = "id sam && test -d /home/sam && passwd -S sam | awk '{exit $2 != \"P\"}'"
 says = "sam exists, with a home folder and a password"
+hint = "sudo adduser sam, the same way as maria."
+[[exercise.watch]]
+vm = "server"
+run = "for u in maria sam; do id $u >/dev/null 2>&1 && ! test -d /home/$u && exit 0; done; exit 1"
+says = "maria or sam exists but has no home folder: that's what useradd does on Ubuntu. Remove the account and make it again with adduser: sudo userdel NAME, then sudo adduser NAME"
+example = "mv /home/sam /home/sam.away"
+example_undo = "mv /home/sam.away /home/sam"
+[[exercise.watch]]
+vm = "server"
+run = "for u in maria sam; do id $u >/dev/null 2>&1 && passwd -S $u | awk '{exit $2 == \"P\"}' && exit 0; done; exit 1"
+says = "maria or sam has no password yet, so nobody can log in as them. Give one: sudo passwd NAME  (the lab's password is {password})"
+example = "passwd -d sam"
+example_undo = "echo 'sam:{password}' | chpasswd"
+[[exercise.watch]]
+typed = '\buseradd\b'
+says = "useradd makes the account without a home folder or a password on Ubuntu. This lesson uses adduser, which sets up both and asks for the password."
+example = "sudo useradd maria"
 
 [[exercise]]
 id = "groups"
@@ -544,10 +600,33 @@ done = "Groups give rights to many people at once. On Ubuntu, the group sudo mak
 vm = "server"
 run = "id -nG maria | tr ' ' '\\n' | grep -qx team && id -nG sam | tr ' ' '\\n' | grep -qx team"
 says = "maria and sam are in the group team"
+hint = "sudo groupadd team, then sudo usermod -aG team maria and sudo usermod -aG team sam. Check with getent group team."
 [[exercise.check]]
 vm = "server"
 run = "id -nG maria | tr ' ' '\\n' | grep -qx sudo && ! id -nG sam | tr ' ' '\\n' | grep -qx sudo"
 says = "maria may use sudo, sam may not"
+hint = "sudo usermod -aG sudo maria. Check with id maria (she has sudo) and id sam (he doesn't)."
+[[exercise.watch]]
+vm = "server"
+run = "id -nG maria 2>/dev/null | tr ' ' '\\n' | grep -qx sudo && ! id -nG maria | tr ' ' '\\n' | grep -qx team"
+says = "maria is in sudo but no longer in team. That's usermod -G without -a: it REPLACES her groups. Put her back: sudo usermod -aG team maria"
+example = "gpasswd -d maria team"
+example_undo = "usermod -aG team maria"
+[[exercise.watch]]
+vm = "server"
+run = "id -nG sam 2>/dev/null | tr ' ' '\\n' | grep -qx sudo"
+says = "sam is in the sudo group, but he should stay a normal user. Take him out: sudo gpasswd -d sam sudo"
+example = "usermod -aG sudo sam"
+example_undo = "gpasswd -d sam sudo"
+[[exercise.watch]]
+typed = '\busermod\s+(-[b-zA-Z]+\s+)*-G\b'
+says = "-G without -a replaces ALL of that person's groups with the one you name. Use -aG (add to group)."
+example = "sudo usermod -G team maria"
+[[exercise.watch]]
+typed = '^sudo\s+(groupadd|usermod|gpasswd)'
+user = "maria|sam"
+says = "You're logged in as maria or sam here (look at the prompt). Type exit to be lab again, then do it as lab."
+example = "sudo usermod -aG team sam"
 
 [[exercise]]
 id = "perms"
@@ -683,10 +762,39 @@ done = "chmod changes what owner, group and others may do; chown changes who the
 vm = "server"
 run = "test \"$(stat -c '%a %U' /tmp/secret.txt)\" = '600 sam'"
 says = "/tmp/secret.txt is 600 and belongs to sam"
+hint = "chmod 600 /tmp/secret.txt, then sudo chown sam /tmp/secret.txt. ls -l /tmp/secret.txt should show -rw------- 1 sam."
 [[exercise.check]]
 vm = "server"
 run = "test -x /home/lab/practice/hello.sh && grep -q echo /home/lab/practice/hello.sh"
 says = "~/practice/hello.sh may be run"
+hint = "In ~/practice: chmod +x hello.sh, then ls -l hello.sh shows an x."
+[[exercise.watch]]
+vm = "server"
+run = "f=/tmp/secret.txt; test -f $f && p=$(stat -c %a $f) && [ $(( ${p: -1} & 2 )) -ne 0 ]"
+says = "Everyone may CHANGE /tmp/secret.txt (the last digit of its permissions has a w). 600 gives rights to the owner only: chmod 600 /tmp/secret.txt"
+example = "chmod 666 /tmp/secret.txt"
+example_undo = "chmod 600 /tmp/secret.txt"
+[[exercise.watch]]
+vm = "server"
+run = "test -f /tmp/secret.txt && case $(stat -c %U /tmp/secret.txt) in maria|root) exit 0 ;; *) exit 1 ;; esac"
+says = "/tmp/secret.txt belongs to someone else than sam. Give it to sam: sudo chown sam /tmp/secret.txt"
+example = "chown maria /tmp/secret.txt"
+example_undo = "chown sam /tmp/secret.txt"
+[[exercise.watch]]
+vm = "server"
+run = "test -f /home/lab/hello.sh && ! test -f /home/lab/practice/hello.sh"
+says = "hello.sh is in /home/lab, not in practice. Move it: mv ~/hello.sh ~/practice/"
+example = "mv /home/lab/practice/hello.sh /home/lab/hello.sh"
+example_undo = "mv /home/lab/hello.sh /home/lab/practice/hello.sh"
+[[exercise.watch]]
+typed = '\bchmod\s+(-R\s+)?0?777\b'
+says = "777 lets everyone read, change and run it — almost never what you want, and never for a secret. Give only the rights that are needed."
+example = "chmod 777 /tmp/secret.txt"
+[[exercise.watch]]
+typed = '^hello\.sh\b'
+failed = true
+says = "To run a program in the folder you're in, put ./ in front: ./hello.sh  (Linux only looks for commands in a few system folders.)"
+example = "hello.sh"
 
 [[exercise]]
 id = "shared"
@@ -787,10 +895,30 @@ done = "A shared folder: one group owns it, the people are in the group, setgid 
 vm = "server"
 run = "test \"$(stat -c '%G %a' /srv/team)\" = 'team 2770'"
 says = "/srv/team: group team, 2770"
+hint = "sudo chown root:team /srv/team, then sudo chmod 2770 /srv/team. ls -ld /srv/team should say drwxrws--- root team."
 [[exercise.check]]
 vm = "server"
 run = "test \"$(stat -c '%U %G' /srv/team/plan.txt)\" = 'maria team' && grep -q coffee /srv/team/plan.txt"
 says = "plan.txt is maria's, group team, and sam has added to it"
+hint = "Write plan.txt as maria (su - maria), then add the coffee line as sam (su - sam). exit back to lab after each."
+[[exercise.watch]]
+vm = "server"
+run = "test -d /srv/team && p=$(stat -c %a /srv/team) && [ $(( ${p: -1} & 2 )) -ne 0 ]"
+says = "Everyone may write in /srv/team now (the last digit of its permissions has a w). The team folder should be 2770: sudo chmod 2770 /srv/team"
+example = "chmod 2777 /srv/team"
+example_undo = "chmod 2770 /srv/team"
+[[exercise.watch]]
+vm = "server"
+run = "test -f /srv/team/plan.txt && [ \"$(stat -c %G /srv/team/plan.txt)\" = maria ]"
+says = "plan.txt's group is maria, not team: the folder didn't have its setgid bit (the 2 in 2770) when she made it. Fix both: sudo chmod 2770 /srv/team and sudo chgrp team /srv/team/plan.txt"
+example = "chgrp maria /srv/team/plan.txt"
+example_undo = "chgrp team /srv/team/plan.txt"
+[[exercise.watch]]
+vm = "server"
+run = "test -f /srv/team/plan.txt && case $(stat -c %U /srv/team/plan.txt) in root|lab) exit 0 ;; *) exit 1 ;; esac"
+says = "plan.txt belongs to root or lab, not maria: it was made with sudo instead of as maria. Remove it (sudo rm /srv/team/plan.txt), then su - maria and make it again."
+example = "chown root /srv/team/plan.txt"
+example_undo = "chown maria /srv/team/plan.txt"
 
 [[exercise]]
 id = "software"
@@ -858,10 +986,23 @@ done = "apt update refreshes the list, apt install installs; systemctl status sh
 vm = "server"
 run = "dpkg -s nginx >/dev/null 2>&1 && systemctl is-active --quiet nginx"
 says = "nginx is installed and running"
+hint = "sudo apt update, then sudo apt install nginx. systemctl status nginx should say active (running)."
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client can open the server's web page"
+hint = "On the client (prompt lab@client): curl http://server"
+[[exercise.watch]]
+vm = "server"
+run = "dpkg -s nginx >/dev/null 2>&1 && ! systemctl is-active --quiet nginx"
+says = "nginx is installed but not running. Start it: sudo systemctl start nginx"
+example = "systemctl stop nginx"
+example_undo = "systemctl start nginx"
+[[exercise.watch]]
+vm = "client"
+typed = 'curl\s.*\blocalhost\b'
+says = "On the client, localhost is the client itself (there's no web server there). Ask the server by its name: curl http://server"
+example = "curl http://localhost"
 
 [[exercise]]
 id = "breakfix"
@@ -911,6 +1052,11 @@ server = "chgrp team /srv/team && chmod 2770 /srv/team"
 vm = "server"
 run = "sudo -u sam test -w /srv/team && sudo -u maria test -r /srv/team/plan.txt && test \"$(stat -c '%G' /srv/team)\" = team"
 says = "maria and sam can use /srv/team again"
+
+[[exercise.watch]]
+typed = '\bchmod\s+(-R\s+)?0?[0-7]?777\b'
+says = "777 would let everyone in: it hides the problem instead of fixing it. Compare the folder with how you set it up (ls -ld /srv/team: root team drwxrws---)."
+example = "sudo chmod 777 /srv/team"
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 2, or getting back on track.
 [catchup]

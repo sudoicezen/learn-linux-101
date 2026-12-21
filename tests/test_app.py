@@ -155,6 +155,29 @@ def test_removing_a_module_keeps_progress(app_env):
     run(go())
 
 
+def test_lesson_says_how_to_get_back_in_when_ssh_is_locked_out(app_env, monkeypatch):
+    """The VMs run but SSH doesn't answer (ufw switched on before allowing SSH): the lesson shows the exercise's own
+    `unreachable` text, not "start the VMs"."""
+    monkeypatch.setattr(LL, "run_on", lambda vm, s, cfg=None, timeout=60: (255, "Connection timed out"))
+    monkeypatch.setattr(LL, "virsh", lambda *a, timeout=30: (0, "running\n"))
+    m1 = LL.load_modules()[0]
+    m1["exercise"][0]["unreachable"] = "Locked out: use the VM's screen."
+    monkeypatch.setattr(LL, "load_modules", lambda *a, **k: [m1])
+
+    async def go():
+        app = LL.LearnLinuxApp()
+        async with app.run_test(size=(170, 50)) as pilot:
+            await settle(app, pilot)
+            app.continue_learning()
+            await settle(app, pilot)
+            await close_modals(app, pilot)
+            app.lesson_tick(force=True)
+            await settle(app, pilot)
+            assert app.lesson_down == "The VMs are running, but SSH doesn't answer. Locked out: use the VM's screen."
+            assert "Locked out" in str(app.query_one("#lesson-msg").render())
+    run(go())
+
+
 def test_lesson_shows_watcher_hints_and_drops_them_when_done(app_env, monkeypatch):
     """👀 While an exercise is open, what the watchers see shows under its checks: a typed command that needed
     sudo, from the command log. Once the checks pass, no hints. (The rules themselves: test_watch.py.)"""

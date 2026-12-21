@@ -47,6 +47,22 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
 - **A catch-up that isn't safe twice** (`mkdir` without `-p`, appending a line again, `useradd` of an existing
   user). tools/check_the_checks.py runs every catch-up twice.
 - **A new idea used before it's explained**, or a step with two commands. See modules/README.md.
+- **A watcher that only knows the files the lesson makes.** Module 5's "your sshd file won't be used" watcher fired
+  on every VM: Ubuntu's cloud image ships `60-cloudimg-settings.conf` with `PasswordAuthentication no`. Before a
+  watcher scans a system folder, list that folder on the real VM (`fresh` save point) and allow for what's there.
+- **A typed rule that scolds the lesson's own command.** A "netplan try is safer than netplan apply" rule fired on
+  Module 7's own solution. Now refused by `test_watch.py::test_no_typed_rule_fires_on_what_the_lesson_says_to_type`
+  (a failed = true rule only when the command worked: it's there to explain why the lesson's command failed).
+- **Restarting a service seconds after making it crash.** The capstone's typo in lab-app's unit makes it crash 5
+  times in a row: systemd's start limit (5 starts in 10 s) then refuses the next start ("Start request repeated too
+  quickly"). The undo passed for days only because it ran more than 10 s later. `systemctl reset-failed UNIT`
+  before the restart, in the undo and the catch-up.
+- **Testing typed keys by sending them all at once** (`vim -s`, one `tmux send-keys`). vim makes one undo block of
+  everything, so `u` undoes more than a person's `u` would. Type like a person: pauses between commands
+  (tools/module3_keys.py).
+- **Telling the learner to start VMs that are running.** When SSH is shut (ufw on without the SSH rule, a broken
+  sshd), the lesson said "Start them". Now `not_answering()` asks libvirt first and shows the exercise's
+  `unreachable` text when they run.
 
 ## Working with the owner
 

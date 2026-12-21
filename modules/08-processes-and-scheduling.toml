@@ -74,6 +74,19 @@ done = "ps aux and ps -ef --forest for a snapshot, pgrep to find one program, to
 vm = "server"
 run = "grep -q 'nginx: master' /home/lab/practice/processes.txt && grep -q 'nginx: worker' /home/lab/practice/processes.txt"
 says = "~/practice/processes.txt shows nginx's processes"
+hint = 'In ~/practice: ps -ef --forest > processes.txt'
+[[exercise.watch]]
+vm = 'server'
+run = "f=/home/lab/practice/processes.txt; test -s $f && ! grep -q 'nginx: master' $f"
+says = "processes.txt only shows this terminal's processes: plain ps lists only yours. ps -ef --forest > processes.txt lists everyone's."
+example = 'ps > /home/lab/practice/processes.txt'
+example_undo = 'ps -ef --forest > /home/lab/practice/processes.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/processes.txt && ! test -f /home/lab/practice/processes.txt'
+says = 'processes.txt is in /home/lab, not in ~/practice. Move it: mv ~/processes.txt ~/practice/'
+example = 'mv /home/lab/practice/processes.txt /home/lab/processes.txt'
+example_undo = 'mv /home/lab/processes.txt /home/lab/practice/processes.txt'
 
 [[exercise]]
 id = "signals"
@@ -151,6 +164,17 @@ done = "kill sends TERM (polite), kill -9 KILL (forced), pkill by name; nice and
 vm = "server"
 run = "ps -u lab -o ni=,args= | grep -Eq '^ *19 sleep 99999$'"
 says = "your sleep 99999 runs at nice 19"
+hint = 'nice -n 10 sleep 99999 &  then  renice -n 19 -p $!  (ps -o pid,ni,cmd -C sleep shows it).'
+[[exercise.watch]]
+typed = '\brenice\s+(-n\s+)?(-[0-9]+|[0-9]|1[0-8])\s'
+user = 'lab'
+failed = true
+says = 'Only root may RAISE a priority (a lower nice number). Lowering it, up to 19, is allowed for everyone: renice -n 19 -p PID'
+example = 'renice -n 5 -p 1234'
+[[exercise.watch]]
+typed = '\bkill\s+-(9|KILL|SIGKILL)\b'
+says = "-9 (KILL) gives a program no chance to tidy up. Try plain kill (TERM) first; -9 only when that doesn't work."
+example = 'kill -9 1234'
 
 [[exercise]]
 id = "jobs"
@@ -228,6 +252,17 @@ done = "Ctrl+Z, bg, fg for jobs in this terminal; nohup for one command; tmux fo
 vm = "server"
 run = "runuser -u lab -- tmux has-session -t work 2>/dev/null"
 says = "lab has a tmux session called work"
+hint = 'tmux new -s work, then leave it running: Ctrl+B, then d. tmux ls lists it.'
+[[exercise.watch]]
+typed = '\btmux\s+new(-session)?\b.*-s\s*work\b'
+failed = true
+says = 'The session work already exists. Go back into it: tmux attach -t work'
+example = 'tmux new -s work'
+[[exercise.watch]]
+typed = '\btmux\s+(attach(-session)?|a|at)(\s|$)'
+failed = true
+says = "There's no tmux session to go back to (tmux ls lists them). Make one: tmux new -s work"
+example = 'tmux attach -t work'
 
 [[exercise]]
 id = "cron"
@@ -289,6 +324,19 @@ done = "crontab -e for your own jobs: five time fields and a command, full paths
 vm = "server"
 run = "crontab -l -u lab 2>/dev/null | grep -v '^#' | grep -q 'cron.log' && test -s /home/lab/practice/cron.log"
 says = "lab's crontab writes into ~/practice/cron.log — and it has run"
+hint = 'crontab -e (as lab, no sudo), add  * * * * * date >> /home/lab/practice/cron.log , save, and wait a minute.'
+[[exercise.watch]]
+vm = 'server'
+run = "crontab -l -u lab 2>/dev/null | grep -v '^#' | grep -Eq '[^>]>\\s*\\S*cron\\.log'"
+says = 'The cron line has one > — it REPLACES cron.log every time, so it only ever holds one line. >> adds to it: crontab -e and change > to >>'
+example = "crontab -l -u lab | sed 's/>>/>/' | crontab -u lab -"
+example_undo = "crontab -l -u lab | sed 's/ > / >> /' | crontab -u lab -"
+[[exercise.watch]]
+vm = 'server'
+run = "crontab -l -u root 2>/dev/null | grep -v '^#' | grep -q cron.log"
+says = "That job is in ROOT's crontab (sudo crontab -e). This exercise wants lab's own: crontab -e without sudo. Take it out of root's with sudo crontab -e."
+example = "echo '* * * * * date >> /home/lab/practice/cron.log' | crontab -u root -"
+example_undo = 'crontab -r -u root'
 
 [[exercise]]
 id = "timers"
@@ -375,6 +423,17 @@ done = "A .timer starts a .service on a schedule; systemd-analyze calendar tests
 vm = "server"
 run = "systemctl is-enabled --quiet lab-report.timer && systemctl is-active --quiet lab-report.timer && test -s /var/log/lab-report.txt"
 says = "lab-report.timer is on, and the report has been written"
+hint = 'Both files in /etc/systemd/system/, sudo systemctl daemon-reload, sudo systemctl enable --now lab-report.timer, then sudo systemctl start lab-report.service once.'
+[[exercise.watch]]
+vm = 'server'
+run = 'for u in lab-report.timer lab-report.service; do test "$(systemctl show -p NeedDaemonReload --value $u 2>/dev/null)" = yes && exit 0; done; exit 1'
+says = 'A lab-report file changed after systemd read it. sudo systemctl daemon-reload'
+example = "echo '# changed' >> /etc/systemd/system/lab-report.timer"
+example_undo = "sed -i '/^# changed$/d' /etc/systemd/system/lab-report.timer && systemctl daemon-reload"
+[[exercise.watch]]
+typed = '\bsystemctl\s+enable\b.*\blab-report(\.service)?(\s|$)'
+says = 'Enable the TIMER, not the service: sudo systemctl enable --now lab-report.timer — the timer starts the service on schedule.'
+example = 'sudo systemctl enable lab-report.service'
 
 [[exercise]]
 id = "disk-hogs"
@@ -444,6 +503,13 @@ done = "du | sort -h finds the big folders, find -size the big files, lsof +L1 t
 vm = "server"
 run = "f=/home/lab/practice/biggest.txt; test \"$(grep -c '/' $f)\" -ge 3 && grep -q '/usr' $f"
 says = "~/practice/biggest.txt lists the biggest folders"
+hint = 'In ~/practice: sudo du -xh -d 1 / 2>/dev/null | sort -h | tail -n 5 > biggest.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/biggest.txt && ! test -f /home/lab/practice/biggest.txt'
+says = 'biggest.txt is in /home/lab, not in ~/practice. Move it: mv ~/biggest.txt ~/practice/'
+example = 'mv /home/lab/practice/biggest.txt /home/lab/biggest.txt'
+example_undo = 'mv /home/lab/biggest.txt /home/lab/practice/biggest.txt'
 
 [[exercise]]
 id = "breakfix"
@@ -499,10 +565,16 @@ systemctl stop lab-indexer.service 2>/dev/null || true
 vm = "server"
 run = "! systemctl is-enabled --quiet lab-indexer.timer 2>/dev/null && ! systemctl is-active --quiet lab-indexer.timer"
 says = "the timer is off, and won't start at boot"
+hint = 'sudo systemctl disable --now lab-indexer.timer'
 [[exercise.check]]
 vm = "server"
 run = "! systemctl is-active --quiet lab-indexer.service && ! pgrep -f /usr/local/bin/lab-indexer >/dev/null"
 says = "the indexer isn't running"
+hint = 'sudo systemctl stop lab-indexer.service — after the timer is off, or it starts again.'
+[[exercise.watch]]
+typed = '\b(pkill|killall)\b.*\b(lab-)?indexer\b'
+says = 'It comes back because something STARTS it again: systemctl status PID shows a TriggeredBy line. Switch that off too.'
+example = 'sudo pkill -f lab-indexer'
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 9, or getting back on track.
 [catchup]

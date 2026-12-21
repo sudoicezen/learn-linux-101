@@ -39,6 +39,8 @@ steps = '''
 hint = "a nudge, not the answer"
 solution = '''the commands, for when they're stuck'''
 done = "optional: one line that sums up what they just learned"
+unreachable = "optional: for an exercise that can shut SSH out (a firewall, sshd's settings) — how to get back in.
+               Shown when the checks can't reach a VM that IS running (off → the lesson says to start it)"
 
 [[exercise.check]]                # one or more; ALL must pass to tick the exercise off
 vm = "server"                     # server or client
@@ -61,6 +63,8 @@ says = "777 lets everyone read, change and run it."
 example = "chmod 777 /tmp/secret.txt"     # must match (the tests check it)
 # optional: vm = "client" (only commands typed there), user = "maria|sam" (regex for the whole user name),
 #           failed = true (only when the command failed)
+# A typed rule must not fire on a command the lesson itself tells them to type (the tests check it; a failed =
+# true rule only when that command worked).
 
 [[exercise]]                      # the last exercise of every module is a break-fix
 id = "breakfix"

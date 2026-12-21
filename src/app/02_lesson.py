@@ -144,7 +144,7 @@
         elif not lab_built(self.cfg):
             msg.append("[yellow]The lab isn't built yet — 🏗 Lab Setup › ▶ Build / Start the lab.[/yellow]")
         elif self.lesson_reachable is False:
-            msg.append("[yellow]The VMs aren't answering. Start them: 🖥 Lab VMs › ▶▶ Start both.[/yellow]")
+            msg.append(f"[yellow]{esc(self.lesson_down or START_VMS)}[/yellow]")
         elif self.lesson_checking:
             msg.append("[dim]Checking…[/dim]")
         elif self.lesson_last_check and e.get("check") and not done:
@@ -178,8 +178,13 @@
             rc, _out = run_on(c["vm"], c["run"], self.cfg, timeout=40)
             unreachable = unreachable or rc in (124, 255)
             results.append((rc == 0, fill(c["says"])))
-        hints = []
-        if not unreachable and not all(ok for ok, _s in results):      # 👀 hints only while it's still open
+        hints, down = [], ""
+        if unreachable:       # off, or running but locked out (a firewall, sshd): say which
+            try:
+                down = not_answering(e, START_VMS_HOW)
+            except Exception:
+                down = ""
+        elif not all(ok for ok, _s in results):      # 👀 hints only while it's still open
             watch = self.lesson_watch
             if watch is None or watch.key != ex_key(m, e):
                 watch = self.lesson_watch = LessonWatch(ex_key(m, e))
@@ -188,10 +193,12 @@
                 hints = watch.hints(e, results)
             except Exception:     # a hint is never worth breaking the lesson for
                 hints = []
-        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable, hints)
+        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable, hints, down)
 
-    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool, hints: list | None = None) -> None:
+    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool, hints: list | None = None,
+                       down: str = "") -> None:
         self.lesson_checking = False
+        self.lesson_down = down
         self.lesson_hints = hints or []
         self.lesson_last_check = time.time()
         self.lesson_reachable = not unreachable

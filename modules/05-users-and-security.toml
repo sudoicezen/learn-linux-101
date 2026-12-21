@@ -110,6 +110,24 @@ done = "Give the narrowest rights that do the job: one file per rule in /etc/sud
 vm = "server"
 run = "visudo -cf /etc/sudoers.d/web-team >/dev/null && sudo -l -U sam | grep -q '/usr/bin/systemctl reload nginx' && ! sudo -l -U sam | grep -q ') ALL$'"
 says = "sam may reload nginx — and nothing else as root"
+hint = 'sudo EDITOR=vim visudo -f /etc/sudoers.d/web-team (no dot in the name), with the one line  %team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx'
+[[exercise.watch]]
+vm = 'server'
+run = "ls -A /etc/sudoers.d | grep -vx -e README -e 90-cloud-init-users -e web-team | grep -q '[.~]'"
+says = 'A file in /etc/sudoers.d has a dot (or ~) in its name: sudo IGNORES those. Rename it, e.g. sudo mv /etc/sudoers.d/web-team.conf /etc/sudoers.d/web-team'
+example = 'touch /etc/sudoers.d/web-team.conf'
+example_undo = 'rm /etc/sudoers.d/web-team.conf'
+[[exercise.watch]]
+vm = 'server'
+run = '! visudo -c >/dev/null 2>&1'
+says = "sudo's rules have a syntax error (sudo visudo -c names the file and line). This sudo skips the bad line, but older ones refuse to work at all. Fix it with sudo visudo -f FILE: visudo checks the rules before it saves."
+example = "echo '%team ALL=(root) /usr/bin/systemctl reload nginx,' > /etc/sudoers.d/web-team-broken"
+example_undo = 'rm /etc/sudoers.d/web-team-broken'
+[[exercise.watch]]
+typed = '^\s*sudo\s+(vim?|nano|sudoedit|tee)\b.*/etc/sudoers'
+user = 'lab'
+says = "Edit sudo's rules only with visudo: it refuses to save a broken rule. sudo EDITOR=vim visudo -f /etc/sudoers.d/web-team"
+example = 'sudo nano /etc/sudoers.d/web-team'
 
 [[exercise]]
 id = "passwords"
@@ -188,10 +206,28 @@ done = "chage sets how long a password lives and when an account ends; passwd -l
 vm = "server"
 run = "test \"$(getent shadow maria | cut -d: -f5)\" = 90"
 says = "maria's password must be changed every 90 days"
+hint = 'sudo chage -M 90 -W 14 maria'
 [[exercise.check]]
 vm = "server"
 run = "id intern >/dev/null 2>&1 && test \"$(passwd -S intern | awk '{print $2}')\" = L && test -n \"$(getent shadow intern | cut -d: -f8)\""
 says = "intern exists, is locked, and has an expiry date"
+hint = "sudo useradd -m -s /bin/bash intern, sudo passwd intern, sudo chage -E $(date -d '+30 days' +%F) intern, sudo passwd -l intern"
+[[exercise.watch]]
+vm = 'server'
+run = 'e=$(getent shadow intern | cut -d: -f8); test -n "$e" && test "$e" -lt $(( $(date +%s) / 86400 ))'
+says = "intern's account expiry date is in the past. chage -E takes a DATE (YYYY-MM-DD), not a number of days: sudo chage -E $(date -d '+30 days' +%F) intern"
+example = 'chage -E 30 intern'
+example_undo = "chage -E $(date -d '+30 days' +%F) intern"
+[[exercise.watch]]
+vm = 'server'
+run = "passwd -S lab | awk '{exit $2 != \"L\"}' || test -n \"$(getent shadow lab | cut -d: -f8)\""
+says = 'The account lab is locked or has an expiry date: the lab logs in as lab, so this can lock you out. Undo it: sudo passwd -u lab and sudo chage -E -1 lab'
+example = 'passwd -l lab'
+example_undo = 'passwd -u lab'
+[[exercise.watch]]
+typed = '\buseradd\b(?!.*\s-\w*m)\s'
+says = 'Without -m, useradd makes no home folder. sudo userdel intern, then sudo useradd -m -s /bin/bash intern'
+example = 'sudo useradd intern'
 
 [[exercise]]
 id = "ssh-keys"
@@ -266,10 +302,27 @@ done = "The private key stays on the client, the public key goes into ~/.ssh/aut
 vm = "client"
 run = "runuser -u lab -- ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new maria@server true"
 says = "lab on the client logs in to the server as maria with a key"
+hint = "On the CLIENT as lab: ssh-keygen -t ed25519 (Enter for everything), then ssh-copy-id maria@server with maria's password."
+[[exercise.watch]]
+vm = 'server'
+typed = '^\s*(ssh-keygen|ssh-copy-id)\b'
+says = 'Keys are made, and copied, from the computer you log in FROM: do this on the CLIENT.'
+example = 'ssh-keygen -t ed25519'
+[[exercise.watch]]
+vm = 'client'
+typed = '^\s*sudo\s+ssh-(keygen|copy-id)\b'
+says = "Not with sudo: that makes (or copies) root's key, not yours. Run it as lab: ssh-keygen -t ed25519"
+example = 'sudo ssh-keygen -t ed25519'
+[[exercise.watch]]
+vm = 'client'
+typed = '^\s*ssh-copy-id\s+(-\S+\s+)*(server|192\.168\.124\.10)\s*$'
+says = 'That copies your key to lab on the server. This exercise wants maria: ssh-copy-id maria@server'
+example = 'ssh-copy-id server'
 
 [[exercise]]
 id = "safer-ssh"
 title = "A safer SSH server"
+unreachable = "sshd may not have come back with your settings. In the second window you kept open: sudo sshd -t names the mistake; fix 10-hardening.conf, then sudo systemctl restart ssh. No window open? Use the server's own screen (📺 Screen on the Lab VMs page, or virt-viewer -c qemu:///system ll-server): log in there as lab, password {password}."
 where = "server, then client"
 intro = '''
 Servers on the internet get password-guessing attempts all day. Once everyone logs in with keys, switch
@@ -291,6 +344,10 @@ steps = '''
   2. The files there are now:
 
         ls /etc/ssh/sshd_config.d/
+
+     → 50-cloud-init.conf  60-cloudimg-settings.conf   (on Ubuntu; other systems may show only the first)
+     60-cloudimg-settings.conf comes with Ubuntu's cloud image and says PasswordAuthentication no — yet
+     passwords work, because 50-… is read first and its "yes" wins. First value wins, in name order.
 
   3. The lab's file:
 
@@ -357,14 +414,34 @@ done = "Keys for everyone, then PasswordAuthentication no and PermitRootLogin no
 vm = "server"
 run = "sshd -T 2>/dev/null | grep -qx 'passwordauthentication no' && sshd -T 2>/dev/null | grep -qx 'permitrootlogin no'"
 says = "sshd's settings: no passwords, no root"
+hint = 'sudoedit /etc/ssh/sshd_config.d/10-hardening.conf with PermitRootLogin no, PasswordAuthentication no, KbdInteractiveAuthentication no. Then sudo sshd -t.'
 [[exercise.check]]
 vm = "client"
 run = "runuser -u lab -- ssh -o BatchMode=yes -o PubkeyAuthentication=no -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new sam@server true 2>&1 | grep -q 'Permission denied (publickey)'"
 says = "the running server offers keys only"
+hint = 'After sudo sshd -t says nothing: sudo systemctl reload ssh (not active? sudo systemctl restart ssh). Then from the client, ssh sam@server should say Permission denied (publickey).'
 [[exercise.check]]
 vm = "client"
 run = "runuser -u lab -- ssh -o BatchMode=yes -o ConnectTimeout=5 maria@server true"
 says = "maria still logs in with her key"
+hint = 'From the client: ssh maria@server. The key from the last exercise must still be in her authorized_keys.'
+[[exercise.watch]]
+vm = 'server'
+run = "for f in /etc/ssh/sshd_config.d/*; do b=${f##*/}; case $b in 50-cloud-init.conf|60-cloudimg-settings.conf) continue;; *.conf) [[ $b > 50-cloud-init.conf ]] && grep -qiE '^\\s*(PasswordAuthentication|PermitRootLogin)' $f && exit 0;; *) grep -qiE '^\\s*(PasswordAuthentication|PermitRootLogin)' $f && exit 0;; esac; done; exit 1"
+says = "sshd won't use your settings file: it only reads names ending in .conf, in name order, and the FIRST value it finds wins, so the file must sort before 50-cloud-init.conf. Name it /etc/ssh/sshd_config.d/10-hardening.conf"
+example = "printf 'PasswordAuthentication no\\n' > /etc/ssh/sshd_config.d/hardening.conf"
+example_undo = 'rm /etc/ssh/sshd_config.d/hardening.conf'
+[[exercise.watch]]
+vm = 'server'
+run = '! sshd -t >/dev/null 2>&1'
+says = "sshd's settings have an error: sudo sshd -t names it. Don't reload or restart ssh until sshd -t says nothing — a broken sshd can lock you out."
+example = "echo 'PasswordAuthentcation no' >> /etc/ssh/sshd_config.d/10-hardening.conf"
+example_undo = "sed -i '/^PasswordAuthentcation no$/d' /etc/ssh/sshd_config.d/10-hardening.conf"
+[[exercise.watch]]
+typed = '\bsystemctl\s+\S+\s+sshd\b'
+failed = true
+says = "On Ubuntu the service is called ssh (on Rocky/Alma it's sshd): sudo systemctl reload ssh"
+example = 'sudo systemctl reload sshd'
 
 [[exercise]]
 id = "logins"
@@ -421,6 +498,19 @@ done = "who and w: now; last: past logins; journalctl -u ssh and -t sudo: who go
 vm = "server"
 run = "grep -q 'Accepted publickey for maria' /home/lab/practice/maria-logins.txt"
 says = "~/practice/maria-logins.txt lists maria's key logins"
+hint = 'Log in once as maria from the client (ssh maria@server, exit). Then on the server, in ~/practice: sudo journalctl -u ssh --no-pager | grep "Accepted publickey for maria" > maria-logins.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/practice/maria-logins.txt; test -f $f && ! test -s $f'
+says = "maria-logins.txt is empty. Either sudo was missing in front of journalctl, or maria hasn't logged in with her key yet: ssh maria@server from the client, exit, then make the file again."
+example = ': > /home/lab/practice/maria-logins.txt'
+example_undo = "journalctl -u ssh --no-pager | grep 'Accepted publickey for maria' > /home/lab/practice/maria-logins.txt"
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/maria-logins.txt && ! test -f /home/lab/practice/maria-logins.txt'
+says = 'maria-logins.txt is in /home/lab, not in ~/practice. Move it: mv ~/maria-logins.txt ~/practice/'
+example = 'mv /home/lab/practice/maria-logins.txt /home/lab/maria-logins.txt'
+example_undo = 'mv /home/lab/maria-logins.txt /home/lab/practice/maria-logins.txt'
 
 [[exercise]]
 id = "risky-files"
@@ -485,6 +575,23 @@ done = "Know your setuid files and world-writable folders; AppArmor and SELinux 
 vm = "server"
 run = "grep -qx /usr/bin/passwd /home/lab/practice/setuid.txt && grep -qx /usr/bin/sudo /home/lab/practice/setuid.txt"
 says = "~/practice/setuid.txt lists the setuid programs"
+hint = 'In ~/practice: find / -xdev -type f -perm -4000 2>/dev/null > setuid.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/practice/setuid.txt; test -f $f && ! test -s $f'
+says = 'setuid.txt is empty. The minus in -perm -4000 matters: it means "at least this bit". find / -xdev -type f -perm -4000 2>/dev/null > setuid.txt'
+example = ': > /home/lab/practice/setuid.txt'
+example_undo = 'find / -xdev -type f -perm -4000 2>/dev/null > /home/lab/practice/setuid.txt || true'
+[[exercise.watch]]
+typed = '\bchmod\s+(-\S+\s+)*([ugoa]*\+[a-z]*s|[2467][0-7]{3})\s'
+says = 'Careful: that sets the setuid/setgid bit, which lets a program run as its OWNER. This exercise only LISTS such programs; undo it with chmod u-s,g-s FILE.'
+example = 'sudo chmod u+s /usr/bin/vim'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/setuid.txt && ! test -f /home/lab/practice/setuid.txt'
+says = 'setuid.txt is in /home/lab, not in ~/practice. Move it: mv ~/setuid.txt ~/practice/'
+example = 'mv /home/lab/practice/setuid.txt /home/lab/setuid.txt'
+example_undo = 'mv /home/lab/setuid.txt /home/lab/practice/setuid.txt'
 
 [[exercise]]
 id = "breakfix"
@@ -537,10 +644,18 @@ chmod 600 /home/maria/.ssh/authorized_keys
 vm = "server"
 run = "test -z \"$(find /home/maria/.ssh /home/maria/.ssh/authorized_keys -maxdepth 0 -perm /022)\""
 says = "nobody but maria can change her .ssh files"
+hint = "sudo journalctl -u ssh -n 20 says which file has 'bad ownership or modes'. sudo chmod 600 /home/maria/.ssh/authorized_keys (and 700 for the .ssh folder)."
 [[exercise.check]]
 vm = "client"
 run = "runuser -u lab -- ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new maria@server true"
 says = "maria logs in with her key again"
+hint = "When the file's modes are fixed on the server: ssh maria@server from the client."
+[[exercise.watch]]
+vm = 'server'
+run = 'test -d /home/maria/.ssh && ! test -s /home/maria/.ssh/authorized_keys'
+says = "maria's authorized_keys is gone or empty, so her key is lost from the server. Put lab@client's public key back: on the CLIENT cat ~/.ssh/id_ed25519.pub; on the SERVER sudoedit /home/maria/.ssh/authorized_keys, paste it, then sudo chown maria:maria and sudo chmod 600 that file."
+example = 'mv /home/maria/.ssh/authorized_keys /home/maria/.ssh/authorized_keys.away'
+example_undo = 'mv /home/maria/.ssh/authorized_keys.away /home/maria/.ssh/authorized_keys'
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 6, or getting back on track.
 # The client goes first: its key is copied to maria while the server still accepts passwords.

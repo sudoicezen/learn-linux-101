@@ -19,19 +19,32 @@ here. Plain facts, numbers counted from the logs.
 
 | Module | check_the_checks | Notes |
 |---|---|---|
-| 1 Introduction | ✅ clean 2026-12-20 (with 24 watchers) | 1 note: the break also re-opens “shared” (expected) |
-| 2 Files & text | ✅ clean 2026-12-20 | first run found the hard-link check passing on a fresh VM; fixed |
-| 3 vi and vim | ✅ clean 2026-12-20 | the cloud image has full vim 9.1.0016. Not yet: real keystrokes (vim -s) give the files the checks expect |
-| 4 Software & services | ✅ clean 2026-12-20 | first run: 3 findings (hold un-ticked “tree installed”; figlet removal never in the log; crash test never done by the catch-up); fixed |
-| 5 Users & security | ✅ clean 2026-12-20 |  |
-| 6 Storage | ✅ clean 2026-12-20 | first run: blkid saw the GPT label as “a filesystem”, mkfs skipped, fstab got `UUID=  /data`; the report file missing after catch-up; fixed |
-| 7 Networking | ✅ clean 2026-12-20 | note: “client reaches the page through the firewall” passes before ufw is on (another check keeps it open) |
-| 8 Processes & scheduling | ✅ clean 2026-12-20 |  |
-| 9 Scripting & backups | ✅ clean 2026-12-20 |  |
-| 10 Web server | ✅ clean 2026-12-20 | one run: the catch-up's requests raced nginx's reload (went to the old site); now waits for the shop's log |
-| 11 Capstone | ✅ clean 2026-12-20 |  |
+| 1 Introduction | ✅ clean 2026-12-21, 24 watchers | 1 note: the break also re-opens “shared” (expected) |
+| 2 Files & text | ✅ clean 2026-12-21, 25 watchers | first run found the hard-link check passing on a fresh VM; fixed |
+| 3 vi and vim | ✅ clean 2026-12-21, 16 watchers | the cloud image has full vim 9.1.0016. 2026-12-21: the lesson's own keys (tools/module3_keys.py) pass every check |
+| 4 Software & services | ✅ clean 2026-12-21, 12 watchers | first run: 3 findings (hold un-ticked “tree installed”; figlet removal never in the log; crash test never done by the catch-up); fixed |
+| 5 Users & security | ✅ clean 2026-12-21, 18 watchers |  |
+| 6 Storage | ✅ clean 2026-12-21, 20 watchers | first run: blkid saw the GPT label as “a filesystem”, mkfs skipped, fstab got `UUID=  /data`; the report file missing after catch-up; fixed |
+| 7 Networking | ✅ clean 2026-12-21, 11 watchers | note: “client reaches the page through the firewall” passes before ufw is on (another check keeps it open) |
+| 8 Processes & scheduling | ✅ clean 2026-12-21, 12 watchers |  |
+| 9 Scripting & backups | ✅ clean 2026-12-21, 19 watchers |  |
+| 10 Web server | ✅ clean 2026-12-21, 17 watchers | one run: the catch-up's requests raced nginx's reload (went to the old site); now waits for the shop's log |
+| 11 Capstone | ✅ clean 2026-12-21, 7 watchers |  |
+
 
 ## Runs
+
+### 2026-12-21 — hints in every module; Module 3 with real keys (app 2026.12.21.1 before release)
+- Modules 2–11 got step hints and watchers, each module run with check_the_checks as it was written. Findings,
+  fixed: Module 5's sshd watcher fired everywhere (the image's own 60-cloudimg-settings.conf); Module 11's undo
+  failed — lab-app had hit systemd's start limit (5 crashes in 10 s) and the restart was refused (reset-failed now).
+- Then all 11 from `fresh`: **0 findings, the same 10 notes, 7 minutes.**
+- Locked out for real: ufw on without the SSH rule → the checks get exit 255, libvirt says running, the lesson shows
+  Module 7's "how to get back in" text.
+- Module 3 with the lesson's keys, typed into vim in tmux with pauses: every check passes (all 8 exercises,
+  including recovering the swap file with R). With `vim -s` the first exercise failed: keys that arrive at once
+  make one undo block, so "u until your three lines are left" emptied the file — the tool's mistake, not the
+  lesson's.
 
 ### 2026-12-20 — Modules 4–11, then all 11 twice (app 2026.12.20.3 before release)
 - First run of 4–11 from `fresh`: 7 findings in Modules 4 and 6 (see the table), 3 minutes. Fixed and re-run.

@@ -37,7 +37,7 @@ def test_every_snippet_is_valid_bash_and_text_is_filled(m):
         for k in ("break", "undo"):
             for vm, s in (e.get(k) or {}).items():
                 assert vm in LL.VMS and bash_ok(LL.fill(s)), (e["id"], k)
-        for k in ("intro", "steps", "hint", "solution", "done"):
+        for k in ("intro", "steps", "hint", "solution", "done", "unreachable"):
             t = LL.fill(e.get(k, ""))
             assert "{server_ip}" not in t and "{client_ip}" not in t and "{password}" not in t
     for vm, s in m["catchup"].items():

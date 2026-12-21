@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.20.3"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.21.1"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -1662,6 +1662,28 @@ def step_hint(e: dict, results: list[tuple[bool, str]], seconds_open: float) -> 
                 return fill(c["hint"])
             return None
     return None
+
+
+START_VMS_HOW = "Start the lab's VMs: 🖥 Lab VMs › ▶▶ Start both."
+START_VMS = "The VMs aren't answering. " + START_VMS_HOW
+
+
+def not_answering(e: dict, start: str) -> str:
+    """What to say when the checks can't reach a VM. Off → how to start it (start: the app's or the CLI's way).
+    Running but silent → the learner may have locked SSH out (a firewall, sshd's settings): the exercise's own
+    `unreachable` text says how to get back in. libvirt not answering → the old advice."""
+    states = {}
+    for vm in VMS:
+        rc, out = virsh("domstate", dom(vm), timeout=15)
+        if rc != 0:
+            return f"The VMs aren't answering. {start}"
+        states[vm] = out.strip().splitlines()[0] if out.strip() else ""
+    off = [vm for vm, s in states.items() if s != "running"]
+    if off:
+        return f"The {' and '.join(off)} VM{'s' if len(off) > 1 else ''} isn't running. {start}".replace(
+            "VMs isn't", "VMs aren't")
+    return "The VMs are running, but SSH doesn't answer. " + (fill(e["unreachable"]) if e.get("unreachable") else
+                                                              "If one is restarting, give it a minute.")
 # =========================================================================================
 # --- ⬆ UPDATES: a newer learn-linux-101 from GitHub (and newer versions of installed modules) ---
 # =========================================================================================
@@ -2235,7 +2257,11 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
                 a = "q"
             return "done-quit" if a.strip().lower() in ("q", "quit") else "done"
         if down:
-            line = f"{Y}The VMs aren't answering. Start them: ./learn-linux-101.py up{X}"
+            try:
+                why = not_answering(e, "Start the lab's VMs: ./learn-linux-101.py up")
+            except Exception:
+                why = "The VMs aren't answering. Start the lab's VMs: ./learn-linux-101.py up"
+            line = f"{Y}{reflow(why)}{X}"
         elif res:
             line = "\n".join(("✔ " if ok else "· ") + s for ok, s in res) + \
                 "".join(f"\n{Y}💡 {reflow(h)}{X}{D}" for h in hints)
@@ -2448,6 +2474,7 @@ class LearnLinuxApp(App):
         self.lesson_shown: tuple = ()  # which exercise the lesson text shows (scroll to the top only on a new one)
         self.lesson_last_check = 0.0
         self.lesson_reachable: bool | None = None
+        self.lesson_down = ""          # why the VMs don't answer (not_answering), when they don't
         self.vm_rows: list[dict] = []
         self.img_stop = threading.Event()
         self.img_busy = ""
@@ -2965,7 +2992,7 @@ class LearnLinuxApp(App):
         elif not lab_built(self.cfg):
             msg.append("[yellow]The lab isn't built yet — 🏗 Lab Setup › ▶ Build / Start the lab.[/yellow]")
         elif self.lesson_reachable is False:
-            msg.append("[yellow]The VMs aren't answering. Start them: 🖥 Lab VMs › ▶▶ Start both.[/yellow]")
+            msg.append(f"[yellow]{esc(self.lesson_down or START_VMS)}[/yellow]")
         elif self.lesson_checking:
             msg.append("[dim]Checking…[/dim]")
         elif self.lesson_last_check and e.get("check") and not done:
@@ -2999,8 +3026,13 @@ class LearnLinuxApp(App):
             rc, _out = run_on(c["vm"], c["run"], self.cfg, timeout=40)
             unreachable = unreachable or rc in (124, 255)
             results.append((rc == 0, fill(c["says"])))
-        hints = []
-        if not unreachable and not all(ok for ok, _s in results):      # 👀 hints only while it's still open
+        hints, down = [], ""
+        if unreachable:       # off, or running but locked out (a firewall, sshd): say which
+            try:
+                down = not_answering(e, START_VMS_HOW)
+            except Exception:
+                down = ""
+        elif not all(ok for ok, _s in results):      # 👀 hints only while it's still open
             watch = self.lesson_watch
             if watch is None or watch.key != ex_key(m, e):
                 watch = self.lesson_watch = LessonWatch(ex_key(m, e))
@@ -3009,10 +3041,12 @@ class LearnLinuxApp(App):
                 hints = watch.hints(e, results)
             except Exception:     # a hint is never worth breaking the lesson for
                 hints = []
-        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable, hints)
+        self.call_from_thread(self.lesson_checked, m, idx, results, unreachable, hints, down)
 
-    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool, hints: list | None = None) -> None:
+    def lesson_checked(self, m: dict, idx: int, results: list, unreachable: bool, hints: list | None = None,
+                       down: str = "") -> None:
         self.lesson_checking = False
+        self.lesson_down = down
         self.lesson_hints = hints or []
         self.lesson_last_check = time.time()
         self.lesson_reachable = not unreachable

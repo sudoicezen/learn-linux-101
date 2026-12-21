@@ -91,6 +91,7 @@ done = "lsblk shows disks and partitions, df -h how full filesystems are, du -sh
 vm = "server"
 run = "grep -qw spare /home/lab/practice/disks.txt && grep -qw spare4 /home/lab/practice/disks.txt"
 says = "~/practice/disks.txt lists all four spare disks"
+hint = 'In ~/practice: lsblk -o NAME,SIZE,TYPE,SERIAL > disks.txt  (SERIAL is the column with the spare names).'
 
 [[exercise]]
 id = "partitions"
@@ -175,6 +176,27 @@ done = "parted makes partitions, mkfs makes a filesystem, mount puts it on a fol
 vm = "server"
 run = "test -b /dev/disk/by-id/virtio-spare-part3 && test \"$(stat -c %U /data/hello.txt 2>/dev/null)\" = lab && test \"$(findmnt -n -o FSTYPE /data)\" = ext4 && test \"$(findmnt -n -o SOURCE /data)\" -ef /dev/disk/by-id/virtio-spare-part1"
 says = "three partitions, the first one ext4, mounted on /data, with your file on it"
+hint = 'D=/dev/disk/by-id/virtio-spare, then sudo parted -s $D mklabel gpt and three mkpart lines, sudo mkfs.ext4 -L data ${D}-part1, sudo mount ${D}-part1 /data, sudo chown lab:lab /data, then write /data/hello.txt.'
+[[exercise.watch]]
+typed = '\b(parted|mkfs(\.\w+)?|wipefs|fdisk|sgdisk|pvcreate)\b.*\s/dev/[vs]da\b'
+says = "STOP: /dev/vda is the server's SYSTEM disk. The practice disk is /dev/disk/by-id/virtio-spare: lsblk shows the SERIAL of each disk."
+example = 'sudo parted -s /dev/vda mklabel gpt'
+[[exercise.watch]]
+typed = '\$\{?D\}?'
+failed = true
+says = 'D may be empty in this window: a variable lives only in the terminal where you set it. Set it again (no spaces): D=/dev/disk/by-id/virtio-spare  — echo $D shows it.'
+example = 'sudo parted -s $D mklabel gpt'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -e /data/hello.txt && ! mountpoint -q /data'
+says = '/data/hello.txt is on the SYSTEM disk: nothing is mounted on /data, so the file went into the empty folder. sudo mount /dev/disk/by-id/virtio-spare-part1 /data, then write the file again.'
+example = 'umount /data && touch /data/hello.txt'
+example_undo = 'rm /data/hello.txt && mount /data'
+[[exercise.watch]]
+typed = '>\s*/(data)/'
+failed = true
+says = "> is done by YOUR shell, as lab, before sudo even starts — so it can't write there. Use tee: echo \"text\" | sudo tee FILE   (or make the folder yours first with sudo chown lab:lab FOLDER)."
+example = "echo 'on the new disk' > /data/hello.txt"
 
 [[exercise]]
 id = "fstab"
@@ -283,10 +305,41 @@ done = "fstab by UUID with nofail, then daemon-reload, findmnt --verify and moun
 vm = "server"
 run = "U=$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1) && test -n \"$U\" && grep -Eq \"^UUID=$U[[:space:]]+/data[[:space:]]+ext4[[:space:]]+[^[:space:]]*nofail\" /etc/fstab && findmnt -n /data >/dev/null"
 says = "/data is in fstab by UUID, with nofail, and mounted"
+hint = 'sudo blkid /dev/disk/by-id/virtio-spare-part1 shows the UUID. In /etc/fstab:  UUID=…  /data  ext4  defaults,nofail  0  2 . Then sudo systemctl daemon-reload and sudo mount -a.'
 [[exercise.check]]
 vm = "server"
 run = "swapon --show=NAME --noheadings | grep -qx /swapfile && grep -Eq '^/swapfile[[:space:]]+none[[:space:]]+swap' /etc/fstab && test \"$(stat -c %a /swapfile)\" = 600"
 says = "/swapfile is swap now and at every boot"
+hint = 'sudo fallocate -l 256M /swapfile, sudo chmod 600 /swapfile, sudo mkswap /swapfile, sudo swapon /swapfile, and the fstab line  /swapfile  none  swap  sw  0  0'
+[[exercise.watch]]
+vm = 'server'
+run = '! findmnt --verify >/dev/null 2>&1'
+says = '/etc/fstab has a mistake: sudo findmnt --verify says which line. Fix it before the next restart — a bad fstab line can stop the boot.'
+example = "echo 'UUID=00000000-dead-beef-0000-000000000000 /nowhere ext4 defaults 0 2' >> /etc/fstab"
+example_undo = "sed -i '/^UUID=00000000-dead-beef-/d' /etc/fstab"
+[[exercise.watch]]
+vm = 'server'
+run = "grep -Eq '^/dev/\\S+\\s+/data\\s' /etc/fstab"
+says = 'fstab names /data by a device path. Use UUID=… (sudo blkid shows it): a UUID belongs to the filesystem itself, so it never points at the wrong disk.'
+example = "echo '/dev/disk/by-id/virtio-spare-part1 /data ext4 defaults,nofail 0 2' >> /etc/fstab"
+example_undo = "sed -i '\\#^/dev/disk/by-id/virtio-spare-part1 /data #d' /etc/fstab"
+[[exercise.watch]]
+vm = 'server'
+run = "grep -E '^\\S+\\s+/data\\s' /etc/fstab | grep -vq nofail"
+says = 'The /data line has no nofail: if that disk is ever missing, the server stops in emergency mode at boot. Options:  defaults,nofail'
+example = "sed -i -E '/\\s\\/data\\s/ s/defaults,nofail/defaults/' /etc/fstab"
+example_undo = "sed -i -E '/\\s\\/data\\s/ s/\\sdefaults\\s/ defaults,nofail /' /etc/fstab"
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /swapfile && test "$(stat -c %a /swapfile)" != 600'
+says = '/swapfile can be read by others: memory pages (passwords too) end up in it. sudo chmod 600 /swapfile'
+example = 'chmod 644 /swapfile'
+example_undo = 'chmod 600 /swapfile'
+[[exercise.watch]]
+typed = '\bswapon\s+/swapfile'
+failed = true
+says = 'swapon needs a swap area on the file first: sudo chmod 600 /swapfile, then sudo mkswap /swapfile'
+example = 'sudo swapon /swapfile'
 
 [[exercise]]
 id = "lvm"
@@ -374,6 +427,25 @@ done = "pvcreate → vgcreate → lvcreate, then mkfs and mount as usual; lvexte
 vm = "server"
 run = "test \"$(lvs --noheadings --units m -o lv_size labvg/web 2>/dev/null | tr -d ' m' | cut -d. -f1)\" -ge 480 && findmnt -n /srv/lvweb >/dev/null && grep -Eq '^/dev/labvg/web[[:space:]]+/srv/lvweb' /etc/fstab"
 says = "labvg/web is about 500 MB, mounted on /srv/lvweb, and in fstab"
+hint = 'pvcreate on …-part2, vgcreate labvg, lvcreate -L 300M -n web labvg, mkfs.ext4, mount on /srv/lvweb, sudo lvextend -r -L +200M /dev/labvg/web, and the fstab line.'
+[[exercise.watch]]
+vm = 'server'
+run = '! findmnt --verify >/dev/null 2>&1'
+says = '/etc/fstab has a mistake: sudo findmnt --verify says which line. Fix it before the next restart — a bad fstab line can stop the boot.'
+example = "echo 'UUID=00000000-dead-beef-0000-000000000000 /nowhere ext4 defaults 0 2' >> /etc/fstab"
+example_undo = "sed -i '/^UUID=00000000-dead-beef-/d' /etc/fstab"
+[[exercise.watch]]
+typed = '\blvextend\b(?!.*\s-\w*r)'
+says = 'Without -r, lvextend grows the volume but not the filesystem on it, so df shows the old size. Grow the filesystem now: sudo resize2fs /dev/labvg/web'
+example = 'sudo lvextend -L +200M /dev/labvg/web'
+[[exercise.watch]]
+typed = '\bpvcreate\s+\S*virtio-spare\s*$'
+says = "That's the whole disk, which holds your partitions. LVM goes on the SECOND partition: sudo pvcreate /dev/disk/by-id/virtio-spare-part2"
+example = 'sudo pvcreate /dev/disk/by-id/virtio-spare'
+[[exercise.watch]]
+typed = '\b(parted|mkfs(\.\w+)?|wipefs|fdisk|sgdisk|pvcreate)\b.*\s/dev/[vs]da\b'
+says = "STOP: /dev/vda is the server's SYSTEM disk. The practice disk is /dev/disk/by-id/virtio-spare: lsblk shows the SERIAL of each disk."
+example = 'sudo parted -s /dev/vda mklabel gpt'
 
 [[exercise]]
 id = "zfs"
@@ -471,6 +543,15 @@ done = "zpool create … mirror for a pool that survives a dead disk, zfs create
 vm = "server"
 run = "zpool status tank 2>/dev/null | grep -q mirror && test \"$(zfs get -H -o value compression tank)\" = lz4 && zfs list -H tank/projects@before >/dev/null 2>&1 && grep -q 'version 1' /tank/projects/plan.txt && grep -q 'tank/projects@before' /home/lab/practice/snapshots.txt"
 says = "tank is a mirror with lz4, tank/projects has the snapshot @before, plan.txt is back"
+hint = 'sudo zpool create tank mirror (spare2 and spare3 by-id), zfs set compression=lz4 tank, zfs create tank/projects, snapshot @before, rollback after the rm — and zfs list -t snapshot > ~/practice/snapshots.txt'
+[[exercise.watch]]
+typed = '\bzpool\s+create\s+(-\S+\s+)*tank\s+(?!mirror\b)'
+says = 'Without the word mirror, ZFS makes a STRIPE: no second copy, and one dead disk loses it all. sudo zpool destroy tank, then create it again with mirror.'
+example = 'sudo zpool create tank /dev/disk/by-id/virtio-spare2 /dev/disk/by-id/virtio-spare3'
+[[exercise.watch]]
+typed = '\bzpool\s+create\b.*\s/dev/[vs]d[a-z]\b'
+says = 'Use the /dev/disk/by-id/ names: /dev/vdX names can change at the next boot, and the next exercise names the disks by id.'
+example = 'sudo zpool create tank mirror /dev/vdc /dev/vdd'
 
 [[exercise]]
 id = "zfs-replace"
@@ -536,6 +617,11 @@ done = "zpool scrub checks everything; when a disk dies the mirror goes DEGRADED
 vm = "server"
 run = "test \"$(zpool list -H -o health tank 2>/dev/null)\" = ONLINE && zpool status tank | grep -q virtio-spare4 && ! zpool status tank | grep -q 'virtio-spare3 '"
 says = "tank is ONLINE on spare2 and spare4"
+hint = 'sudo zpool offline tank virtio-spare3, then sudo zpool replace tank virtio-spare3 /dev/disk/by-id/virtio-spare4. zpool status tank shows the resilver.'
+[[exercise.watch]]
+typed = '\bzpool\s+(offline|replace|detach)\s+tank\s+\S*spare2\b'
+says = 'spare2 is the GOOD disk. The one that "failed" is virtio-spare3: take that one offline and replace it with spare4.'
+example = 'sudo zpool offline tank virtio-spare2'
 
 [[exercise]]
 id = "btrfs"
@@ -620,6 +706,22 @@ done = "Btrfs: subvolumes and instant snapshots, mounted by LABEL. Same ideas as
 vm = "server"
 run = "test \"$(findmnt -n -o FSTYPE /mnt/btr)\" = btrfs && btrfs subvolume list /mnt/btr | grep -q ' path data$' && btrfs subvolume list /mnt/btr | grep -q ' path data-snap1$' && grep -Eq '^LABEL=labbtr[[:space:]]+/mnt/btr' /etc/fstab"
 says = "/mnt/btr has the subvolume data, its snapshot, and an fstab line"
+hint = 'sudo mkfs.btrfs -L labbtr …-part3, mount on /mnt/btr, btrfs subvolume create /mnt/btr/data, snapshot -r to /mnt/btr/data-snap1, and the fstab line LABEL=labbtr  /mnt/btr  btrfs  defaults,nofail  0  0'
+[[exercise.watch]]
+typed = '\bmkfs(\.\w+)?\b.*virtio-spare-part[12]\b'
+says = 'STOP: part1 holds /data and part2 holds LVM. Btrfs goes on the THIRD partition: /dev/disk/by-id/virtio-spare-part3'
+example = 'sudo mkfs.btrfs -L labbtr /dev/disk/by-id/virtio-spare-part1'
+[[exercise.watch]]
+typed = '>\s*/(mnt)/'
+failed = true
+says = "> is done by YOUR shell, as lab, before sudo even starts — so it can't write there. Use tee: echo \"text\" | sudo tee FILE   (or make the folder yours first with sudo chown lab:lab FOLDER)."
+example = "echo 'btrfs version 1' > /mnt/btr/data/note.txt"
+[[exercise.watch]]
+vm = 'server'
+run = '! findmnt --verify >/dev/null 2>&1'
+says = '/etc/fstab has a mistake: sudo findmnt --verify says which line. Fix it before the next restart — a bad fstab line can stop the boot.'
+example = "echo 'UUID=00000000-dead-beef-0000-000000000000 /nowhere ext4 defaults 0 2' >> /etc/fstab"
+example_undo = "sed -i '/^UUID=00000000-dead-beef-/d' /etc/fstab"
 
 [[exercise]]
 id = "breakfix"
@@ -695,10 +797,18 @@ findmnt -n /data >/dev/null || mount /data
 vm = "server"
 run = "test \"$(findmnt -n -o SOURCE /data)\" -ef /dev/disk/by-id/virtio-spare-part1 && grep -q 'Q4 report' /data/reports/q4-report.txt"
 says = "the disk is mounted on /data again, with the report"
+hint = "findmnt /data shows nothing is mounted there. Fix fstab's UUID first (next check), then sudo systemctl daemon-reload and sudo mount -a."
 [[exercise.check]]
 vm = "server"
 run = "U=$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1) && test -n \"$U\" && grep -Eq \"^UUID=$U[[:space:]]+/data[[:space:]]\" /etc/fstab && findmnt --verify >/dev/null 2>&1"
 says = "fstab has the right UUID, so it survives the next restart"
+hint = 'sudo blkid /dev/disk/by-id/virtio-spare-part1 shows the real UUID; compare it with grep /data /etc/fstab — one character differs. Fix it with sudoedit /etc/fstab.'
+[[exercise.watch]]
+vm = 'server'
+run = "test -n \"$(blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1 2>/dev/null)\" && ! grep -Eq '^\\S+\\s+/data\\s' /etc/fstab"
+says = "The /data line is gone from fstab. That makes mount -a quiet, but /data won't come back after a restart. Put it back, with the UUID that sudo blkid shows."
+example = "grep -E '\\s/data\\s' /etc/fstab > /root/ll101-data.line && sed -i -E '/\\s\\/data\\s/d' /etc/fstab"
+example_undo = 'cat /root/ll101-data.line >> /etc/fstab && rm /root/ll101-data.line'
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 7, or getting back on track.
 [catchup]

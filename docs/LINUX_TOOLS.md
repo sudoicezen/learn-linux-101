@@ -57,3 +57,24 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
 ## The lab image (Ubuntu 24.04 cloud image, 2026-12-20)
 
 - **vim [v lab]**: the full vim 9.1.0016 (packages vim, vim-runtime, vim-tiny), not only vim-tiny.
+
+## Seen on the lab VMs while writing the hints (2026-12-21, Ubuntu 24.04)
+
+- **sudo 1.9.15 and a broken file in /etc/sudoers.d [v lab]:** sudo keeps working (error recovery: it skips the bad
+  line and prints the syntax error on every run); `visudo -c` exits 1. Older sudo refuses to run at all.
+- **/etc/ssh/sshd_config.d on the cloud image [v lab]:** `50-cloud-init.conf` (PasswordAuthentication yes, from
+  the lab's cloud-init) and `60-cloudimg-settings.conf` (PasswordAuthentication no, from the image). 50 is read
+  first and wins.
+- **systemd start limit [v lab]:** a unit that fails 5 times within 10 s (Restart=on-failure + a bad ExecStart)
+  stops with "Start request repeated too quickly"; `systemctl restart` is refused until `systemctl reset-failed`
+  (or the 10 s window has passed).
+- **`systemctl daemon-reload` keeps NRestarts [v lab]** (Module 4's crash-test check still passed after one).
+- **`findmnt --verify` [v lab]** exits non-zero for an fstab line whose UUID no disk has.
+- **ufw on without an SSH rule [v lab]:** the open session keeps working, new SSH connections time out (the app's
+  checks then get exit 255).
+- **The network card is `enp1s0` [v lab]** on the lab VMs (virtio, q35).
+- **User=nobody in a unit [v lab]:** systemd logs "Special user nobody configured, this is not safe!" on every
+  daemon-reload. (Module 4 teaches User=nobody; see START-HERE.)
+- **vim and undo blocks [v lab]:** keys from `vim -s` (or pasted in one go) form ONE undo block — a single u undoes
+  all of it. Typed with pauses (tmux send-keys, 0.6 s), each change is its own block, as for a person.
+- **sudoedit with EDITOR=vim [v lab]** works for lab (Module 3's motd).

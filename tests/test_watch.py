@@ -1,6 +1,7 @@
 """👀 Watching the lesson: the command-log hook (in a real interactive bash), the hint rules, mistake watchers and
 step hints — shared by the app and the plain-terminal lesson."""
 import os
+import re
 import subprocess
 
 import pytest
@@ -243,6 +244,36 @@ def test_every_module_watch_is_well_formed():
                         assert subprocess.run(["bash", "-n"], input=LL.fill(w[k]), text=True).returncode == 0, where
 
 
+def _lesson_commands(e: dict) -> list[tuple[str, str]]:
+    """(vm, command) for what an exercise tells the learner to type: the steps' lines indented 8 spaces, and the
+    solution. The VM follows the "── On: client" headings (and "# client" lines in the solution)."""
+    out = []
+    for text, cmd_line in ((e.get("steps", ""), lambda ln: re.match(r" {8}\S", ln)),
+                           (e.get("solution", ""), lambda ln: ln.strip() and not ln.lstrip().startswith("#"))):
+        vm = "client" if e.get("where", "").startswith("client") else "server"
+        for ln in text.splitlines():
+            head = re.match(r"\s*(?:── On:|#)\s*(server|client)\b", ln)
+            if head:
+                vm = head.group(1)
+            elif cmd_line(ln):
+                out.append((vm, LL.fill(ln.split(" #")[0].strip())))
+    return out
+
+
+def test_no_typed_rule_fires_on_what_the_lesson_says_to_type():
+    """A typed rule that matches the lesson's own command would scold a learner for doing it right. A failed=true
+    rule may match it when it FAILED (it explains why: sudo swapon /swapfile fails without mkswap), never when it
+    worked."""
+    for m in MODS:
+        for e in m["exercise"]:
+            rules = [w for w in e.get("watch", []) if w.get("typed")]
+            for vm, cmd in _lesson_commands(e) if rules else []:
+                for w in rules:   # typed as lab, like the lesson (a user= rule is for someone else)
+                    for rc in (0,) if w.get("failed") else (0, 1, 2):
+                        hit = LL.typed_hints(entry(cmd, rc), vm, {"watch": [w]})
+                        assert not hit, (m["id"], e["id"], vm, cmd, rc, w["typed"])
+
+
 def test_the_most_useful_hints_win_when_there_are_too_many():
     """Seen on the real VMs (2026-12-20): three typos pushed "needs sudo" and the module's own hint out."""
     e = {"where": "server", "check": [], "watch": [{"typed": r"usermod\s+-G\b", "says": "-G without -a"}]}
@@ -262,3 +293,22 @@ def test_damaged_log_lines_are_skipped_not_fatal():
     """Anyone may write to the log (it's 0622): a garbled line must not hide every other hint."""
     text = "1\tlab\t/\t0\tls\nrubbish\n2\tlab\t/\tx\tcd\n3\tlab\t/\t1\t   \n4\tlab\t/\t-1\tpwd\n\t\t\t\t\n"
     assert [e["cmd"] for e in LL.parse_cmdlog(text)] == ["ls", "pwd"]
+
+
+@pytest.mark.parametrize("states,want", [
+    (None, "The VMs aren't answering. Start: X"),                      # libvirt doesn't answer: the old advice
+    ({"server": "shut off", "client": "running"}, "The server VM isn't running. Start: X"),
+    ({"server": "shut off", "client": "paused"}, "The server and client VMs aren't running. Start: X"),
+    ({"server": "running", "client": "running"}, "The VMs are running, but SSH doesn't answer. Locked out?"),
+])
+def test_not_answering_says_whether_the_vms_are_off_or_locked_out(monkeypatch, states, want):
+    """Seen while writing Module 7's hints: a learner who switches ufw on before allowing SSH was told to "start
+    the VMs" — they were running; the firewall shut the door. Off → start them; running → the exercise's own words."""
+    def virsh(*a, timeout=30):
+        if states is None:
+            return 1, "error: failed to connect to the hypervisor"
+        return 0, states[a[1].removeprefix("ll-")] + "\n"
+    monkeypatch.setattr(LL, "virsh", virsh)
+    assert LL.not_answering({"unreachable": "Locked out?"}, "Start: X") == want
+    if states and set(states.values()) == {"running"}:
+        assert "give it a minute" in LL.not_answering({}, "Start: X")

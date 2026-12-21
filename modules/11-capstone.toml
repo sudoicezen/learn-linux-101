@@ -100,6 +100,13 @@ done = "One script that knows how the server should look. Run it after every cha
 vm = "server"
 run = "f=/home/lab/scripts/healthcheck.sh; test -x $f && test \"$(grep -c '^check ' $f)\" -ge 10 && runuser -u lab -- $f >/dev/null"
 says = "~/scripts/healthcheck.sh checks at least 10 things, and finds no problems"
+hint = 'Every check line starts with  check  (at the start of the line). chmod +x ~/scripts/healthcheck.sh; run it: it must say 0 problem(s) now, before the break-fix.'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/scripts/healthcheck.sh && ! bash -n /home/lab/scripts/healthcheck.sh'
+says = 'healthcheck.sh has a syntax error: bash -n ~/scripts/healthcheck.sh names the line.'
+example = "echo 'if true; then' >> /home/lab/scripts/healthcheck.sh"
+example_undo = "sed -i '$d' /home/lab/scripts/healthcheck.sh"
 
 [[exercise]]
 id = "breakfix"
@@ -177,6 +184,7 @@ server = '''
 rm -f /data/.cache/old-export.bin
 sed -i 's|^ExecStart=/usr/bin/pyhton3 |ExecStart=/usr/bin/python3 |' /etc/systemd/system/lab-app.service
 systemctl daemon-reload
+systemctl reset-failed lab-app   # the typo made it crash 5 times: systemd's start limit
 systemctl restart lab-app
 usermod -aG sudo maria
 ufw allow from {client_ip} to any port 80 proto tcp >/dev/null
@@ -188,30 +196,71 @@ systemctl enable --now lab-backup.timer
 vm = "server"
 run = "test \"$(df --output=pcent /data | tail -n 1 | tr -d ' %')\" -lt 90"
 says = "1. /data has room again"
+hint = 'sudo du -ah /data | sort -h | tail shows the biggest files — hidden ones (a . in front) too. Remove only that one.'
 [[exercise.check]]
 vm = "server"
 run = "systemctl is-active --quiet lab-app && curl -sf --max-time 5 -H 'Host: shop.lab' http://localhost/app/ >/dev/null"
 says = "2. the app runs, and the shop's app page works"
+hint = 'systemctl status lab-app shows why it fails. sudoedit /etc/systemd/system/lab-app.service, then sudo systemctl daemon-reload and sudo systemctl restart lab-app. Start request repeated too quickly? sudo systemctl reset-failed lab-app first.'
 [[exercise.check]]
 vm = "server"
 run = "id -nG maria | grep -qw sudo"
 says = "3. maria may use sudo"
+hint = 'sudo usermod -aG sudo maria  (with -a, or she loses her other groups).'
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://shop.lab | grep -q 'Welcome to the shop'"
 says = "4. the client opens http://shop.lab"
+hint = 'sudo ufw status numbered on the server: the rule for port 80 from the client is missing. sudo ufw allow from {client_ip} to any port 80 proto tcp'
 [[exercise.check]]
 vm = "server"
 run = "curl -sf --max-time 5 -H 'Host: shop.lab' http://localhost/reports/ >/dev/null"
 says = "5. the reports page opens"
+hint = "namei -l /var/www/shop/reports/index.html, then sudo chmod 755 on the folder that's closed."
 [[exercise.check]]
 vm = "server"
 run = "zpool status -x 2>/dev/null | grep -q 'all pools are healthy'"
 says = "6. ZFS is healthy (no ticket for this one)"
+hint = 'zpool status tank shows a disk OFFLINE: sudo zpool online tank virtio-spare4'
 [[exercise.check]]
 vm = "server"
 run = "systemctl is-enabled --quiet lab-backup.timer && systemctl is-active --quiet lab-backup.timer"
 says = "7. the nightly backup is on (no ticket for this one)"
+hint = 'systemctl list-timers --all: sudo systemctl enable --now lab-backup.timer'
+[[exercise.watch]]
+vm = 'server'
+run = 'mountpoint -q /data && ! test -f /data/reports/q4-report.txt'
+says = "/data/reports/q4-report.txt is gone — that was real data; only the big hidden file had to go. Get it back from Module 9's backup: restic restore latest --target ~/restore-restic --include /data/reports, then sudo cp it back into /data/reports."
+example = 'mv /data/reports/q4-report.txt /root/q4-report.txt.away'
+example_undo = 'mv /root/q4-report.txt.away /data/reports/q4-report.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'id -nG maria 2>/dev/null | grep -qw sudo && ! id -nG maria | grep -qw team'
+says = 'maria is in sudo now, but she lost the group team: usermod -G without -a REPLACES all her groups. sudo usermod -aG team maria'
+example = 'gpasswd -d maria team'
+example_undo = 'usermod -aG team maria'
+[[exercise.watch]]
+typed = '\busermod\s+(?!.*-\w*a)(.*\s)?-G\b'
+says = "-G without -a replaces ALL of maria's groups with just this one. Use -aG: sudo usermod -aG sudo maria"
+example = 'sudo usermod -G sudo maria'
+[[exercise.watch]]
+vm = 'server'
+run = "ufw status | grep -q 'Status: inactive' && grep -q -- '--dport 22' /etc/ufw/user.rules"
+says = 'Switching the firewall off makes the shop work, but leaves the whole server open. Switch it on again (sudo ufw enable) and add back only the missing rule for port 80 from the client.'
+example = 'ufw disable'
+example_undo = 'ufw --force enable'
+[[exercise.watch]]
+vm = 'server'
+run = 'find /var/www/shop -perm -o+w | grep -q .'
+says = 'Something in /var/www/shop can be CHANGED by everyone. The web server only needs to read and enter: sudo chmod 755 for folders, 644 for files.'
+example = 'chmod 777 /var/www/shop/reports'
+example_undo = 'chmod 755 /var/www/shop/reports'
+[[exercise.watch]]
+vm = 'server'
+run = 'test "$(systemctl show -p NeedDaemonReload --value lab-app 2>/dev/null)" = yes'
+says = 'lab-app.service changed after systemd read it: sudo systemctl daemon-reload, then sudo systemctl restart lab-app'
+example = "echo '# changed' >> /etc/systemd/system/lab-app.service"
+example_undo = "sed -i '/^# changed$/d' /etc/systemd/system/lab-app.service && systemctl daemon-reload"
 
 # Sets the VMs up as if this module was done.
 [catchup]
@@ -248,6 +297,7 @@ chmod 755 $S/healthcheck.sh; chown -R lab:lab $S
 rm -f /data/.cache/old-export.bin
 sed -i 's|^ExecStart=/usr/bin/pyhton3 |ExecStart=/usr/bin/python3 |' /etc/systemd/system/lab-app.service
 systemctl daemon-reload
+systemctl reset-failed lab-app
 systemctl restart lab-app
 usermod -aG sudo maria
 ufw allow from {client_ip} to any port 80 proto tcp >/dev/null

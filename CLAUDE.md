@@ -55,6 +55,8 @@ writes, no shell injection, threads only through call_from_thread — and Python
 - 👀 Hints (2026.12.20.2): `src/lib/05w_watch.py` (`LessonWatch`), used by the lesson page and the CLI. Mistake
   watchers + typed rules (`[[exercise.watch]]`), the command log (`/etc/profile.d/ll101-watch.sh` → `/var/log/ll101/
   commands.log`, installed over SSH when a lesson starts), step hints (`hint` on a check). Format: modules/README.md.
+  Every module has them (2026.12.21.1). An exercise that can shut SSH out has `unreachable`, shown by
+  `not_answering()` when the VMs run but don't answer.
 - **Test bed (2026-12-20):** the owner's laptop at 192.168.1.104 (ssh, no password-free sudo). The repo is synced to
   `~/ll101-testbed` there; lab folders made by libvirt storage pools. Save point `fresh` on both VMs = just built.
   Claude runs the lab and the modules there; records go in `docs/LAB-RUNS.md`.
@@ -75,6 +77,8 @@ writes, no shell injection, threads only through call_from_thread — and Python
 - `tools/check_the_checks.py`: on freshly built lab VMs (the owner runs it), every module's checks must fail before,
   pass after the catch-up (run twice), and the break-fix check must fail after `break`, pass after `undo`. Run it
   after changing a module; its log ends `checked app <sha16> …`.
+- `tools/module3_keys.py`: types Module 3's own keys into vim on ll-server (tmux, with pauses) and runs its checks
+  — proves the lesson, not only the checks. Test bed only.
 - GitHub Actions: build --check, compile, tests.
 
 ## Modules — each 1–2 hours, each builds on the one before
@@ -126,10 +130,10 @@ be started directly. Test new checks against real Linux where possible.
 
 ## Not yet verified on real VMs
 
-Verified on the test bed 2026-12-20 (docs/LAB-RUNS.md): building the VMs (Ubuntu 24.04), save points (create),
-Module 1 with its watchers, the command log, rebuilding a VM. Still not: Modules 2–11, Module 3's questions (is vim
-on the cloud images? the swap break-fix as root via runuser), the server's extra disks, going back to a save point,
-and the non-Ubuntu images with the lab's cloud-init. Claude runs these on the test bed, module by module.
+Verified on the test bed (Ubuntu 24.04, docs/LAB-RUNS.md): building the VMs, save points (create and go back),
+the server's extra disks, every module's checks, catch-ups, break-fixes and run watchers (tools/check_the_checks.py),
+the command log, the locked-out message, Module 3 with the lesson's own vim keys. Still not: the lesson TEXT step by
+step as a learner (Modules 1, 2, 4–11), and the non-Ubuntu images with the lab's cloud-init. Claude runs these on the test bed.
 
 ## Rules the owner set (copied from backupmanager 2026-12-12 — keep them)
 

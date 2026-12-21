@@ -1052,6 +1052,7 @@ server = "chgrp team /srv/team && chmod 2770 /srv/team"
 vm = "server"
 run = "sudo -u sam test -w /srv/team && sudo -u maria test -r /srv/team/plan.txt && test \"$(stat -c '%G' /srv/team)\" = team"
 says = "maria and sam can use /srv/team again"
+hint = "ls -ld /srv/team shows its group: it should be team. sudo chgrp team /srv/team (the setgid bit, the s in drwxrws---, stays)."
 
 [[exercise.watch]]
 typed = '\bchmod\s+(-R\s+)?0?[0-7]?777\b'

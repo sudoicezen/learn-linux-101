@@ -237,3 +237,25 @@ def step_hint(e: dict, results: list[tuple[bool, str]], seconds_open: float) -> 
                 return fill(c["hint"])
             return None
     return None
+
+
+START_VMS_HOW = "Start the lab's VMs: 🖥 Lab VMs › ▶▶ Start both."
+START_VMS = "The VMs aren't answering. " + START_VMS_HOW
+
+
+def not_answering(e: dict, start: str) -> str:
+    """What to say when the checks can't reach a VM. Off → how to start it (start: the app's or the CLI's way).
+    Running but silent → the learner may have locked SSH out (a firewall, sshd's settings): the exercise's own
+    `unreachable` text says how to get back in. libvirt not answering → the old advice."""
+    states = {}
+    for vm in VMS:
+        rc, out = virsh("domstate", dom(vm), timeout=15)
+        if rc != 0:
+            return f"The VMs aren't answering. {start}"
+        states[vm] = out.strip().splitlines()[0] if out.strip() else ""
+    off = [vm for vm, s in states.items() if s != "running"]
+    if off:
+        return f"The {' and '.join(off)} VM{'s' if len(off) > 1 else ''} isn't running. {start}".replace(
+            "VMs isn't", "VMs aren't")
+    return "The VMs are running, but SSH doesn't answer. " + (fill(e["unreachable"]) if e.get("unreachable") else
+                                                              "If one is restarting, give it a minute.")

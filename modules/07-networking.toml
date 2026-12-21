@@ -76,6 +76,13 @@ done = "ip -br a for addresses, ip route for routes, ping to test, tracepath to 
 vm = "server"
 run = "grep -q '^default via' /home/lab/practice/routes.txt"
 says = "~/practice/routes.txt has the default route"
+hint = 'In ~/practice: ip route > routes.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/routes.txt && ! test -f /home/lab/practice/routes.txt'
+says = 'routes.txt is in /home/lab, not in ~/practice. Move it: mv ~/routes.txt ~/practice/'
+example = 'mv /home/lab/practice/routes.txt /home/lab/routes.txt'
+example_undo = 'mv /home/lab/routes.txt /home/lab/practice/routes.txt'
 
 [[exercise]]
 id = "names"
@@ -149,14 +156,35 @@ done = "Names come from DNS in a real network; /etc/hosts is the local exception
 vm = "server"
 run = "getent hosts www | grep -q '^{server_ip} '"
 says = "the server knows www"
+hint = 'sudoedit /etc/hosts on the server: the line {server_ip} server becomes {server_ip} server www'
 [[exercise.check]]
 vm = "client"
 run = "getent hosts www | grep -q '^{server_ip} '"
 says = "the client knows www"
+hint = 'The same on the CLIENT: sudoedit /etc/hosts, {server_ip} server www'
+[[exercise.watch]]
+vm = 'server'
+run = "getent hosts www | grep -qv '^{server_ip} '"
+says = "On the server, www points to another address, not the server's ({server_ip}). In /etc/hosts the name goes on the SERVER's line:  {server_ip} server www"
+example = "sed -i 's/^{server_ip} server www$/{server_ip} server/' /etc/hosts && echo '{client_ip} www' >> /etc/hosts"
+example_undo = "sed -i '/^{client_ip} www$/d' /etc/hosts && sed -i 's/^{server_ip} server$/{server_ip} server www/' /etc/hosts"
+[[exercise.watch]]
+vm = 'client'
+run = "getent hosts www | grep -qv '^{server_ip} '"
+says = "On the client, www points to another address, not the server's ({server_ip}). In /etc/hosts the name goes on the SERVER's line:  {server_ip} server www"
+example = "sed -i 's/^{server_ip} server www$/{server_ip} server/' /etc/hosts && echo '{client_ip} www' >> /etc/hosts"
+example_undo = "sed -i '/^{client_ip} www$/d' /etc/hosts && sed -i 's/^{server_ip} server$/{server_ip} server www/' /etc/hosts"
+[[exercise.watch]]
+vm = 'server'
+run = 'test "$(hostname)" != server'
+says = "The server's name changed. This lesson only ADDS the name www in /etc/hosts: the lab finds the machine as server. Put it back: sudo hostnamectl set-hostname server"
+example = 'hostnamectl set-hostname www'
+example_undo = 'hostnamectl set-hostname server'
 
 [[exercise]]
 id = "dns"
 title = "DNS servers, set safely with netplan"
+unreachable = "netplan try puts the old settings back by itself after 120 seconds if you don't press Enter: wait two minutes. Pressed Enter? Fix 60-dns.yaml from the server's own screen (📺 Screen on the Lab VMs page, or virt-viewer -c qemu:///system ll-server): log in there as lab, password {password}, then sudo netplan apply."
 where = "server"
 intro = '''
 To look up names it doesn't have in /etc/hosts (like ubuntu.com), a machine asks DNS SERVERS. Which ones it asks
@@ -246,6 +274,19 @@ done = "DNS servers are a network setting; on Ubuntu that's netplan, and netplan
 vm = "server"
 run = "resolvectl dns | grep -q 1.1.1.1 && test \"$(stat -c %a /etc/netplan/60-dns.yaml)\" = 600"
 says = "it uses 1.1.1.1 for DNS, from a private netplan file"
+hint = "sudoedit /etc/netplan/60-dns.yaml exactly like the lesson (two spaces per level, your card's name from ip -br a), sudo chmod 600 it, then sudo netplan try and Enter."
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /etc/netplan/60-dns.yaml && test "$(stat -c %a /etc/netplan/60-dns.yaml)" != 600'
+says = '60-dns.yaml can be read by everyone; netplan warns about it (the files can hold Wi-Fi passwords). sudo chmod 600 /etc/netplan/60-dns.yaml'
+example = 'chmod 644 /etc/netplan/60-dns.yaml'
+example_undo = 'chmod 600 /etc/netplan/60-dns.yaml'
+[[exercise.watch]]
+vm = 'server'
+run = "test -f /etc/netplan/60-dns.yaml && for n in $(grep -oE '^    [A-Za-z0-9_.-]+:' /etc/netplan/60-dns.yaml | tr -d ' :'); do ip link show \"$n\" >/dev/null 2>&1 || exit 0; done; exit 1"
+says = "60-dns.yaml names a network card this server doesn't have, so netplan ignores it. ip -br a lists the cards: use that name (enp1s0 here) in place of the one in the file."
+example = "sed -i 's/^    enp1s0:/    eth0:/' /etc/netplan/60-dns.yaml"
+example_undo = "sed -i 's/^    eth0:/    enp1s0:/' /etc/netplan/60-dns.yaml"
 
 [[exercise]]
 id = "ports"
@@ -304,10 +345,24 @@ done = "ss -tlnp shows who listens where; 127.0.0.1 = this machine only. nc -zv 
 vm = "server"
 run = "grep -q ':80 ' /home/lab/practice/listening.txt && grep -q '127.0.0.1:8000' /home/lab/practice/listening.txt"
 says = "~/practice/listening.txt shows port 80 and the app on 127.0.0.1:8000"
+hint = 'In ~/practice: sudo ss -tlnp > listening.txt'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -q ':http ' /home/lab/practice/listening.txt"
+says = 'listening.txt shows names (:http) instead of port numbers: add -n.  sudo ss -tlnp > listening.txt'
+example = 'ss -tlp > /home/lab/practice/listening.txt'
+example_undo = 'ss -tlnp > /home/lab/practice/listening.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/listening.txt && ! test -f /home/lab/practice/listening.txt'
+says = 'listening.txt is in /home/lab, not in ~/practice. Move it: mv ~/listening.txt ~/practice/'
+example = 'mv /home/lab/practice/listening.txt /home/lab/listening.txt'
+example_undo = 'mv /home/lab/listening.txt /home/lab/practice/listening.txt'
 
 [[exercise]]
 id = "firewall"
 title = "A basic firewall"
+unreachable = "The firewall may be on without a rule for SSH. A terminal that was already logged in still works: sudo ufw allow OpenSSH there. None open? Use the server's own screen (📺 Screen on the Lab VMs page, or virt-viewer -c qemu:///system ll-server): log in there as lab, password {password}, and run sudo ufw allow OpenSSH."
 where = "client, then server, then client"
 intro = '''
 A FIREWALL decides which network connections may come in. The usual rule: block everything coming in, then open
@@ -392,14 +447,23 @@ done = "Block by default, allow what's needed, as narrowly as you can — and SS
 vm = "server"
 run = "ufw status | grep -q 'Status: active' && ufw status | grep -qi openssh"
 says = "the firewall is on, SSH is allowed"
+hint = 'sudo ufw allow OpenSSH FIRST, then sudo ufw enable.'
 [[exercise.check]]
 vm = "server"
 run = "ufw status | grep -E '^80/tcp' | grep -q '{client_ip}'"
 says = "port 80 is open to the client only"
+hint = 'sudo ufw allow from {client_ip} to any port 80 proto tcp'
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client reaches the web page through the firewall"
+hint = 'From the client: curl http://server. Nothing? sudo ufw status numbered on the server.'
+[[exercise.watch]]
+vm = 'server'
+run = "ufw status | grep -Eq '^80(/tcp)?\\s+ALLOW( IN)?\\s+Anywhere'"
+says = 'Port 80 is open to EVERYONE; this exercise opens it to the client only. sudo ufw status numbered, then sudo ufw delete N for the 80 … Anywhere rule (and its (v6) twin).'
+example = 'ufw allow 80/tcp'
+example_undo = 'ufw delete allow 80/tcp'
 
 [[exercise]]
 id = "ladder"
@@ -472,6 +536,13 @@ done = "Name, reach, port, listen, firewall, service — the first rung that fai
 vm = "server"
 run = "grep -q '127.0.0.1' /home/lab/practice/ladder.txt && grep -q 8000 /home/lab/practice/ladder.txt"
 says = "~/practice/ladder.txt has your finding"
+hint = 'In ~/practice: echo "port 8000: the app listens on 127.0.0.1 only, and the firewall has no rule for it" > ladder.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/ladder.txt && ! test -f /home/lab/practice/ladder.txt'
+says = 'ladder.txt is in /home/lab, not in ~/practice. Move it: mv ~/ladder.txt ~/practice/'
+example = 'mv /home/lab/practice/ladder.txt /home/lab/ladder.txt'
+example_undo = 'mv /home/lab/ladder.txt /home/lab/practice/ladder.txt'
 
 [[exercise]]
 id = "breakfix"
@@ -528,14 +599,23 @@ sed -i 's/^192.168.124.99\([[:space:]]\+server\)/{server_ip}\1/' /etc/hosts
 vm = "client"
 run = "getent hosts server | grep -q '^{server_ip} '"
 says = "the client finds the server's right address"
+hint = 'On the client: getent hosts server. Wrong address? sudoedit /etc/hosts — the server is {server_ip}.'
 [[exercise.check]]
 vm = "server"
 run = "ufw status | grep -q 'Status: active' && ! ufw status | grep -i deny | grep -q '{client_ip}'"
 says = "the firewall is on, and no rule blocks the client"
+hint = 'sudo ufw status numbered: rules are read top to bottom. sudo ufw delete N removes the DENY one. Keep the firewall on.'
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client sees the welcome page"
+hint = 'When both are fixed: curl http://server from the client.'
+[[exercise.watch]]
+vm = 'server'
+run = "ufw status | grep -q 'Status: inactive' && grep -q -- '--dport 22' /etc/ufw/user.rules"
+says = 'Switching the firewall off makes the page work, but leaves the server open. Switch it on again (sudo ufw enable) and delete only the rule that DENIES the client.'
+example = 'ufw disable'
+example_undo = 'ufw --force enable'
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 8, or getting back on track.
 [catchup]

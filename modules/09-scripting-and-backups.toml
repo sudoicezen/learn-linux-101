@@ -85,6 +85,18 @@ done = "#!/bin/bash on line 1, chmod +x, $1 for the first argument, ${1:-default
 vm = "server"
 run = "f=/home/lab/scripts/hello.sh; head -1 $f | grep -q '^#!/bin/bash' && test -x $f && runuser -u lab -- $f maria | grep -q 'Hello, maria' && runuser -u lab -- $f | grep -q 'Hello, world'"
 says = "~/scripts/hello.sh greets maria — or the world"
+hint = '~/scripts/hello.sh: #!/bin/bash as the very first line, name=${1:-world}, echo "Hello, $name!" — then chmod +x ~/scripts/hello.sh'
+[[exercise.watch]]
+vm = 'server'
+run = "f=/home/lab/scripts/hello.sh; test -s $f && ! head -1 $f | grep -q '^#!'"
+says = 'hello.sh must start with #!/bin/bash on the very FIRST line — nothing above it, not even an empty line.'
+example = "sed -i '1i\\\\' /home/lab/scripts/hello.sh"
+example_undo = "sed -i '1d' /home/lab/scripts/hello.sh"
+[[exercise.watch]]
+typed = '^\s*(hello|checkdisk|backup|oops)\.sh\b'
+failed = true
+says = "The shell looks for commands only in the PATH folders, not in the folder you're in. Give the path: ~/scripts/hello.sh  (or ./hello.sh when you're in ~/scripts)."
+example = 'hello.sh maria'
 
 [[exercise]]
 id = "decisions"
@@ -182,6 +194,18 @@ done = "if [ … ]; then … else … fi decides, for x in …; do … done repe
 vm = "server"
 run = "f=/home/lab/scripts/checkdisk.sh; test -x $f && runuser -u lab -- $f 99 >/dev/null && ! runuser -u lab -- $f 1 >/dev/null && runuser -u lab -- $f 1 | grep -q WARNING"
 says = "checkdisk.sh exits 0 under the limit, 1 and WARNING over it"
+hint = 'Copy ~/scripts/checkdisk.sh exactly as in the lesson (spaces inside [ ] matter), chmod +x it, then ~/scripts/checkdisk.sh 1; echo $?'
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/scripts/checkdisk.sh; test -f $f && ! bash -n $f'
+says = 'checkdisk.sh has a syntax error: bash -n ~/scripts/checkdisk.sh names the line. Spaces inside [ ] matter:  [ "$used" -ge "$limit" ] , and every if needs its fi.'
+example = "echo 'if [ 1 -eq 1 ]; then' >> /home/lab/scripts/checkdisk.sh"
+example_undo = "sed -i '$d' /home/lab/scripts/checkdisk.sh"
+[[exercise.watch]]
+typed = '^\s*(hello|checkdisk|backup|oops)\.sh\b'
+failed = true
+says = "The shell looks for commands only in the PATH folders, not in the folder you're in. Give the path: ~/scripts/hello.sh  (or ./hello.sh when you're in ~/scripts)."
+example = 'hello.sh maria'
 
 [[exercise]]
 id = "safe-scripts"
@@ -259,6 +283,13 @@ done = "set -euo pipefail at the top of every script, shellcheck before you trus
 vm = "server"
 run = "f=/home/lab/scripts/checkdisk.sh; grep -q '^set -euo pipefail' $f && grep -q 'logger' $f && shellcheck $f >/dev/null && runuser -u lab -- $f 99 >/dev/null"
 says = "checkdisk.sh has set -euo pipefail and logger, and shellcheck is happy"
+hint = 'Add set -euo pipefail below the #! line and the logger -t checkdisk line next to the WARNING echo. shellcheck ~/scripts/checkdisk.sh must print nothing.'
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/scripts/checkdisk.sh; test -f $f && ! bash -n $f'
+says = 'checkdisk.sh has a syntax error: bash -n ~/scripts/checkdisk.sh names the line. Spaces inside [ ] matter:  [ "$used" -ge "$limit" ] , and every if needs its fi.'
+example = "echo 'if [ 1 -eq 1 ]; then' >> /home/lab/scripts/checkdisk.sh"
+example_undo = "sed -i '$d' /home/lab/scripts/checkdisk.sh"
 
 [[exercise]]
 id = "rsync"
@@ -327,10 +358,27 @@ done = "3-2-1: three copies, two kinds of storage, one elsewhere. rsync -a SRC/ 
 vm = "server"
 run = "runuser -u lab -- ssh -o BatchMode=yes -o ConnectTimeout=5 lab@client true"
 says = "lab on the server logs in to the client with a key"
+hint = 'On the SERVER as lab: ssh-keygen -t ed25519, then ssh-copy-id lab@client'
 [[exercise.check]]
 vm = "client"
 run = "test -f /home/lab/backups/practice/notes.txt"
 says = "the client holds a copy of ~/practice"
+hint = 'rsync -av ~/practice/ lab@client:backups/practice/  (mind the / after practice).'
+[[exercise.watch]]
+vm = 'client'
+run = 'test -d /home/lab/backups/practice/practice'
+says = "On the client there's backups/practice/practice: without the / after ~/practice, rsync copies the FOLDER into the target. On the client: rm -r ~/backups/practice/practice. Then rsync -av ~/practice/ lab@client:backups/practice/"
+example = 'mkdir -p /home/lab/backups/practice/practice'
+example_undo = 'rmdir /home/lab/backups/practice/practice'
+[[exercise.watch]]
+vm = 'server'
+typed = '^\s*sudo\s+ssh-(keygen|copy-id)\b'
+says = "Not with sudo: that makes (or copies) root's key, not lab's. Run it as lab."
+example = 'sudo ssh-copy-id lab@client'
+[[exercise.watch]]
+typed = '\brsync\b(?=.*\s--delete\b)(?!.*(\s--dry-run\b|\s-[a-zA-Z]*n[a-zA-Z]*\s))'
+says = "--delete removes files on the other side that aren't here any more. Look first with --dry-run."
+example = 'rsync -av --delete ~/practice/ lab@client:backups/practice/'
 
 [[exercise]]
 id = "restic"
@@ -419,10 +467,28 @@ done = "restic init once, restic backup every time, restic snapshots for the his
 vm = "client"
 run = "test -f /home/lab/restic-repo/config"
 says = "the restic repository is on the client"
+hint = 'export RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo and RESTIC_PASSWORD_FILE=~/.config/restic/password, then restic init'
 [[exercise.check]]
 vm = "server"
 run = "test \"$(stat -c %a /home/lab/.config/restic/password)\" = 600 && test -f /home/lab/restore-restic/home/lab/practice/notes.txt"
 says = "the password file is private, and notes.txt was restored"
+hint = 'chmod 600 ~/.config/restic/password; restic restore latest --target ~/restore-restic --include /home/lab/practice/notes.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/.config/restic/password && test "$(stat -c %a /home/lab/.config/restic/password)" != 600'
+says = "restic's password file can be read by others — and it's the only key to your backups. chmod 600 ~/.config/restic/password"
+example = 'chmod 644 /home/lab/.config/restic/password'
+example_undo = 'chmod 600 /home/lab/.config/restic/password'
+[[exercise.watch]]
+typed = '^\s*restic\b'
+user = 'lab'
+failed = true
+says = 'restic failed. Did you export RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE in THIS terminal? echo $RESTIC_REPOSITORY shows it (a new window starts without them).'
+example = 'restic init'
+[[exercise.watch]]
+typed = '^\s*sudo\s+(-E\s+)?restic\b'
+says = "Not with sudo: restic logs in to the client with lab's ssh key, and sudo leaves your exported settings behind."
+example = 'sudo restic init'
 
 [[exercise]]
 id = "zfs-send"
@@ -501,6 +567,23 @@ done = "zfs send | ssh … zfs receive copies a snapshot to another machine; -i 
 vm = "client"
 run = "zfs list -H -t snapshot backup/projects@send2 >/dev/null 2>&1 && grep -q 'version 2' /backup/projects/plan.txt"
 says = "the client's backup/projects has snapshot send2 and version 2 of plan.txt"
+hint = 'Client: sudo zpool create backup /dev/disk/by-id/virtio-spare. Server: snapshot @send1 and send it, then version 2, @send2, and send -i @send1 … | ssh lab@client sudo zfs receive -F backup/projects'
+[[exercise.watch]]
+vm = 'client'
+typed = '\bzpool\s+create\b.*\s/dev/[vs]da\b'
+says = "STOP: /dev/vda is the client's SYSTEM disk. The pool goes on /dev/disk/by-id/virtio-spare."
+example = 'sudo zpool create backup /dev/vda'
+[[exercise.watch]]
+vm = 'server'
+typed = '\|\s*ssh\s+\S+\s+zfs\s+receive\b'
+says = 'zfs receive needs root on the client too: … | ssh lab@client sudo zfs receive backup/projects'
+example = 'sudo zfs send tank/projects@send1 | ssh lab@client zfs receive backup/projects'
+[[exercise.watch]]
+vm = 'server'
+typed = '\bzfs\s+send\s+-i\b.*\bzfs\s+receive\s+(?!.*\s?-F\b)'
+failed = true
+says = 'The copy on the client changed since send1 (even mounting it can): receive -F rolls it back first.  … | ssh lab@client sudo zfs receive -F backup/projects'
+example = 'sudo zfs send -i @send1 tank/projects@send2 | ssh lab@client sudo zfs receive backup/projects'
 
 [[exercise]]
 id = "scheduled"
@@ -613,6 +696,25 @@ done = "Script it, run it by hand, then let a timer run it as the right user —
 vm = "server"
 run = "systemctl is-enabled --quiet lab-backup.timer && test \"$(systemctl show -p ExecMainStartTimestampMonotonic --value lab-backup.service)\" != 0 && test \"$(systemctl show -p User --value lab-backup.service)\" = lab && test \"$(systemctl show -p Result --value lab-backup.service)\" = success && test -f /home/lab/backups/last-success"
 says = "lab-backup.timer is on, and the backup service has run successfully as lab"
+hint = '~/scripts/backup.sh executable; lab-backup.service with User=lab; sudo systemctl daemon-reload; sudo systemctl enable --now lab-backup.timer; sudo systemctl start lab-backup.service once.'
+[[exercise.watch]]
+vm = 'server'
+run = "test -f /etc/systemd/system/lab-backup.service && ! grep -q '^User=lab' /etc/systemd/system/lab-backup.service"
+says = "lab-backup.service has no User=lab, so it runs as ROOT — and root has neither the restic settings nor lab's ssh key. Add User=lab under [Service], then sudo systemctl daemon-reload."
+example = "sed -i '/^User=lab/d' /etc/systemd/system/lab-backup.service"
+example_undo = "sed -i '/^\\[Service\\]/a User=lab' /etc/systemd/system/lab-backup.service && systemctl daemon-reload"
+[[exercise.watch]]
+vm = 'server'
+run = 'test "$(systemctl show -p ExecMainStatus --value lab-backup.service)" = 203'
+says = "systemd couldn't START backup.sh (status 203/EXEC): it must be executable (chmod +x ~/scripts/backup.sh) and begin with #!/bin/bash."
+example = 'chmod -x /home/lab/scripts/backup.sh && (systemctl start lab-backup.service || true)'
+example_undo = 'chmod +x /home/lab/scripts/backup.sh && systemctl start lab-backup.service'
+[[exercise.watch]]
+vm = 'server'
+run = 'for u in lab-backup.timer lab-backup.service; do test "$(systemctl show -p NeedDaemonReload --value $u 2>/dev/null)" = yes && exit 0; done; exit 1'
+says = 'A lab-backup file changed after systemd read it. sudo systemctl daemon-reload'
+example = "echo '# changed' >> /etc/systemd/system/lab-backup.timer"
+example_undo = "sed -i '/^# changed$/d' /etc/systemd/system/lab-backup.timer && systemctl daemon-reload"
 
 [[exercise]]
 id = "breakfix"
@@ -671,10 +773,22 @@ systemctl start lab-backup.service
 vm = "server"
 run = "test -f /home/lab/.config/restic/password && test \"$(systemctl show -p Result --value lab-backup.service)\" = success"
 says = "the backup service ran successfully"
+hint = "sudo journalctl -u lab-backup.service -n 30 says which file restic can't read. Put it back under its old name."
 [[exercise.check]]
 vm = "server"
 run = "test /home/lab/backups/last-success -nt /var/tmp/ll101-backup-broken"
 says = "a backup finished after the problem started"
+hint = 'When the file is back: sudo systemctl start lab-backup.service, then ls -l ~/backups/last-success'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/.config/restic/password.old && test -f /home/lab/.config/restic/password && ! cmp -s /home/lab/.config/restic/password /home/lab/.config/restic/password.old'
+says = "There's a NEW password file, but the repository was made with the old one (password.old) — it's the only key that opens it. mv ~/.config/restic/password.old ~/.config/restic/password"
+example = 'cp -p /home/lab/.config/restic/password /home/lab/.config/restic/password.old && echo different > /home/lab/.config/restic/password'
+example_undo = 'mv /home/lab/.config/restic/password.old /home/lab/.config/restic/password'
+[[exercise.watch]]
+typed = '^\s*restic\s+init\b'
+says = "Not init: that would make a NEW, empty repository. Last week's backups are in the old one — they need the old password file back."
+example = 'restic init'
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 10, or getting back on track.
 # The client goes first: it needs its ZFS pool before the server sends to it.

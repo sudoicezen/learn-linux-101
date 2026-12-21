@@ -4,6 +4,18 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
+## 2026-12-21 — When the VMs don't answer, say whether they're off or locked out
+- **Seen while writing Module 7's hints:** a learner who switches ufw on before allowing SSH can't be reached by
+  the checks, and the lesson told them to "start the VMs" — they were running. Same for a broken sshd (Module 5)
+  and netplan (Module 7).
+- **Chosen:** `not_answering(e, start)` (src/lib/05w_watch.py, app + CLI) asks libvirt for each VM's state: off →
+  how to start it; running → "SSH doesn't answer" plus the exercise's own `unreachable` text (how to get back in:
+  the window still open, or the VM's own screen). libvirt not answering → the old advice. An app change under the
+  feature freeze because it makes three modules' worst mistake recoverable.
+- **Every module has hints now** (Modules 2–11 added 2026-12-21): a hint on every check, 7–25 watchers per module,
+  each run watcher proven on the VMs. Rules: watch for clearly WRONG states (a file in the wrong folder, 777, the
+  system disk), not for "not done yet"; a typed rule never fires on the lesson's own command (tested).
+
 ## 2026-12-20 — Save points: eject the first-boot disc (both in lab-up.sh and before each save point)
 - **Chosen:** eject in lab-up.sh when a VM is ready (new labs), AND in the app before every save point (labs built
   before: no rebuild needed). A failed revert starts a VM that was running and explains a missing-file error.

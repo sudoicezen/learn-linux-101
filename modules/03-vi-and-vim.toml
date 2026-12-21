@@ -104,6 +104,13 @@ done = "Esc → normal mode; i, a, A, o, O → insert mode; : → a command. u u
 vm = "server"
 run = "f=/home/lab/vim-lab/first.txt; test \"$(grep -c . $f)\" -eq 3 && grep -qi '^ *normal mode' $f && grep -qi '^ *insert mode' $f && grep -qi '^ *command-line mode' $f"
 says = "~/vim-lab/first.txt holds your three lines"
+hint = 'vim first.txt (in ~/vim-lab), i, type the three lines, Esc, :wq. Extra lines? Go onto one and press dd.'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -qE ':(wq|q!|x)\\s*$' /home/lab/vim-lab/first.txt"
+says = 'first.txt has :wq (or :q!) written IN it: you typed it while still in INSERT mode. Press Esc first (-- INSERT -- disappears), then type :wq. To fix: open the file, go to that line, dd deletes it (or x deletes single letters), then Esc :wq'
+example = "echo ':wq' >> /home/lab/vim-lab/first.txt"
+example_undo = "sed -i '/^:wq$/d' /home/lab/vim-lab/first.txt"
 
 [[exercise]]
 id = "moving"
@@ -167,6 +174,23 @@ done = "w b e by word, 0 $ in a line, gg G :N through the file — and A to type
 vm = "server"
 run = "f=/home/lab/vim-lab/passwd; o=/etc/passwd; n=$(wc -l < $o); sed -n 1p $f | grep -q '# *first *$' && sed -n 10p $f | grep -q '# *ten *$' && sed -n ${n}p $f | grep -q '# *last *$' && test $(wc -l < $f) -eq $n && diff <(sed -E 's/ *# *(first|ten|last) *$//' $f) $o >/dev/null"
 says = "~/vim-lab/passwd has # first, # ten and # last in the right places"
+hint = 'gg goes to line 1, :10 to line 10, G to the last; A types at the END of the line. Made a mess? cp /etc/passwd ~/vim-lab/passwd and start again.'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -qE ':(wq|q!|x)\\s*$' /home/lab/vim-lab/passwd"
+says = 'passwd has :wq (or :q!) written IN it: you typed it while still in INSERT mode. Press Esc first (-- INSERT -- disappears), then type :wq. To fix: open the file, go to that line, dd deletes it (or x deletes single letters), then Esc :wq'
+example = "echo ':wq' >> /home/lab/vim-lab/passwd"
+example_undo = "sed -i '/^:wq$/d' /home/lab/vim-lab/passwd"
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/vim-lab/passwd; test -f $f && test $(wc -l < $f) -ne $(wc -l < /etc/passwd)'
+says = "~/vim-lab/passwd has a different number of lines than /etc/passwd: o (or O) opens a NEW line, A adds to the end of the line you're on. u undoes; or start again: cp /etc/passwd ~/vim-lab/passwd"
+example = "echo '# ten' >> /home/lab/vim-lab/passwd"
+example_undo = "sed -i '$d' /home/lab/vim-lab/passwd"
+[[exercise.watch]]
+typed = '^\s*(vim?|view|nano)\s+/etc/passwd\s*$'
+says = "That's the REAL /etc/passwd. This exercise changes the COPY in ~/vim-lab: leave with Esc :q! (nothing changed), then  cd ~/vim-lab  and  vim passwd"
+example = 'vim /etc/passwd'
 
 [[exercise]]
 id = "changing"
@@ -230,6 +254,17 @@ done = "d delete, y yank, c change, p paste — plus a move (w, $) or doubled fo
 vm = "server"
 run = "diff <( { sed '1,3d' /etc/passwd | sed '1s/^[^:]*/changed/'; sed -n 4p /etc/passwd; } ) /home/lab/vim-lab/passwd2 >/dev/null"
 says = "~/vim-lab/passwd2: 3 lines gone, one copied to the end, the first word changed"
+hint = 'gg 3dd, then yy G p, then gg cw changed Esc, then :wq. Made a mess? cp /etc/passwd ~/vim-lab/passwd2'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -qE ':(wq|q!|x)\\s*$' /home/lab/vim-lab/passwd2"
+says = 'passwd2 has :wq (or :q!) written IN it: you typed it while still in INSERT mode. Press Esc first (-- INSERT -- disappears), then type :wq. To fix: open the file, go to that line, dd deletes it (or x deletes single letters), then Esc :wq'
+example = "echo ':wq' >> /home/lab/vim-lab/passwd2"
+example_undo = "sed -i '/^:wq$/d' /home/lab/vim-lab/passwd2"
+[[exercise.watch]]
+typed = '^\s*(vim?|view|nano)\s+/etc/passwd\s*$'
+says = "That's the REAL /etc/passwd. This exercise changes the COPY in ~/vim-lab: leave with Esc :q! (nothing changed), then  cd ~/vim-lab  and  vim passwd2"
+example = 'vim /etc/passwd'
 
 [[exercise]]
 id = "search"
@@ -296,6 +331,23 @@ done = "/word and n to find, :%s/old/new/g to replace everywhere (c to confirm),
 vm = "server"
 run = "diff <(sed -E 's/80/8080/g; s/server_name _/server_name lab.example/g; /^[[:space:]]*#/d' /etc/nginx/sites-available/default) /home/lab/vim-lab/site.conf >/dev/null"
 says = "~/vim-lab/site.conf: port 8080, server_name lab.example, no comment lines"
+hint = ':%s/80/8080/g  then  :%s/server_name _/server_name lab.example/gc  then  :g/^\s*#/d  and :wq. Made a mess? cp /etc/nginx/sites-available/default ~/vim-lab/site.conf'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -qE ':(wq|q!|x)\\s*$' /home/lab/vim-lab/site.conf"
+says = 'site.conf has :wq (or :q!) written IN it: you typed it while still in INSERT mode. Press Esc first (-- INSERT -- disappears), then type :wq. To fix: open the file, go to that line, dd deletes it (or x deletes single letters), then Esc :wq'
+example = "echo ':wq' >> /home/lab/vim-lab/site.conf"
+example_undo = "sed -i '/^:wq$/d' /home/lab/vim-lab/site.conf"
+[[exercise.watch]]
+vm = 'server'
+run = 'grep -q 808080 /home/lab/vim-lab/site.conf'
+says = 'site.conf has 808080: the replace ran twice. u undoes the last change; or start again: cp /etc/nginx/sites-available/default ~/vim-lab/site.conf'
+example = "sed -i '0,/8080/s/8080/808080/' /home/lab/vim-lab/site.conf"
+example_undo = "sed -i 's/808080/8080/g' /home/lab/vim-lab/site.conf"
+[[exercise.watch]]
+typed = '^\s*(vim?|view|nano)\s+/etc/nginx/sites-available/default\s*$'
+says = "That's the REAL /etc/nginx/sites-available/default. This exercise changes the COPY in ~/vim-lab: leave with Esc :q! (nothing changed), then  cd ~/vim-lab  and  vim site.conf"
+example = 'vim /etc/nginx/sites-available/default'
 
 [[exercise]]
 id = "visual"
@@ -354,6 +406,17 @@ done = "v, V and Ctrl+V select; d, y, > and < act on the selection; Ctrl+V then 
 vm = "server"
 run = "f=/home/lab/vim-lab/os-release; o=/etc/os-release; test \"$(head -3 $f | grep -c '^#')\" -eq 3 && test \"$(tail -2 $f | grep -c '^[[:space:]]')\" -eq 2 && diff <(sed -E '1,3s/^#//; s/^[[:space:]]+//' $f) $o >/dev/null"
 says = "~/vim-lab/os-release: 3 lines commented out, the last 2 indented"
+hint = 'gg Ctrl+V jj I # Esc comments out three lines; G V k > indents the last two. Made a mess? cp /etc/os-release ~/vim-lab/os-release'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -qE ':(wq|q!|x)\\s*$' /home/lab/vim-lab/os-release"
+says = 'os-release has :wq (or :q!) written IN it: you typed it while still in INSERT mode. Press Esc first (-- INSERT -- disappears), then type :wq. To fix: open the file, go to that line, dd deletes it (or x deletes single letters), then Esc :wq'
+example = "echo ':wq' >> /home/lab/vim-lab/os-release"
+example_undo = "sed -i '/^:wq$/d' /home/lab/vim-lab/os-release"
+[[exercise.watch]]
+typed = '^\s*(vim?|view|nano)\s+/etc/os-release\s*$'
+says = "That's the REAL /etc/os-release. This exercise changes the COPY in ~/vim-lab: leave with Esc :q! (nothing changed), then  cd ~/vim-lab  and  vim os-release"
+example = 'vim /etc/os-release'
 
 [[exercise]]
 id = "files"
@@ -414,6 +477,13 @@ done = ":r !command and :r file bring text in, :split shows two files, Ctrl+W w 
 vm = "server"
 run = "f=/home/lab/vim-lab/report.txt; test \"$(head -1 $f | sed 's/ *$//')\" = 'Server report' && grep -qxF \"$(hostname)\" $f && grep -qxFf <(grep . /home/lab/vim-lab/first.txt) $f"
 says = "~/vim-lab/report.txt has the title, the hostname and a line from first.txt"
+hint = 'Line 1: Server report. Then :r !hostname, and :split first.txt, yy, Ctrl+W w, G, p. :wqa saves both and quits.'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -qE ':(wq|q!|x)\\s*$' /home/lab/vim-lab/report.txt"
+says = 'report.txt has :wq (or :q!) written IN it: you typed it while still in INSERT mode. Press Esc first (-- INSERT -- disappears), then type :wq. To fix: open the file, go to that line, dd deletes it (or x deletes single letters), then Esc :wq'
+example = "echo ':wq' >> /home/lab/vim-lab/report.txt"
+example_undo = "sed -i '/^:wq$/d' /home/lab/vim-lab/report.txt"
 
 [[exercise]]
 id = "config"
@@ -517,14 +587,33 @@ done = "EDITOR picks the editor programs open for you, sudoedit edits system fil
 vm = "server"
 run = "grep -Eq '^\\s*export\\s+EDITOR=.*vim\\b' /home/lab/.bashrc"
 says = "~/.bashrc sets EDITOR to vim"
+hint = 'vim ~/.bashrc, G (the end), o, type  export EDITOR=vim  (no spaces around =), Esc :wq'
 [[exercise.check]]
 vm = "server"
 run = "grep -qi 'lab server' /etc/motd"
 says = "/etc/motd welcomes people to the lab server"
+hint = 'sudoedit /etc/motd, then add a line with the words lab server in it, Esc :wq'
 [[exercise.check]]
 vm = "server"
 run = "grep -Eq '^\\s*set\\s+(number|nu)\\b' /home/lab/.vimrc"
 says = "~/.vimrc turns on line numbers"
+hint = 'vim ~/.vimrc and add the line  set number'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -Eq '^\\s*export\\s+EDITOR\\s*=\\s+|^\\s*export\\s+EDITOR\\s+=' /home/lab/.bashrc"
+says = "~/.bashrc has spaces around the = in EDITOR: bash won't accept that. It must be  export EDITOR=vim"
+example = "echo 'export EDITOR = vim' >> /home/lab/.bashrc"
+example_undo = "sed -i '/^export EDITOR = vim$/d' /home/lab/.bashrc"
+[[exercise.watch]]
+vm = 'server'
+run = 'test -e /home/lab/.vimrc && test "$(stat -c %U /home/lab/.vimrc)" = root'
+says = '~/.vimrc belongs to root: it was made with sudo. Your own files need no sudo. Give it back: sudo chown lab:lab ~/.vimrc'
+example = 'chown root:root /home/lab/.vimrc'
+example_undo = 'chown lab:lab /home/lab/.vimrc'
+[[exercise.watch]]
+typed = '^\s*sudo\s+(vim?|nano)\s+/etc/motd\b'
+says = "That works, but it runs the whole editor as root. sudoedit /etc/motd edits a copy as you and only saves it as root: that's the habit this exercise teaches."
+example = 'sudo vim /etc/motd'
 
 [[exercise]]
 id = "breakfix"
@@ -596,10 +685,18 @@ rm -f $d/.app.conf.sw?
 vm = "server"
 run = "f=/home/lab/vim-lab/app.conf; grep -qx 'name = demo' $f && grep -qx 'port = 9090' $f && grep -qx 'log_level = debug' $f && grep -qx 'backup_dir = /srv/backups' $f && grep -qx 'workers = 4' $f"
 says = "app.conf has the recovered changes, without the typo"
+hint = 'cd ~/vim-lab; vim app.conf, press R at the ATTENTION message. /backpus finds the typo, cw backups Esc fixes it, :wq'
 [[exercise.check]]
 vm = "server"
 run = "! compgen -G '/home/lab/vim-lab/.app.conf.sw?' >/dev/null"
 says = "no swap file left behind"
+hint = 'After the recovered file is saved: rm ~/vim-lab/.app.conf.swp  (ls -a shows files starting with a dot).'
+[[exercise.watch]]
+vm = 'server'
+run = "f=/home/lab/vim-lab/app.conf; test -f $f && grep -qx 'port = 8080' $f && ! compgen -G '/home/lab/vim-lab/.app.conf.sw?' >/dev/null"
+says = "The swap file is gone but the changes weren't recovered (app.conf still says port = 8080), so they're lost. Type them in: port = 9090, log_level = debug, and a last line workers = 4."
+example = "sed -i 's/^port = 9090$/port = 8080/' /home/lab/vim-lab/app.conf"
+example_undo = "sed -i 's/^port = 8080$/port = 9090/' /home/lab/vim-lab/app.conf"
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 4, or getting back on track.
 [catchup]

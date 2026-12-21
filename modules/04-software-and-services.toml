@@ -97,10 +97,16 @@ done = "apt search / show / install / remove; dpkg -L lists a package's files, d
 vm = "server"
 run = "dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -Eq '^(install|hold) ok installed$'"
 says = "tree is installed"
+hint = 'sudo apt install tree'
 [[exercise.check]]
 vm = "server"
 run = "! dpkg-query -W -f='${Status}' figlet 2>/dev/null | grep -q 'install ok installed' && zgrep -q ' remove figlet:' /var/log/dpkg.log*"
 says = "figlet was removed again"
+hint = 'Install it, try it, remove it: sudo apt install figlet, figlet hello, sudo apt remove figlet'
+[[exercise.watch]]
+typed = '\bapt(-get)?\s+(remove|purge|autoremove)\s+(\S+\s+)*tree\b'
+says = 'Keep tree: the next exercise uses it. sudo apt install tree puts it back. The one to remove is figlet.'
+example = 'sudo apt remove tree'
 
 [[exercise]]
 id = "updates"
@@ -189,6 +195,7 @@ done = "Repositories are signed lists of packages; apt update refreshes them, ap
 vm = "server"
 run = "apt-mark showhold | grep -qx tree"
 says = "tree is held"
+hint = 'sudo apt-mark hold tree, then apt-mark showhold lists it.'
 
 [[exercise]]
 id = "services"
@@ -282,10 +289,24 @@ done = "start/stop/restart = now; enable/disable = at boot; --now does both. is-
 vm = "server"
 run = "systemctl is-active --quiet nginx && systemctl is-enabled --quiet nginx"
 says = "nginx is running and starts at boot"
+hint = 'sudo systemctl enable --now nginx  (enable = at boot, --now = start it now too).'
 [[exercise.check]]
 vm = "server"
 run = "grep -q 'Active: active (running)' /home/lab/practice/nginx-status.txt"
 says = "~/practice/nginx-status.txt shows it running"
+hint = 'With nginx running, in ~/practice: systemctl status nginx --no-pager > nginx-status.txt'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -Eq 'Active: (inactive|failed)' /home/lab/practice/nginx-status.txt"
+says = 'nginx-status.txt was saved while nginx was stopped. Start it (sudo systemctl start nginx), then save it again: systemctl status nginx --no-pager > nginx-status.txt'
+example = "echo '     Active: inactive (dead)' > /home/lab/practice/nginx-status.txt"
+example_undo = 'systemctl status nginx --no-pager > /home/lab/practice/nginx-status.txt || true'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/nginx-status.txt && ! test -f /home/lab/practice/nginx-status.txt'
+says = 'nginx-status.txt is in /home/lab, not in ~/practice. Move it: mv ~/nginx-status.txt ~/practice/'
+example = 'mv /home/lab/practice/nginx-status.txt /home/lab/nginx-status.txt'
+example_undo = 'mv /home/lab/nginx-status.txt /home/lab/practice/nginx-status.txt'
 
 [[exercise]]
 id = "journal"
@@ -355,6 +376,24 @@ done = "journalctl -u SERVICE for one service, -b this boot, -n last lines, -f f
 vm = "server"
 run = "f=/home/lab/practice/nginx-journal.txt; test -s $f && grep -qi nginx $f"
 says = "~/practice/nginx-journal.txt holds nginx's journal"
+hint = 'In ~/practice: sudo journalctl -u nginx --no-pager > nginx-journal.txt'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -q -- '-- No entries --' /home/lab/practice/nginx-journal.txt"
+says = 'nginx-journal.txt says -- No entries --: without sudo, journalctl only shows YOUR own messages. sudo journalctl -u nginx --no-pager > nginx-journal.txt'
+example = "echo '-- No entries --' > /home/lab/practice/nginx-journal.txt"
+example_undo = 'journalctl -u nginx --no-pager > /home/lab/practice/nginx-journal.txt'
+[[exercise.watch]]
+typed = '^\s*journalctl\s'
+user = 'lab'
+says = "Without sudo, journalctl only shows your own messages (lab isn't allowed to read the system's). Put sudo in front."
+example = 'journalctl -u nginx'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/nginx-journal.txt && ! test -f /home/lab/practice/nginx-journal.txt'
+says = 'nginx-journal.txt is in /home/lab, not in ~/practice. Move it: mv ~/nginx-journal.txt ~/practice/'
+example = 'mv /home/lab/practice/nginx-journal.txt /home/lab/nginx-journal.txt'
+example_undo = 'mv /home/lab/nginx-journal.txt /home/lab/practice/nginx-journal.txt'
 
 [[exercise]]
 id = "config"
@@ -423,6 +462,18 @@ done = "Edit, test (nginx -t), reload — never straight to restart. A reload ke
 vm = "server"
 run = "curl -sI --max-time 5 http://localhost | grep -qi '^x-lab: *module4'"
 says = "nginx sends the X-Lab header"
+hint = 'sudoedit /etc/nginx/sites-available/default, add  add_header X-Lab "module4";  below  server_name _; , then sudo nginx -t and sudo systemctl reload nginx.'
+[[exercise.watch]]
+vm = 'server'
+run = '! nginx -t >/dev/null 2>&1'
+says = "nginx's settings have a mistake now. sudo nginx -t names the file and line; most often it's a missing ; at the end of the add_header line. Don't reload until nginx -t says ok."
+example = "echo 'add_header X-Broken \"x\"' >> /etc/nginx/sites-available/default"
+example_undo = "sed -i '/X-Broken/d' /etc/nginx/sites-available/default"
+[[exercise.watch]]
+vm = 'client'
+typed = 'curl\s.*\blocalhost\b'
+says = 'On the client, localhost is the client itself. Ask the server by its name: curl -I http://server'
+example = 'curl -I http://localhost'
 
 [[exercise]]
 id = "own-service"
@@ -523,10 +574,29 @@ done = "A unit file says what to run, as whom, and when; daemon-reload reads it,
 vm = "server"
 run = "systemctl is-enabled --quiet lab-app && systemctl is-active --quiet lab-app && curl -s --max-time 5 http://127.0.0.1:8000/ | grep -q 'Hello from the lab app'"
 says = "lab-app runs, starts at boot, and answers on port 8000"
+hint = 'The unit goes in /etc/systemd/system/lab-app.service; then sudo systemctl daemon-reload and sudo systemctl enable --now lab-app. /srv/app/index.html must exist.'
 [[exercise.check]]
 vm = "server"
 run = "test \"$(systemctl show -p Restart --value lab-app)\" = on-failure && test \"$(systemctl show -p NRestarts --value lab-app)\" -ge 1 && pid=$(systemctl show -p MainPID --value lab-app) && test \"$pid\" -gt 0 && test \"$(ps -o user= -p $pid | tr -d ' ')\" != root"
 says = "it came back after your crash test, and doesn't run as root"
+hint = 'sudo systemctl kill -s KILL lab-app, then systemctl status lab-app: it should be running again. The unit needs User=nobody and Restart=on-failure under [Service].'
+[[exercise.watch]]
+vm = 'server'
+run = 'test "$(systemctl show -p NeedDaemonReload --value lab-app 2>/dev/null)" = yes'
+says = 'lab-app.service changed after systemd read it. sudo systemctl daemon-reload, then sudo systemctl restart lab-app'
+example = "echo '# changed' >> /etc/systemd/system/lab-app.service"
+example_undo = "sed -i '/^# changed$/d' /etc/systemd/system/lab-app.service && systemctl daemon-reload"
+[[exercise.watch]]
+vm = 'server'
+run = 'for f in /etc/systemd/lab-app.service /etc/systemd/system/lab-app /home/lab/lab-app.service /etc/systemd/system/lab-app.service.txt; do test -e $f && exit 0; done; exit 1'
+says = "There's a lab-app unit file in the wrong place or with the wrong name. systemd only reads /etc/systemd/system/lab-app.service, exactly."
+example = 'touch /etc/systemd/lab-app.service'
+example_undo = 'rm /etc/systemd/lab-app.service'
+[[exercise.watch]]
+vm = 'client'
+typed = '\b(server|192\.168\.124\.10):8000\b'
+says = 'lab-app only listens on 127.0.0.1, the server itself: try curl http://127.0.0.1:8000 on the SERVER. (Module 10 puts nginx in front of it for the outside world.)'
+example = 'curl http://server:8000'
 
 [[exercise]]
 id = "breakfix"
@@ -585,10 +655,18 @@ systemctl restart nginx
 vm = "server"
 run = "nginx -t 2>/dev/null && systemctl is-active --quiet nginx"
 says = "nginx's settings test fine and it's running"
+hint = 'sudo nginx -t names the file and the line where it gave up. Look just above it for a line without its ; at the end. Fix, nginx -t again, then sudo systemctl start nginx.'
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client sees the welcome page again"
+hint = 'First get nginx running on the server; then on the client: curl http://server'
+[[exercise.watch]]
+vm = 'server'
+run = "! grep -Eq '^\\s*root\\s' /etc/nginx/sites-available/default"
+says = "The root line is gone: deleting it hides the error, but nginx then serves its built-in folder, not the site's. Put it back, with its ; at the end:  root /var/www/html;"
+example = "sed -i -E 's|^(\\s*)root (/var/www/html)|\\1#root \\2|' /etc/nginx/sites-available/default"
+example_undo = "sed -i -E 's|^(\\s*)#root (/var/www/html)|\\1root \\2|' /etc/nginx/sites-available/default"
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 5, or getting back on track.
 [catchup]

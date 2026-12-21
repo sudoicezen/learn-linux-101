@@ -88,6 +88,7 @@ class LearnLinuxApp(App):
         self.lesson_shown: tuple = ()  # which exercise the lesson text shows (scroll to the top only on a new one)
         self.lesson_last_check = 0.0
         self.lesson_reachable: bool | None = None
+        self.lesson_down = ""          # why the VMs don't answer (not_answering), when they don't
         self.vm_rows: list[dict] = []
         self.img_stop = threading.Event()
         self.img_busy = ""

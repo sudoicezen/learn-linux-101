@@ -108,10 +108,42 @@ done = "One server block per site, enabled with a symlink, chosen by the Host he
 vm = "server"
 run = "test -L /etc/nginx/sites-enabled/shop && curl -s --max-time 5 -H 'Host: shop.lab' http://localhost | grep -q 'Welcome to the shop'"
 says = "the shop site is enabled on the server"
+hint = 'sites-available/shop with server_name shop.lab and root /var/www/shop; sudo ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop; sudo nginx -t; sudo systemctl reload nginx'
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://shop.lab | grep -q 'Welcome to the shop'"
 says = "the client opens http://shop.lab"
+hint = "On the CLIENT: sudoedit /etc/hosts and add shop.lab to the server's line:  {server_ip} server www shop.lab"
+[[exercise.watch]]
+vm = 'server'
+run = '! nginx -t >/dev/null 2>&1'
+says = "nginx's settings have a mistake now. sudo nginx -t names the file and line (often a missing ; or }). Don't reload until nginx -t says ok."
+example = "echo 'add_header X-Broken \"x\"' >> /etc/nginx/sites-available/shop"
+example_undo = "sed -i '/X-Broken/d' /etc/nginx/sites-available/shop"
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /etc/nginx/sites-enabled/shop && ! test -L /etc/nginx/sites-enabled/shop'
+says = "sites-enabled/shop is a COPY, so later changes to sites-available/shop won't count. sudo rm /etc/nginx/sites-enabled/shop, then sudo ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop"
+example = 'rm /etc/nginx/sites-enabled/shop && cp /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop'
+example_undo = 'rm /etc/nginx/sites-enabled/shop && ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -L /etc/nginx/sites-enabled/shop && ! test -e /etc/nginx/sites-enabled/shop'
+says = 'sites-enabled/shop points at nothing: give ln -s the FULL path.  sudo rm /etc/nginx/sites-enabled/shop, then sudo ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop'
+example = 'rm /etc/nginx/sites-enabled/shop && ln -s sites-available/shop /etc/nginx/sites-enabled/shop'
+example_undo = 'rm /etc/nginx/sites-enabled/shop && ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop'
+[[exercise.watch]]
+vm = 'client'
+run = "getent hosts shop.lab | grep -qv '^{server_ip} '"
+says = "On the client, shop.lab points to another address. Add the name to the SERVER's line in /etc/hosts:  {server_ip} server www shop.lab"
+example = "sed -i 's/ shop.lab$//' /etc/hosts && echo '{client_ip} shop.lab' >> /etc/hosts"
+example_undo = "sed -i '/^{client_ip} shop.lab$/d' /etc/hosts && sed -i 's/^{server_ip}[[:space:]].*/& shop.lab/' /etc/hosts"
+[[exercise.watch]]
+vm = 'server'
+typed = '\bcurl\s+(?!.*\s-H\b)(\S+\s+)*https?://shop\.lab\b'
+failed = true
+says = "The server itself doesn't know the name shop.lab (only the client's /etc/hosts has it). On the server: curl -H \"Host: shop.lab\" http://localhost"
+example = 'curl http://shop.lab'
 
 [[exercise]]
 id = "web-logs"
@@ -173,6 +205,24 @@ done = "awk '{print $9}' pulls a field out of every line; awk '$9 == 404 {print 
 vm = "server"
 run = "f=/home/lab/practice/status-codes.txt; grep -Eq '^ *[0-9]+ 200$' $f && grep -Eq '^ *[0-9]+ 404$' $f"
 says = "~/practice/status-codes.txt counts the 200s and the 404s"
+hint = "Visit http://shop.lab/basket from the client first (a 404). Then in ~/practice: sudo awk '{print $9}' /var/log/nginx/shop.access.log | sort | uniq -c > status-codes.txt"
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/practice/status-codes.txt; test -f $f && ! test -s $f'
+says = "status-codes.txt is empty: awk couldn't read the log. sudo goes in front of awk, the command that READS it."
+example = ': > /home/lab/practice/status-codes.txt'
+example_undo = "awk '{print $9}' /var/log/nginx/shop.access.log | sort | uniq -c > /home/lab/practice/status-codes.txt"
+[[exercise.watch]]
+typed = '^\s*(awk|tail|cat|less|grep)\b.*/var/log/nginx/'
+failed = true
+says = "Only root may read the web server's logs: put sudo in front of the command that reads the log."
+example = "awk '{print $9}' /var/log/nginx/shop.access.log"
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /home/lab/status-codes.txt && ! test -f /home/lab/practice/status-codes.txt'
+says = 'status-codes.txt is in /home/lab, not in ~/practice. Move it: mv ~/status-codes.txt ~/practice/'
+example = 'mv /home/lab/practice/status-codes.txt /home/lab/status-codes.txt'
+example_undo = 'mv /home/lab/status-codes.txt /home/lab/practice/status-codes.txt'
 
 [[exercise]]
 id = "https"
@@ -252,10 +302,24 @@ done = "A certificate (public) and a key (root only), listen 443 ssl with both i
 vm = "server"
 run = "openssl x509 -in /etc/ssl/certs/shop.crt -noout -subject 2>/dev/null | grep -q shop.lab && test \"$(stat -c %U /etc/ssl/private/shop.key)\" = root && test $(( 0$(stat -c %a /etc/ssl/private/shop.key) & 4 )) -eq 0"
 says = "shop.lab has a certificate, and its key is private"
+hint = 'sudo openssl req -x509 … -keyout /etc/ssl/private/shop.key -out /etc/ssl/certs/shop.crt -subj "/CN=shop.lab" (the line in the lesson).'
 [[exercise.check]]
 vm = "client"
 run = "curl -sk --max-time 5 https://shop.lab | grep -q 'Welcome to the shop'"
 says = "the client opens https://shop.lab"
+hint = "The four ssl lines in the shop's server block, sudo nginx -t, reload, and sudo ufw allow from {client_ip} to any port 443 proto tcp. Then curl -k https://shop.lab from the client."
+[[exercise.watch]]
+vm = 'server'
+run = '! nginx -t >/dev/null 2>&1'
+says = "nginx's settings have a mistake now. sudo nginx -t names the file and line (often a missing ; or }). Don't reload until nginx -t says ok."
+example = "echo 'add_header X-Broken \"x\"' >> /etc/nginx/sites-available/shop"
+example_undo = "sed -i '/X-Broken/d' /etc/nginx/sites-available/shop"
+[[exercise.watch]]
+vm = 'server'
+run = 'test -f /etc/ssl/private/shop.key && test $(( 0$(stat -c %a /etc/ssl/private/shop.key) & 4 )) -ne 0'
+says = 'shop.key can be read by everyone — with it anyone can pretend to be shop.lab. sudo chmod 600 /etc/ssl/private/shop.key'
+example = 'chmod 644 /etc/ssl/private/shop.key'
+example_undo = 'chmod 600 /etc/ssl/private/shop.key'
 
 [[exercise]]
 id = "forbidden"
@@ -328,6 +392,23 @@ done = "403 = nginx may not read it. The error log says which file; namei -l sho
 vm = "server"
 run = "test \"$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: shop.lab' http://localhost/reports/)\" = 200 && curl -s --max-time 5 -H 'Host: shop.lab' http://localhost/reports/ | grep -q 'Monthly report'"
 says = "the reports page opens (200)"
+hint = "namei -l /var/www/shop/reports/index.html shows which folder www-data can't enter. sudo chmod 755 /var/www/shop/reports"
+[[exercise.watch]]
+vm = 'server'
+run = 'find /var/www/shop -perm -o+w | grep -q .'
+says = 'Something in /var/www/shop can be CHANGED by everyone. The web server only needs to read and enter: sudo chmod 755 for folders, 644 for files.'
+example = 'chmod 777 /var/www/shop/reports'
+example_undo = 'chmod 755 /var/www/shop/reports'
+[[exercise.watch]]
+typed = '\bchmod\s+(-R\s+)?0?777\b'
+says = '777 lets everyone change the site. The web server only needs to READ and enter: 755 for folders, 644 for files.'
+example = 'sudo chmod 777 /var/www/shop/images'
+[[exercise.watch]]
+vm = 'server'
+run = 'test "$(stat -c %U /var/www/shop/reports 2>/dev/null)" = www-data'
+says = 'Giving the folder to www-data works, but then the web server may CHANGE the site too. Keep root as the owner and open it for reading: sudo chown -R root:root /var/www/shop/reports and sudo chmod 755 /var/www/shop/reports'
+example = 'chown www-data /var/www/shop/reports'
+example_undo = 'chown root:root /var/www/shop/reports'
 
 [[exercise]]
 id = "proxy"
@@ -406,10 +487,24 @@ done = "proxy_pass puts nginx in front of an app. 502 = nginx couldn't reach wha
 vm = "server"
 run = "systemctl is-active --quiet lab-app && grep -q 'proxy_pass http://127.0.0.1:8000' /etc/nginx/sites-available/shop"
 says = "nginx passes /app/ to the running app"
+hint = "location /app/ { proxy_pass http://127.0.0.1:8000/; } inside the shop's server block, nginx -t, reload — and sudo systemctl start lab-app"
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://shop.lab/app/ | grep -q 'Hello from the lab app'"
 says = "the client reaches the app through nginx"
+hint = "From the client: curl http://shop.lab/app/ . 502? lab-app isn't running (sudo systemctl start lab-app)."
+[[exercise.watch]]
+vm = 'server'
+run = '! nginx -t >/dev/null 2>&1'
+says = "nginx's settings have a mistake now. sudo nginx -t names the file and line (often a missing ; or }). Don't reload until nginx -t says ok."
+example = "echo 'add_header X-Broken \"x\"' >> /etc/nginx/sites-available/shop"
+example_undo = "sed -i '/X-Broken/d' /etc/nginx/sites-available/shop"
+[[exercise.watch]]
+vm = 'server'
+run = "grep -q 'proxy_pass http://127.0.0.1:8000;' /etc/nginx/sites-available/shop"
+says = 'Without the / after 8000, nginx passes /app/ on to the app, which has no /app/ folder (404). It must be  proxy_pass http://127.0.0.1:8000/;'
+example = "sed -i 's|8000/;|8000;|' /etc/nginx/sites-available/shop"
+example_undo = "sed -i 's|8000;|8000/;|' /etc/nginx/sites-available/shop"
 
 [[exercise]]
 id = "breakfix"
@@ -466,10 +561,22 @@ systemctl start lab-app
 vm = "client"
 run = "curl -s --max-time 5 http://shop.lab/images/logo.txt | grep -q LOGO"
 says = "the pictures load again"
+hint = "403 means nginx may not read it: namei -l /var/www/shop/images/logo.txt, then sudo chmod 755 on the folder that's closed."
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://shop.lab/app/ | grep -q 'Hello from the lab app'"
 says = "the app page works again"
+hint = '502 means nothing answers behind nginx: systemctl status lab-app, then sudo systemctl start lab-app.'
+[[exercise.watch]]
+vm = 'server'
+run = 'find /var/www/shop -perm -o+w | grep -q .'
+says = 'Something in /var/www/shop can be CHANGED by everyone. The web server only needs to read and enter: sudo chmod 755 for folders, 644 for files.'
+example = 'chmod 777 /var/www/shop/reports'
+example_undo = 'chmod 755 /var/www/shop/reports'
+[[exercise.watch]]
+typed = '\bchmod\s+(-R\s+)?0?777\b'
+says = '777 lets everyone change the site. The web server only needs to READ and enter: 755 for folders, 644 for files.'
+example = 'sudo chmod 777 /var/www/shop/images'
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 11, or getting back on track.
 [catchup]

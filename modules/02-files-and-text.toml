@@ -140,10 +140,35 @@ done = "$NAME is a variable's value; \"…\" fills variables in, '…' doesn't; 
 vm = "server"
 run = "grep -qx 'I am lab and my home is /home/lab' /home/lab/practice/me.txt"
 says = "~/practice/me.txt says who you are, from $USER and $HOME"
+hint = 'In ~/practice: echo "I am $USER and my home is $HOME" > me.txt  (double quotes, so bash fills in $USER and $HOME).'
 [[exercise.check]]
 vm = "server"
 run = "grep -qF 'costs $5' /home/lab/practice/price.txt"
 says = "~/practice/price.txt kept its $5"
+hint = "Single quotes keep the $ as it is: echo 'This costs $5' > price.txt  (in ~/practice)."
+[[exercise.watch]]
+typed = '^\s*[A-Za-z_][A-Za-z0-9_]*(\s+=|=\s+\S)'
+failed = true
+says = 'No spaces around the = : city=Paris. With a space, bash thinks the first word is a COMMAND to run.'
+example = 'city = Paris'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -qF '$USER' /home/lab/practice/me.txt"
+says = 'me.txt says $USER instead of lab: single quotes keep the $ as typed. Use double quotes: echo "I am $USER and my home is $HOME" > me.txt'
+example = "echo 'I am $USER and my home is $HOME' > /home/lab/practice/me.txt"
+example_undo = "echo 'I am lab and my home is /home/lab' > /home/lab/practice/me.txt"
+[[exercise.watch]]
+vm = 'server'
+run = "f=/home/lab/practice/price.txt; test -f $f && grep -q costs $f && ! grep -qF '$5' $f"
+says = "price.txt lost its $5: in double quotes bash read $5 as an (empty) variable. Use single quotes: echo 'This costs $5' > price.txt"
+example = "echo 'This costs ' > /home/lab/practice/price.txt"
+example_undo = "echo 'This costs $5' > /home/lab/practice/price.txt"
+[[exercise.watch]]
+vm = 'server'
+run = 'for f in me.txt price.txt; do test -f /home/lab/$f && ! test -f /home/lab/practice/$f && exit 0; done; exit 1'
+says = "A file for this exercise (me.txt, price.txt) is in /home/lab, not in ~/practice: you weren't in ~/practice when you made it (pwd shows where you are). Move it: mv ~/NAME ~/practice/"
+example = 'mv /home/lab/practice/me.txt /home/lab/me.txt'
+example_undo = 'mv /home/lab/me.txt /home/lab/practice/me.txt'
 
 [[exercise]]
 id = "find"
@@ -201,6 +226,19 @@ done = "find WHERE WHAT: -name, -size and -mmin are the ones you'll use the most
 vm = "server"
 run = "grep -qx /etc/nginx/nginx.conf /home/lab/practice/nginx-confs.txt"
 says = "~/practice/nginx-confs.txt lists nginx's .conf files"
+hint = 'In ~/practice: find /etc/nginx -name "*.conf" > nginx-confs.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/practice/nginx-confs.txt; test -f $f && ! test -s $f'
+says = 'nginx-confs.txt is empty: find found nothing. Check the folder (/etc/nginx) and the quotes: find /etc/nginx -name "*.conf" > nginx-confs.txt'
+example = ': > /home/lab/practice/nginx-confs.txt'
+example_undo = 'find /etc/nginx -name "*.conf" > /home/lab/practice/nginx-confs.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'for f in nginx-confs.txt; do test -f /home/lab/$f && ! test -f /home/lab/practice/$f && exit 0; done; exit 1'
+says = "A file for this exercise (nginx-confs.txt) is in /home/lab, not in ~/practice: you weren't in ~/practice when you made it (pwd shows where you are). Move it: mv ~/NAME ~/practice/"
+example = 'mv /home/lab/practice/nginx-confs.txt /home/lab/nginx-confs.txt'
+example_undo = 'mv /home/lab/nginx-confs.txt /home/lab/practice/nginx-confs.txt'
 
 [[exercise]]
 id = "reading"
@@ -260,6 +298,24 @@ done = "less to read, head and tail for the start and the end, tail -f to watch 
 vm = "server"
 run = "grep -q '^sam:' /home/lab/practice/newest-accounts.txt && test $(wc -l < /home/lab/practice/newest-accounts.txt) -eq 5"
 says = "~/practice/newest-accounts.txt has the 5 newest accounts"
+hint = 'The newest accounts are at the END of /etc/passwd: tail -n 5 /etc/passwd > newest-accounts.txt  (in ~/practice).'
+[[exercise.watch]]
+vm = 'server'
+run = "grep -q '^root:' /home/lab/practice/newest-accounts.txt"
+says = "newest-accounts.txt starts with root: that's the START of /etc/passwd (head). The newest accounts are at the END: tail -n 5 /etc/passwd > newest-accounts.txt"
+example = 'head -n 5 /etc/passwd > /home/lab/practice/newest-accounts.txt'
+example_undo = 'tail -n 5 /etc/passwd > /home/lab/practice/newest-accounts.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'for f in newest-accounts.txt; do test -f /home/lab/$f && ! test -f /home/lab/practice/$f && exit 0; done; exit 1'
+says = "A file for this exercise (newest-accounts.txt) is in /home/lab, not in ~/practice: you weren't in ~/practice when you made it (pwd shows where you are). Move it: mv ~/NAME ~/practice/"
+example = 'mv /home/lab/practice/newest-accounts.txt /home/lab/newest-accounts.txt'
+example_undo = 'mv /home/lab/newest-accounts.txt /home/lab/practice/newest-accounts.txt'
+[[exercise.watch]]
+typed = '^\s*(tail|cat|less|head|cut|grep)\b.*/var/log/nginx/'
+failed = true
+says = "Only root may read the web server's logs, so that failed. Put sudo in front of the command that READS the log:  sudo tail -f /var/log/nginx/access.log"
+example = 'tail -f /var/log/nginx/access.log'
 
 [[exercise]]
 id = "grep"
@@ -310,6 +366,24 @@ done = "grep -rn WORD FOLDER is how admins find which settings file sets somethi
 vm = "server"
 run = "grep -Eq 'sites-available/default:[0-9]+:.*listen' /home/lab/practice/listen.txt"
 says = "~/practice/listen.txt shows where nginx listens, with line numbers"
+hint = '-r searches the folder, -n adds line numbers: grep -rn listen /etc/nginx/sites-available > listen.txt  (in ~/practice).'
+[[exercise.watch]]
+vm = 'server'
+run = "f=/home/lab/practice/listen.txt; test -s $f && grep -q listen $f && ! grep -Eq ':[0-9]+:' $f"
+says = 'listen.txt has no line numbers: add -n.  grep -rn listen /etc/nginx/sites-available > listen.txt'
+example = 'grep -r listen /etc/nginx/sites-available > /home/lab/practice/listen.txt'
+example_undo = 'grep -rn listen /etc/nginx/sites-available > /home/lab/practice/listen.txt'
+[[exercise.watch]]
+typed = '^(?!.*\s-[a-zA-Z]*[rR]).*\bgrep\b.*\s/etc/nginx/sites-available/?(\s|$)'
+failed = true
+says = '/etc/nginx/sites-available is a FOLDER: grep needs -r to search every file in it. grep -rn listen /etc/nginx/sites-available'
+example = 'grep -n listen /etc/nginx/sites-available'
+[[exercise.watch]]
+vm = 'server'
+run = 'for f in listen.txt; do test -f /home/lab/$f && ! test -f /home/lab/practice/$f && exit 0; done; exit 1'
+says = "A file for this exercise (listen.txt) is in /home/lab, not in ~/practice: you weren't in ~/practice when you made it (pwd shows where you are). Move it: mv ~/NAME ~/practice/"
+example = 'mv /home/lab/practice/listen.txt /home/lab/listen.txt'
+example_undo = 'mv /home/lab/listen.txt /home/lab/practice/listen.txt'
 
 [[exercise]]
 id = "pipes"
@@ -419,10 +493,35 @@ done = "> and 2> split normal output from errors, 2>&1 joins them; cut | sort | 
 vm = "server"
 run = "cd /home/lab/practice && grep -qx /etc/hostname out.txt && grep -q no-such-file err.txt && ! grep -q no-such-file out.txt && grep -qx /etc/hostname all.txt && grep -q no-such-file all.txt"
 says = "out.txt, err.txt and all.txt hold the right output"
+hint = 'In ~/practice: ls /etc/hostname /no-such-file > out.txt 2> err.txt   then   ls /etc/hostname /no-such-file > all.txt 2>&1   (2>&1 at the END).'
 [[exercise.check]]
 vm = "server"
 run = "grep -Eq '^ *[0-9]+ {client_ip}$' /home/lab/practice/visitors.txt"
 says = "~/practice/visitors.txt counts the client's visits"
+hint = "Visit from the CLIENT first (curl -s http://server > /dev/null). Then on the server, in ~/practice: sudo cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c | sort -rn > visitors.txt"
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/practice/all.txt; test -f $f && grep -qx /etc/hostname $f && ! grep -q no-such-file $f'
+says = 'all.txt has only the normal output: 2>&1 must come AFTER the > all.txt, or the errors go to the screen.  ls /etc/hostname /no-such-file > all.txt 2>&1'
+example = 'ls /etc/hostname /no-such-file 2>&1 > /home/lab/practice/all.txt; true'
+example_undo = 'ls /etc/hostname /no-such-file > /home/lab/practice/all.txt 2>&1; true'
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/practice/visitors.txt; test -f $f && ! test -s $f'
+says = "visitors.txt is empty: the first command couldn't read the log. sudo goes in front of cut, the command that READS the log:  sudo cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c | sort -rn > visitors.txt"
+example = ': > /home/lab/practice/visitors.txt'
+example_undo = "cut -d' ' -f1 /var/log/nginx/access.log | sort | uniq -c | sort -rn > /home/lab/practice/visitors.txt; grep -q '{client_ip}' /home/lab/practice/visitors.txt || printf '      3 {client_ip}\\n' >> /home/lab/practice/visitors.txt"
+[[exercise.watch]]
+vm = 'server'
+run = 'for f in out.txt err.txt all.txt visitors.txt; do test -f /home/lab/$f && ! test -f /home/lab/practice/$f && exit 0; done; exit 1'
+says = "A file for this exercise (out.txt, err.txt, all.txt, visitors.txt) is in /home/lab, not in ~/practice: you weren't in ~/practice when you made it (pwd shows where you are). Move it: mv ~/NAME ~/practice/"
+example = 'mv /home/lab/practice/out.txt /home/lab/out.txt'
+example_undo = 'mv /home/lab/out.txt /home/lab/practice/out.txt'
+[[exercise.watch]]
+typed = '^\s*(tail|cat|less|head|cut|grep)\b.*/var/log/nginx/'
+failed = true
+says = "Only root may read the web server's logs, so that failed. Put sudo in front of the command that READS the log:  sudo tail -f /var/log/nginx/access.log"
+example = 'tail -f /var/log/nginx/access.log'
 
 [[exercise]]
 id = "editors"
@@ -496,10 +595,28 @@ done = "nano for quick edits. vim: i to type, Esc to stop, :wq to save and quit,
 vm = "server"
 run = "test $(grep -c . /home/lab/practice/todo.txt) -ge 2 && grep -qi grep /home/lab/practice/todo.txt"
 says = "~/practice/todo.txt has your two lines from nano"
+hint = 'nano todo.txt (in ~/practice), type learn find and learn grep on two lines, Ctrl+O and Enter to save, Ctrl+X to leave.'
 [[exercise.check]]
 vm = "server"
 run = "test \"$(grep -c . /home/lab/practice/hello-vim.txt)\" = 1 && grep -qix ' *hello from vim *' /home/lab/practice/hello-vim.txt"
 says = "~/practice/hello-vim.txt says hello from vim — and nothing else"
+hint = 'vim hello-vim.txt, press i, type hello from vim, press Esc, then :wq and Enter. The file must hold only that line.'
+[[exercise.watch]]
+vm = 'server'
+run = "f=/home/lab/practice/hello-vim.txt; test -f $f && grep -qi 'hello from vim' $f && test $(grep -c . $f) -gt 1"
+says = 'hello-vim.txt has more than one line: the nonsense was saved (:wq instead of :q!). Open it again, go to each extra line and press dd (in normal mode) to delete it, then :wq'
+example = "printf 'hello from vim\\nasdfgh\\n' > /home/lab/practice/hello-vim.txt"
+example_undo = "echo 'hello from vim' > /home/lab/practice/hello-vim.txt"
+[[exercise.watch]]
+typed = '^\s*:(w|q|wq|x)!?\s*$'
+says = "That went to the shell, not to vim: you're at the prompt, so vim is already closed. cat the file to see what was saved."
+example = ':wq'
+[[exercise.watch]]
+vm = 'server'
+run = 'for f in todo.txt hello-vim.txt; do test -f /home/lab/$f && ! test -f /home/lab/practice/$f && exit 0; done; exit 1'
+says = "A file for this exercise (todo.txt, hello-vim.txt) is in /home/lab, not in ~/practice: you weren't in ~/practice when you made it (pwd shows where you are). Move it: mv ~/NAME ~/practice/"
+example = 'mv /home/lab/practice/todo.txt /home/lab/todo.txt'
+example_undo = 'mv /home/lab/todo.txt /home/lab/practice/todo.txt'
 
 [[exercise]]
 id = "links"
@@ -580,14 +697,35 @@ done = "ln -s makes a signpost (it can point anywhere, and can break); ln makes 
 vm = "server"
 run = 'test "$(readlink /home/lab/practice/current.txt)" = config-v2.txt && grep -q "version 2" /home/lab/practice/current.txt'
 says = "current.txt is a symlink to config-v2.txt"
+hint = "In ~/practice: ln -sf config-v2.txt current.txt  (the real file first, then the link's name)."
 [[exercise.check]]
 vm = "server"
 run = "f=/home/lab/practice/config-hard.txt; test -f $f && ! test -L $f && test $f -ef /home/lab/practice/config-v1.txt"
 says = "config-hard.txt is a hard link to config-v1.txt"
+hint = 'A hard link has no -s: ln config-v1.txt config-hard.txt  (in ~/practice).'
 [[exercise.check]]
 vm = "server"
 run = 'test "$(readlink /home/lab/nginx-logs)" = /var/log/nginx'
 says = "~/nginx-logs points to /var/log/nginx"
+hint = 'ln -s /var/log/nginx ~/nginx-logs  (the full path, starting with /).'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -L /home/lab/practice/config-v1.txt || test -L /home/lab/practice/config-v2.txt'
+says = 'config-v1.txt or config-v2.txt became a link: the two names were the wrong way round. ln -s TARGET NAME, the real file first. Make the file again (echo "version 2" > config-v2.txt after rm config-v2.txt), then ln -sf config-v2.txt current.txt'
+example = 'cd /home/lab/practice && rm config-v2.txt && ln -s current.txt config-v2.txt'
+example_undo = "cd /home/lab/practice && rm config-v2.txt && echo 'version 2' > config-v2.txt && chown lab:lab config-v2.txt"
+[[exercise.watch]]
+vm = 'server'
+run = 'test -L /home/lab/practice/config-hard.txt'
+says = 'config-hard.txt is a symlink: a HARD link is made without -s. rm config-hard.txt, then ln config-v1.txt config-hard.txt'
+example = 'cd /home/lab/practice && rm config-hard.txt && ln -s config-v1.txt config-hard.txt'
+example_undo = 'cd /home/lab/practice && rm config-hard.txt && ln config-v1.txt config-hard.txt'
+[[exercise.watch]]
+vm = 'server'
+run = 'test -L /home/lab/nginx-logs && ! test -e /home/lab/nginx-logs'
+says = "~/nginx-logs points at something that doesn't exist: the target needs its full path, starting with /.  rm ~/nginx-logs, then ln -s /var/log/nginx ~/nginx-logs"
+example = 'rm /home/lab/nginx-logs && ln -s var/log/nginx /home/lab/nginx-logs'
+example_undo = 'rm /home/lab/nginx-logs && ln -s /var/log/nginx /home/lab/nginx-logs && chown -h lab:lab /home/lab/nginx-logs'
 
 [[exercise]]
 id = "archives"
@@ -655,10 +793,23 @@ done = "tar czf to pack, tar tzf to look, tar xzf to unpack — and a restore te
 vm = "server"
 run = "tar tzf /home/lab/backups/practice.tar.gz | grep -qx practice/notes.txt"
 says = "~/backups/practice.tar.gz holds the practice folder"
+hint = 'From your home folder (cd first): mkdir backups, then tar czf backups/practice.tar.gz practice'
 [[exercise.check]]
 vm = "server"
 run = "cmp -s /home/lab/practice/notes.txt /home/lab/restore-test/practice/notes.txt"
 says = "it was unpacked into ~/restore-test, the same as the original"
+hint = 'From your home folder: mkdir restore-test, then tar xzf backups/practice.tar.gz -C restore-test'
+[[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/backups/practice.tar.gz; test -s $f && tar tzf $f >/dev/null 2>&1 && ! tar tzf $f | grep -qx practice/notes.txt'
+says = "The archive doesn't hold practice/…: tar ran in the wrong folder, or got a full path. Make it again from your home folder:  cd   then   tar czf backups/practice.tar.gz practice"
+example = 'cd /home/lab/practice && tar czf /home/lab/backups/practice.tar.gz .'
+example_undo = 'cd /home/lab && tar czf backups/practice.tar.gz practice'
+[[exercise.watch]]
+typed = '\btar\s+-?c[a-zA-Z]*\s+practice\b'
+failed = true
+says = "The archive's NAME comes right after f, then what to pack:  tar czf backups/practice.tar.gz practice"
+example = 'tar czf practice backups/practice.tar.gz'
 
 [[exercise]]
 id = "breakfix"
@@ -721,10 +872,18 @@ systemctl restart nginx
 vm = "server"
 run = "test -e /etc/nginx/sites-enabled/default && nginx -t 2>/dev/null && systemctl is-active --quiet nginx"
 says = "nginx's site is back and nginx is running"
+hint = 'ls -l /etc/nginx/sites-enabled shows where the link points. find /etc/nginx -name "default*" shows where the file went. Then sudo nginx -t and sudo systemctl start nginx.'
 [[exercise.check]]
 vm = "client"
 run = "curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client sees the welcome page again"
+hint = 'First get nginx running on the server; then on the client: curl http://server'
+[[exercise.watch]]
+vm = 'server'
+run = '! test -e /etc/nginx/sites-enabled/default && ! test -L /etc/nginx/sites-enabled/default'
+says = 'The link in sites-enabled is gone. Deleting it hides the error, but then nginx has no site to serve. Put the real file back under its old name, then make the link again:  sudo ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default'
+example = 'rm /etc/nginx/sites-enabled/default'
+example_undo = 'ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default && systemctl restart nginx'
 
 # Sets the VMs up as if this module was done — for skipping ahead to module 3, or getting back on track.
 [catchup]

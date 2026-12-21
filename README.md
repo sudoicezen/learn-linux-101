@@ -119,6 +119,25 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.21.1
+- **Hints in every module now (👀).** Modules 2–11 got what Module 1 had: a hint for each check (shown when you're
+  stuck on it), and watchers for the classic mistakes — 181 in all. Some examples: `city = Paris` with spaces; the
+  nonsense saved in vim with :wq instead of :q!; a journal saved without sudo ("No entries"); a file in
+  /etc/sudoers.d with a dot in its name (sudo ignores it); the system disk named where the practice disk should be;
+  a cron line with one > instead of >>; `rsync` without the / after the folder; restic's password file replaced by
+  a new one; the web folder opened with 777. Each watcher was seen to fire on its mistake and stay quiet otherwise,
+  on real VMs.
+- **Locked out? The lesson says how to get back in.** Switching the firewall on before allowing SSH (Module 7), or
+  an sshd setting that stops SSH (Module 5), made the lesson say "start the VMs" — they were running. Now it checks:
+  off → how to start them; running → how to get back in (the window still open, or the VM's own screen).
+- Module 11: putting the break-fix back (and catching up) could fail with "Start request repeated too quickly" —
+  lab-app had crashed 5 times in a row, and systemd refuses more starts for a while. It now clears that first; the
+  hint tells you how too.
+- Module 3 was done with its own keys, typed into vim on the lab VM the way the lesson says: every check passes,
+  swap-file recovery included.
+- Module 5 explains the second file in /etc/ssh/sshd_config.d (60-cloudimg-settings.conf, from Ubuntu's image),
+  and why its "no" loses to 50-cloud-init.conf's "yes".
+
 ### 2026.12.20.3
 - **Every module has now run on real VMs, and every check tells the truth** — Modules 1–11, twice in a row with
   no problems found. Each check was seen to fail before its exercise and pass once it's done, every break-fix to

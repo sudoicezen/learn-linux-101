@@ -151,7 +151,11 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
                 a = "q"
             return "done-quit" if a.strip().lower() in ("q", "quit") else "done"
         if down:
-            line = f"{Y}The VMs aren't answering. Start them: ./learn-linux-101.py up{X}"
+            try:
+                why = not_answering(e, "Start the lab's VMs: ./learn-linux-101.py up")
+            except Exception:
+                why = "The VMs aren't answering. Start the lab's VMs: ./learn-linux-101.py up"
+            line = f"{Y}{reflow(why)}{X}"
         elif res:
             line = "\n".join(("✔ " if ok else "· ") + s for ok, s in res) + \
                 "".join(f"\n{Y}💡 {reflow(h)}{X}{D}" for h in hints)

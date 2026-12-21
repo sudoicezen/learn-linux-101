@@ -4,6 +4,27 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
+## 2026-12-21 — Module 4's lab-app runs with DynamicUser=yes, not User=nobody
+- **Seen on the lab:** systemd logs "Special user nobody configured, this is not safe!" on every daemon-reload —
+  in the journal the learner reads in the very next steps. nobody is shared by every program that uses it, so
+  each could reach the others' files.
+- **Chosen:** `DynamicUser=yes` — systemd makes a user with no rights for the unit while it runs (named lab-app)
+  and drops it afterwards. One line, as before; the lesson says why not nobody, and that installed programs get
+  their own system user (www-data). Same on Rocky/Alma (systemd ≥ 235).
+- **Given up:** User=nobody is what many older guides show; the lesson names it so learners recognise it.
+- **People already past Module 4:** nothing changes for them — the checks ask "not root", which both pass, and
+  Modules 8, 10 and 11 only touch lab-app's ExecStart line.
+- **Alternative not taken:** a system user of our own (adduser --system): a fine habit, but a new command and a
+  new account before Module 5 teaches accounts properly.
+
+## 2026-12-21 — Going back to a save point sets the VM's clock
+- **Found by the lesson walk:** right after going back, the VM's clock was 17 h behind (the save point keeps
+  memory, clock included) and apt refused its lists ("not valid yet"); Module 1's catch-up failed.
+- **Chosen:** `set_clock()` after a revert that resumed the VM: `date -u -s @EPOCH` over SSH (waits up to 90 s for
+  SSH), then restart timesyncd/chronyd. If it can't, the result says why apt may complain, and how to hurry it.
+  The ZFS way boots the VM, which reads the right time, so it needs nothing.
+- **Given up:** qemu-guest-agent's `virsh domtime --sync` would need the agent in every image.
+
 ## 2026-12-21 — When the VMs don't answer, say whether they're off or locked out
 - **Seen while writing Module 7's hints:** a learner who switches ufw on before allowing SSH can't be reached by
   the checks, and the lesson told them to "start the VMs" — they were running. Same for a broken sshd (Module 5)

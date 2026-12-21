@@ -79,6 +79,10 @@ writes, no shell injection, threads only through call_from_thread — and Python
   after changing a module; its log ends `checked app <sha16> …`.
 - `tools/module3_keys.py`: types Module 3's own keys into vim on ll-server (tmux, with pauses) and runs its checks
   — proves the lesson, not only the checks. Test bed only.
+- `tools/walk_lesson.py N`: walks module N as a learner — types every command of the steps (8-space-indented lines)
+  into a real login on the named VM (tmux 80×24, `su -l lab`), answers prompts as the lesson says, presses the
+  lesson's keys in editors/pagers (`KEYS`, `AFTER`, `LINES` tables per module), and writes a transcript plus the
+  checks and any watcher that fired. Read the transcript against the lesson's → promises. Test bed only.
 - GitHub Actions: build --check, compile, tests.
 
 ## Modules — each 1–2 hours, each builds on the one before
@@ -104,7 +108,7 @@ checks on Ubuntu (option A).
 4. ✅ Software & services (2026.12.12.2) — apt search/show/install/remove, dpkg -L/-S, sources + signing, updates,
    apt-mark hold (tree), systemctl now vs boot, journalctl (lab isn't in adm → sudo), edit/nginx -t/reload
    (add_header X-Lab "module4" in sites-available/default), own unit lab-app.service (python3 http.server on
-   127.0.0.1:8000, User=nobody, Restart=on-failure; Modules 8 and 10 build on it). 💥 `root` line without its ;.
+   127.0.0.1:8000, DynamicUser=yes, Restart=on-failure; Modules 8 and 10 build on it). 💥 `root` line without its ;.
 5. ✅ Users & security (2026.12.12.3) — web-team sudoers.d rule, chage/intern locked+expiring, lab@client key →
    maria@server, 10-hardening.conf (must sort before 50-cloud-init.conf), journalctl -u ssh, setuid list.
    💥 maria's authorized_keys 664 (StrictModes). catchup.order = client first (askpass ssh-copy-id while passwords
@@ -132,8 +136,9 @@ be started directly. Test new checks against real Linux where possible.
 
 Verified on the test bed (Ubuntu 24.04, docs/LAB-RUNS.md): building the VMs, save points (create and go back),
 the server's extra disks, every module's checks, catch-ups, break-fixes and run watchers (tools/check_the_checks.py),
-the command log, the locked-out message, Module 3 with the lesson's own vim keys. Still not: the lesson TEXT step by
-step as a learner (Modules 1, 2, 4–11), and the non-Ubuntu images with the lab's cloud-init. Claude runs these on the test bed.
+the command log, the locked-out message, Module 3 with the lesson's own vim keys, the lesson TEXT of Modules 1–7 typed
+step by step as a learner (tools/walk_lesson.py). Still not: Modules 8–11 walked as a learner, and the non-Ubuntu images
+with the lab's cloud-init. Claude runs these on the test bed.
 
 ## Rules the owner set (copied from backupmanager 2026-12-12 — keep them)
 

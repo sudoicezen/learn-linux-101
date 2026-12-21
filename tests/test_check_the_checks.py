@@ -109,6 +109,20 @@ def test_a_break_its_check_cant_see_is_a_finding(lab):
     assert finished and len(rep.findings) == 1 and "still passes after the break" in rep.findings[0]
 
 
+def test_a_break_whose_second_half_did_nothing_is_noted(lab):
+    """Module 7 (2026-12-21): two faults, one check each; one half of the break silently did nothing."""
+    m = module()
+    fx = m["exercise"][2]
+    fx["check"].append({"vm": "client", "run": "test -f $D/ok2c", "says": "client fixed"})
+    m["catchup"]["client"] += "; touch $D/ok2c"
+    fx["undo"] = {"server": "touch $D/ok1", "client": "touch $D/ok2c"}
+    fx["break"] = {"server": "rm $D/ok1", "client": "true"}       # the client half "worked" but changed nothing
+    finished, rep = go(m, lab)
+    assert finished and not rep.findings
+    assert rep.notes == ["Module 1 › breakfix: “client fixed” still passes after the break — did every part of the "
+                         "break work?"]
+
+
 def test_a_break_that_fails_is_a_finding(lab):
     m = module()
     m["exercise"][2]["break"] = {"server": "false"}

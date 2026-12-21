@@ -47,7 +47,7 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
 
   2. Search them: press Ctrl+R, then type  mkdir . bash shows the last command with mkdir in it.
      Don't run it this time — press Ctrl+C to cancel. (Enter would run it.)
-     "failing reverse-i-search"? Your history doesn't have mkdir yet — try  cd  instead.
+     "(failed reverse-i-search)"? Your history doesn't have mkdir yet — try  cd  instead.
 
 ── Variables ─────────────────────────────────────────────────────────────────
 
@@ -764,9 +764,11 @@ steps = '''
 
      The archive is smaller: it's compressed.
 
-  6. What's inside, without unpacking. The symlinks are kept:
+  6. What's inside, without unpacking. t = list; v ("verbose") shows each file like ls -l does:
 
-        tar tzf backups/practice.tar.gz
+        tar tvzf backups/practice.tar.gz
+
+     → current.txt -> config-v2.txt: the symlinks are kept, as links.
 
   7. A folder to test the restore in:
 

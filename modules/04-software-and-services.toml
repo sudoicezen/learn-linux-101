@@ -221,7 +221,7 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
 
         systemctl status nginx
 
-  2. Every service that's running:
+  2. Every service that's running (a long list: q leaves it):
 
         systemctl list-units --type=service --state=running
 
@@ -329,6 +329,9 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
   1. nginx's part of the journal. -u = this unit (service) only. It opens in a pager: G = the end, q leaves.
 
         sudo journalctl -u nginx
+
+     Lines longer than the window are cut off, with a > at the edge: the → key scrolls right, ← back.
+     (--no-pager prints everything at once, long lines wrapped.)
 
   2. Only since this boot (-b), and only the last 20 lines (-n 20):
 
@@ -485,7 +488,8 @@ what to do if it stops — then systemd starts it at boot, restarts it after a c
 the journal.
 
 Your program: a tiny web app on port 8000 (Python has one built in). It listens on 127.0.0.1 only — this
-machine — and runs as "nobody", an account with no rights, so a bug in it can't harm anything. Later modules
+machine — and runs as a user with no rights that systemd makes up just for it, so a bug in it can't harm
+anything. Later modules
 put nginx in front of it.
 '''
 steps = '''
@@ -513,15 +517,19 @@ steps = '''
 
         [Service]
         ExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app
-        User=nobody
+        DynamicUser=yes
         Restart=on-failure
 
         [Install]
         WantedBy=multi-user.target
 
      Esc, :wq .
-     ExecStart = the command · User = who it runs as · Restart=on-failure = start it again if it dies ·
-     WantedBy=multi-user.target = "start it at boot" (when enabled).
+     ExecStart = the command · DynamicUser=yes = systemd makes a user with no rights for it while it runs,
+     named after the unit · Restart=on-failure = start it again if it dies · WantedBy=multi-user.target =
+     "start it at boot" (when enabled).
+     (Older guides write User=nobody. systemd warns about that in the journal: every program run as nobody
+     could reach the others' files. A real program you install gets its own system user instead, like
+     www-data for nginx.)
 
   4. systemd reads unit files when told to:
 
@@ -565,7 +573,7 @@ hint = "Unit in /etc/systemd/system/lab-app.service, then sudo systemctl daemon-
 solution = '''
 sudo mkdir -p /srv/app
 echo "Hello from the lab app" | sudo tee /srv/app/index.html
-printf '[Unit]\nDescription=The lab'"'"'s little web app\n\n[Service]\nExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app\nUser=nobody\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n' | sudo tee /etc/systemd/system/lab-app.service
+printf '[Unit]\nDescription=The lab'"'"'s little web app\n\n[Service]\nExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app\nDynamicUser=yes\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n' | sudo tee /etc/systemd/system/lab-app.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now lab-app
 '''
@@ -579,7 +587,7 @@ hint = 'The unit goes in /etc/systemd/system/lab-app.service; then sudo systemct
 vm = "server"
 run = "test \"$(systemctl show -p Restart --value lab-app)\" = on-failure && test \"$(systemctl show -p NRestarts --value lab-app)\" -ge 1 && pid=$(systemctl show -p MainPID --value lab-app) && test \"$pid\" -gt 0 && test \"$(ps -o user= -p $pid | tr -d ' ')\" != root"
 says = "it came back after your crash test, and doesn't run as root"
-hint = 'sudo systemctl kill -s KILL lab-app, then systemctl status lab-app: it should be running again. The unit needs User=nobody and Restart=on-failure under [Service].'
+hint = 'sudo systemctl kill -s KILL lab-app, then systemctl status lab-app: it should be running again. The unit needs DynamicUser=yes and Restart=on-failure under [Service].'
 [[exercise.watch]]
 vm = 'server'
 run = 'test "$(systemctl show -p NeedDaemonReload --value lab-app 2>/dev/null)" = yes'
@@ -692,7 +700,7 @@ journalctl -u nginx --no-pager > $P/nginx-journal.txt || true
 chown -R lab:lab $P
 mkdir -p /srv/app
 [ -e /srv/app/index.html ] || echo "Hello from the lab app" > /srv/app/index.html
-printf '[Unit]\nDescription=The lab'"'"'s little web app\n\n[Service]\nExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app\nUser=nobody\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/lab-app.service
+printf '[Unit]\nDescription=The lab'"'"'s little web app\n\n[Service]\nExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app\nDynamicUser=yes\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/lab-app.service
 systemctl daemon-reload
 systemctl enable --now lab-app
 # the crash test: killed once, systemd brings it back (Restart=on-failure)

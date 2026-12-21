@@ -43,6 +43,9 @@ where am I, what's here, how do I get there.
 steps = '''
 ── On: server · as: lab ──────────────────────────────────────────────────────
 
+When you log in, the server greets you with some news: updates waiting, maybe "New release … available".
+Leave those for now — the lessons are made for this exact version, so never run do-release-upgrade here.
+
 Look at the last line in your terminal. That's the PROMPT, and it tells you three things:
 
         lab@server:~$
@@ -317,7 +320,8 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
      NAME says what it does, SYNOPSIS how to type it, DESCRIPTION lists every option.
 
   3. Still in the manual: search it. Type  /size  and press Enter. n jumps to the next match, N back.
-     Find the option that sorts by file size, largest first. Then press q to leave.
+     Find the option that sorts by file size, largest first. The first matches (--block-size, -h, -s)
+     are about other things: keep pressing n. Then press q to leave.
 
      (The answer is -S — a capital S. Upper and lower case are different options.)
 
@@ -438,7 +442,8 @@ Prompt:  lab@server:…$   (the folder doesn't matter here)
 
         id maria
 
-     She has a group of her own, also called maria — her PRIMARY group.
+     She has a group of her own, also called maria — her PRIMARY group. (users is a group Ubuntu's
+     adduser puts every new person in. Rocky and Alma don't.)
 
   7. Every account got its own home folder:
 
@@ -579,8 +584,9 @@ Prompt:  lab@server:…$   — if it says maria@ or sam@, type exit first.
 
         sudo cat /etc/shadow
 
-     Her password ({password}) → it works. maria is an admin. (The first time someone uses sudo it may
-     print a short warning first — "We trust you have received the usual lecture…". That's normal.)
+     Her password ({password}) → it works. maria is an admin. (When she logged in, Ubuntu already said
+     "To run a command as administrator (user "root"), use "sudo <command>"" — it tells that to everyone
+     in the group sudo, until they've used it once.)
 
  13. Back to lab — check that the prompt says lab@server:
 
@@ -955,11 +961,15 @@ Prompt:  lab@server:…$
 
         sudo apt install nginx
 
+     "Waiting for cache lock … It is held by process …" over and over? Ubuntu is installing its own updates
+     in the background. apt waits until they're done, then carries on by itself.
+
   5. Is it running? systemctl looks after services:
 
         systemctl status nginx
 
-     "active (running)" in green. Press q to leave.
+     "active (running)" in green. If the answer is longer than your window, it waits with a : or
+     (END) at the bottom: press q to leave.
 
   6. Ask it for its page, from the server itself (localhost = this machine):
 

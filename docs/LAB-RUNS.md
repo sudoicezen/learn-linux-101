@@ -19,13 +19,13 @@ here. Plain facts, numbers counted from the logs.
 
 | Module | check_the_checks | Notes |
 |---|---|---|
-| 1 Introduction | ✅ clean 2026-12-21, 24 watchers | 1 note: the break also re-opens “shared” (expected) |
-| 2 Files & text | ✅ clean 2026-12-21, 25 watchers | first run found the hard-link check passing on a fresh VM; fixed |
+| 1 Introduction | ✅ clean 2026-12-21, 24 watchers; walked | 1 note: the break also re-opens “shared” (expected) |
+| 2 Files & text | ✅ clean 2026-12-21, 25 watchers; walked | first run found the hard-link check passing on a fresh VM; fixed |
 | 3 vi and vim | ✅ clean 2026-12-21, 16 watchers | the cloud image has full vim 9.1.0016. 2026-12-21: the lesson's own keys (tools/module3_keys.py) pass every check |
-| 4 Software & services | ✅ clean 2026-12-21, 12 watchers | first run: 3 findings (hold un-ticked “tree installed”; figlet removal never in the log; crash test never done by the catch-up); fixed |
-| 5 Users & security | ✅ clean 2026-12-21, 18 watchers |  |
-| 6 Storage | ✅ clean 2026-12-21, 20 watchers | first run: blkid saw the GPT label as “a filesystem”, mkfs skipped, fstab got `UUID=  /data`; the report file missing after catch-up; fixed |
-| 7 Networking | ✅ clean 2026-12-21, 11 watchers | note: “client reaches the page through the firewall” passes before ufw is on (another check keeps it open) |
+| 4 Software & services | ✅ clean 2026-12-21, 12 watchers; walked | first run: 3 findings (hold un-ticked “tree installed”; figlet removal never in the log; crash test never done by the catch-up); fixed |
+| 5 Users & security | ✅ clean 2026-12-21, 19 watchers; walked |  |
+| 6 Storage | ✅ clean 2026-12-21, 20 watchers; walked | first run: blkid saw the GPT label as “a filesystem”, mkfs skipped, fstab got `UUID=  /data`; the report file missing after catch-up; fixed |
+| 7 Networking | ✅ clean 2026-12-21, 12 watchers; walked | note: “client reaches the page through the firewall” passes before ufw is on (another check keeps it open) |
 | 8 Processes & scheduling | ✅ clean 2026-12-21, 12 watchers |  |
 | 9 Scripting & backups | ✅ clean 2026-12-21, 19 watchers |  |
 | 10 Web server | ✅ clean 2026-12-21, 17 watchers | one run: the catch-up's requests raced nginx's reload (went to the old site); now waits for the shop's log |
@@ -33,6 +33,47 @@ here. Plain facts, numbers counted from the logs.
 
 
 ## Runs
+
+### 2026-12-21 — the lessons walked as a learner (tools/walk_lesson.py; app 2026.12.21.2 before release)
+Every command of the steps typed into a real login (tmux 80×24, `su -l lab`), prompts answered and editor keys
+pressed as the lesson says, then the exercise's checks and watchers. Transcripts read against the → promises.
+- **Module 1:** all 15 checks pass, no watcher fired. Text fixed: `man ls` /size — the first matches are
+  --block-size, -h, -s (6 × n to -S); `id maria` also shows `users` (Ubuntu's adduser); no "usual lecture" from
+  sudo — Ubuntu's own "To run a command as administrator…" at login instead; `systemctl status` waits for q only
+  when the answer is longer than the window; a note about the login greeting ("New release … available": never
+  do-release-upgrade on the lab).
+- **Module 2:** all checks pass. Text: bash says "(failed reverse-i-search)"; `tar tvzf` so "the symlinks are kept"
+  is visible (current.txt -> config-v2.txt).
+- **Module 3:** its keys were proven by module3_keys.py; its shell steps read and checked (no output promises off).
+- **Module 4:** all 11 checks pass. lab-app now DynamicUser=yes: runs as user `lab-app`, no "Special user nobody"
+  warning in its journal (it was there, in the learner's own `journalctl -u lab-app`). Text: q for the long
+  `list-units`; → scrolls right when journalctl cuts a line. The break-fix's nginx -t names line 44 while the
+  broken `root` line is 41 — as the lesson warns.
+- **Module 5:** all checks pass. **Real bug:** visudo -f makes a new sudoers.d file 640, `sudo visudo -c` then says
+  "bad permissions, should be mode 0440" (exit 1) — the steps never said chmod 440 (only the solution did). New
+  steps 5–6 (look, chmod 440); the "syntax error" watcher fired on it with the wrong reason — split into a
+  syntax watcher and a permissions watcher (both tried on the VM: each fires on its own mistake only). Text: the
+  break-fix's clue line is cut at 80 columns (→); `journalctl -t sudo -g 'not allowed'` finds your own command
+  too; Ubuntu's AppArmor list names programs that aren't installed.
+- **Module 6:** all checks pass. The break-fix said "read the error" of `sudo mount -a` — it prints none and exits
+  0 (nofail skips the missing disk); now `findmnt --verify` ("[E] unreachable on boot required source: UUID=…").
+  Explained: findmnt's harmless [W] for /swapfile; apt's "Waiting for cache lock" (background updates; also in
+  Module 1). Layout: five steps had their command on the numbered line (`5.    sudo vgs`); fixed, and a test
+  (`test_every_step_has_its_command_on_a_line_of_its_own`) keeps it so.
+- **Module 7:** all checks pass. **Real bug:** the break-fix's server half never worked — ufw printed "Skipping
+  inserting existing rule" (a DENY with the same match as the ALLOW), so "There are TWO problems" was one. Now `deny
+  … port 80` (no proto), verified by the break itself; the catch-up and undo remove both forms; check_the_checks
+  notes a check that still passes after a break. **Real bug:** the netplan YAML typed as printed came out with
+  doubled indentation (vim's YAML indenting + the learner's spaces) → "Invalid YAML: inconsistent indentation";
+  the lesson now says `:set paste`, a new watcher names invalid YAML, the card-name watcher only judges valid
+  YAML. Text: sudoedit opens nano on the client (EDITOR=vim is the server's); tracepath's "no reply" lines.
+- **check_the_checks afterwards:** Modules 4–7 from `fresh`: 0 findings, 6 notes; Modules 8–11: 0 findings,
+  3 notes (lab-app with DynamicUser works for all of them).
+- **The app:** going back to a save point resumed the VMs with their old clock (17 h behind); apt refused its lists
+  ("not valid yet") and Module 1's catch-up failed. `set_clock()` now sets it over SSH: 0–5 s off afterwards.
+- **The tool's own mistakes, found on the way** (none were the lesson's): runuser instead of a login (umask 0022,
+  not 0002); `cd` to the heading's "in:" folder; tmux eats a trailing `;` (sent as a raw key now); the break-fix's
+  solution on the wrong VM; su's 2 s wait after a wrong password.
 
 ### 2026-12-21 — hints in every module; Module 3 with real keys (app 2026.12.21.1 before release)
 - Modules 2–11 got step hints and watchers, each module run with check_the_checks as it was written. Findings,

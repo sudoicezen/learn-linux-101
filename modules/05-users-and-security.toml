@@ -69,33 +69,46 @@ steps = '''
 
      ⚠ File names in /etc/sudoers.d/ with a dot in them (web-team.conf) are IGNORED. No dots.
 
-  5. Check every sudo file:
+  5. Look at the files' permissions now:
+
+        sudo ls -l /etc/sudoers.d/
+
+     The two that were there are -r--r----- (440: read-only, root only). Yours is -rw-r----- (640): a new
+     file gets your usual permissions. sudo wants its rules read-only, so nothing changes them by accident.
+
+  6. Make it 440 like the others (chmod, module 1):
+
+        sudo chmod 440 /etc/sudoers.d/web-team
+
+  7. Check every sudo file:
 
         sudo visudo -c
 
-  6. What may sam do now?
+     → "parsed OK" for each. (Skip step 6 and it says "bad permissions, should be mode 0440".)
+
+  8. What may sam do now?
 
         sudo -l -U sam
 
 ── As sam ────────────────────────────────────────────────────────────────────
 
-  7. Become sam:
+  9. Become sam:
 
         su - sam
 
-  8. Reload nginx. sudo asks for SAM's password ({password}):
+ 10. Reload nginx. sudo asks for SAM's password ({password}):
 
         sudo systemctl reload nginx
 
      → it works.
 
-  9. Something the rule doesn't allow:
+ 11. Something the rule doesn't allow:
 
         sudo systemctl stop nginx
 
      → "Sorry, user sam is not allowed to execute … as root". sudo said no — and wrote that down.
 
- 10. Back to lab:
+ 12. Back to lab:
 
         exit
 '''
@@ -119,7 +132,13 @@ example = 'touch /etc/sudoers.d/web-team.conf'
 example_undo = 'rm /etc/sudoers.d/web-team.conf'
 [[exercise.watch]]
 vm = 'server'
-run = '! visudo -c >/dev/null 2>&1'
+run = 'visudo -c 2>&1 | grep -q "bad permissions"'
+says = "A file in /etc/sudoers.d isn't read-only (sudo visudo -c says \"bad permissions, should be mode 0440\"). sudo wants its rules 440: sudo chmod 440 /etc/sudoers.d/web-team"
+example = "install -m 640 /dev/null /etc/sudoers.d/web-team-mode"
+example_undo = 'rm /etc/sudoers.d/web-team-mode'
+[[exercise.watch]]
+vm = 'server'
+run = 'visudo -c 2>&1 | grep -qi -e "syntax error" -e "parse error"'
 says = "sudo's rules have a syntax error (sudo visudo -c names the file and line). This sudo skips the bad line, but older ones refuse to work at all. Fix it with sudo visudo -f FILE: visudo checks the rules before it saves."
 example = "echo '%team ALL=(root) /usr/bin/systemctl reload nginx,' > /etc/sudoers.d/web-team-broken"
 example_undo = 'rm /etc/sudoers.d/web-team-broken'
@@ -487,6 +506,8 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
   7. sudo logs every command, with who ran it. The refused ones — sam's attempt from the first exercise:
 
         sudo journalctl -t sudo -g 'not allowed'
+
+     The last line is your own command: sudo wrote it down too, and it contains the words "not allowed".
 '''
 hint = "sudo journalctl -u ssh --no-pager | grep \"Accepted publickey for maria\" > ~/practice/maria-logins.txt — log in as maria from the client first if there's nothing to find."
 solution = '''
@@ -548,9 +569,11 @@ steps = '''
 
         find / -xdev -type d -perm -0002 2>/dev/null
 
-     /tmp and /var/tmp, mainly. Look at /tmp:
+     /tmp and /var/tmp, mainly.
 
-  5.    ls -ld /tmp
+  5. Look at /tmp:
+
+        ls -ld /tmp
 
      → drwxrwxrwt — the t at the end is the STICKY bit: everyone may write there, but only a file's owner may
      delete or rename it.
@@ -560,6 +583,8 @@ steps = '''
         sudo aa-status
 
      "enforce" = it blocks what the program's profile doesn't allow; "complain" = it only logs it.
+     Ubuntu loads profiles for many programs that aren't installed here (browsers, chat apps): they wait
+     in case you install one.
 
 On Rocky/Alma the same job is done by SELinux: getenforce says Enforcing; ls -Z shows each file's label. When
 something works as root but is still "Permission denied", SELinux is the first suspect — fix the label
@@ -616,7 +641,7 @@ steps = '''
 
 ── On: server · as: lab ──────────────────────────────────────────────────────
 
-  • The server knows WHY it refused. sshd's journal:
+  • The server knows WHY it refused. sshd's journal (a line cut off with > at the edge: → scrolls right):
 
         sudo journalctl -u ssh -n 20
 

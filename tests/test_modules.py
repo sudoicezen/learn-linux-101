@@ -47,6 +47,15 @@ def test_every_snippet_is_valid_bash_and_text_is_filled(m):
         assert vm in LL.VMS and bash_ok(LL.fill(s))
 
 
+@pytest.mark.parametrize("m", MODS, ids=lambda m: m["id"])
+def test_every_step_has_its_command_on_a_line_of_its_own(m):
+    """'  5.    sudo vgs' hides the command after the number, with nothing said about it (found by the lesson walk,
+    tools/walk_lesson.py, which types the 8-space-indented lines): the idea first, then the command, indented."""
+    for e in m["exercise"]:
+        bad = re.findall(r"(?m)^ {0,3}\d+\. {3,}\S.*$", e.get("steps", ""))
+        assert not bad, (e["id"], bad)
+
+
 def test_no_check_compares_two_command_outputs():
     """test "$(cmd A)" = "$(cmd B)" passes when both commands fail and print nothing — on a fresh VM, before the
     learner did anything (found by check_the_checks in Module 2's hard-link check, 2026-12-20). Use test A -ef B,

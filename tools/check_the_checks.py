@@ -232,12 +232,20 @@ def check_module(m: dict, run, rep: Report) -> bool:
         if not worked:
             rep.finding(f"Module {n} › {e['id']}: the break {msg}")
         else:
-            state = ex_state(run_checks(m, e, run))
+            results = run_checks(m, e, run)
+            state = ex_state(results)
             if state == "unknown":
                 rep.couldnt(f"Module {n} › {e['id']}: no answer after the break")
                 return False
             if state == "pass":
                 rep.finding(f"Module {n} › {e['id']}: its check still passes after the break — it can't see the fault")
+            elif len(results) > 1:
+                # Module 7's break had two halves; ufw skipped one ("existing rule") and the other alone made the
+                # exercise fail — the lesson's "TWO problems" was one. A check the break leaves passing says so.
+                for c, s in results:
+                    if s == "pass":
+                        rep.note(f"Module {n} › {e['id']}: “{c['says']}” still passes after the break — "
+                                 "did every part of the break work?")
             broken = [x["id"] for x in exercises if ex_state(run_checks(m, x, run)) == "fail"]
             if broken:
                 rep.note(f"Module {n} › {e['id']}: the break also re-opens {', '.join(broken)}")

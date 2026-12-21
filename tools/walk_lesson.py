@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Walk a module as a learner: type every command of the lesson's steps, in order, into a real terminal (tmux) on
+the VM the step names — as lab, in one shell per VM, so cd, su - and exit carry over as they do for a person —
+answer prompts the way the lesson says (passwords, Y, Enter through adduser's questions), press the keys the lesson
+gives inside nano/less/man, and write down what the screen shows. After each exercise: its checks, and whether any
+mistake watcher fired although the lesson was followed exactly.
+
+check_the_checks.py proves the checks with the catch-up; this proves the LESSON TEXT: its commands work, in its
+order, from where the learner stands. Read the transcript against the lesson's promises (→ lines).
+
+Test bed only. Takes both VMs back to the save point `fresh`, catches up the modules before N, changes the VMs:
+  python3 tools/walk_lesson.py N [--from EXERCISE_ID] [--out FILE]      (from the repo, with the lab built)
+"""
+import argparse
+import re
+import shlex
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_the_checks import load_app  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+# tmux runs as root; the shell in it is lab's LOGIN (su -l: PAM session, so umask 0002 as over SSH — runuser
+# skips that and gives 0022, which made Module 1's -rwxrwxr-x look wrong).
+T = "tmux -L ll101walk"
+
+# Lines in steps that are drawings or placeholders, not commands — per module: line → None (skip) or what to type.
+# A leading & = type it and don't wait for the prompt (it keeps running, like tail -f; AFTER stops it).
+# A leading ! = run it in a SECOND terminal (a fresh login as lab), while the first one is busy.
+LINES = {
+    1: {"lab@server:~$": None, "getent group NAME          (NAME = the group ls -ld showed)": "getent group root"},
+    2: {"sudo tail -f /var/log/nginx/access.log": "&sudo tail -f /var/log/nginx/access.log"},
+    4: {"sudo journalctl -u nginx -f": "&sudo journalctl -u nginx -f",
+        "sudo systemctl restart nginx": "!sudo systemctl restart nginx",
+        # the unit file's lines are typed in vim (KEYS), not run
+        **{x: None for x in ("[Unit]", "Description=The lab's little web app", "[Service]", "[Install]",
+                             "ExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app",
+                             "DynamicUser=yes", "Restart=on-failure", "WantedBy=multi-user.target",
+                             'add_header X-Lab "module4";')}},
+    6: {x: None for x in (":r !lsblk -no UUID /dev/disk/by-id/virtio-spare-part1",
+                          "UUID=…the uuid…  /data  ext4  defaults,nofail  0  2", "/swapfile  none  swap  sw  0  0",
+                          "/dev/labvg/web  /srv/lvweb  ext4  defaults,nofail  0  2",
+                          "LABEL=labbtr  /mnt/btr  btrfs  defaults,nofail  0  0")},
+    7: {"{server_ip} server www": None, "sudo netplan try": "&sudo netplan try",
+        **{x: None for x in ("network:", "version: 2", "ethernets:", "enp1s0:", "nameservers:",
+                             "addresses: [1.1.1.1, 9.9.9.9]")}},
+    5: {x: None for x in ("%team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx",
+                          "PermitRootLogin no", "PasswordAuthentication no", "KbdInteractiveAuthentication no")},
+}
+# Keys a learner presses inside a full-screen program, per module: command (or "exercise:command") → [keys], or a
+# list of key lists, one per time the command comes. "K:x" = tmux key name x, "@" = note the screen here, anything
+# else is typed as text, "SH:cmd" types what cmd prints on the VM. Default for a screen: q. A first key "*" = use these keys at every screen of the command.
+KEYS = {
+    1: {
+        "nano notes.txt": ["@", "K:End", "K:Enter", "written with nano", "K:C-o", "@", "K:Enter", "K:C-x"],
+        "less /etc/services": ["@", "K:Space", "b", "/ssh", "K:Enter", "@", "q"],
+        "man ls": ["@", "/size", "K:Enter", "@", "n", "n", "n", "n", "@", "q"],
+    },
+    2: {
+        "nano todo.txt": ["@", "learn find", "K:Enter", "learn grep", "K:C-o", "K:Enter", "K:C-x"],
+        "vim hello-vim.txt": [["@", "i", "@", "hello from vim", "K:Escape", "@", ":wq", "K:Enter"],
+                              ["i", "nonsense", "K:Escape", ":q", "K:Enter", "@", ":q!", "K:Enter"]],
+    },
+    4: {
+        "sudo apt upgrade": ["*", "@", "K:Enter"],
+        "sudo journalctl -u nginx": ["@", "G", "@", "q"],
+        "config:sudoedit /etc/nginx/sites-available/default": [
+            "/server_name _", "K:Enter", "o", 'add_header X-Lab "module4";', "K:Escape", "@", ":wq", "K:Enter"],
+        "breakfix:sudoedit /etc/nginx/sites-available/default": [
+            "/root \\/var", "K:Enter", "@", "A;", "K:Escape", "@", ":wq", "K:Enter"],
+        "sudoedit /etc/systemd/system/lab-app.service": [
+            "@", "i", "[Unit]", "K:Enter", "Description=The lab's little web app", "K:Enter", "K:Enter",
+            "[Service]", "K:Enter",
+            "ExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/app", "K:Enter",
+            "DynamicUser=yes", "K:Enter", "Restart=on-failure", "K:Enter", "K:Enter", "[Install]", "K:Enter",
+            "WantedBy=multi-user.target", "K:Escape", "@", ":wq", "K:Enter"],
+    },
+    5: {
+        "sudo EDITOR=vim visudo -f /etc/sudoers.d/web-team": [
+            "@", "i", "%team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx",
+            "K:Escape", "@", ":wq", "K:Enter"],
+        "sudoedit /etc/ssh/sshd_config.d/10-hardening.conf": [
+            "i", "PermitRootLogin no", "K:Enter", "PasswordAuthentication no", "K:Enter",
+            "KbdInteractiveAuthentication no", "K:Escape", "@", ":wq", "K:Enter"],
+    },
+    6: {
+        "fstab:sudoedit /etc/fstab": [
+            ["G", ":r !lsblk -no UUID /dev/disk/by-id/virtio-spare-part1", "K:Enter", "0", "i", "UUID=", "K:Escape",
+             "A", "  /data  ext4  defaults,nofail  0  2", "K:Escape", "@", ":wq", "K:Enter"],
+            ["G", "o", "/swapfile  none  swap  sw  0  0", "K:Escape", "@", ":wq", "K:Enter"]],
+        "lvm:sudoedit /etc/fstab": [
+            "G", "o", "/dev/labvg/web  /srv/lvweb  ext4  defaults,nofail  0  2", "K:Escape", "@", ":wq", "K:Enter"],
+        # the learner compares fstab's UUID with blkid's and fixes the one wrong character (the last)
+        "breakfix:sudoedit /etc/fstab": [
+            "/^UUID=", "K:Enter", "f ", "h", "@", "r",
+            "SH:blkid -s UUID -o value /dev/disk/by-id/virtio-spare-part1 | tail -c 2", "K:Escape", "@", ":wq",
+            "K:Enter"],
+        "btrfs:sudoedit /etc/fstab": [
+            "G", "o", "LABEL=labbtr  /mnt/btr  btrfs  defaults,nofail  0  0", "K:Escape", "@", ":wq", "K:Enter"],
+    },
+    7: {
+        # the lesson's lines, typed as printed (with their leading spaces) — as a learner copies them
+        "sudoedit /etc/netplan/60-dns.yaml": [
+            ":set paste", "K:Enter", "i", "network:", "K:Enter", "  version: 2", "K:Enter", "  ethernets:", "K:Enter", "    enp1s0:",
+            "K:Enter", "      nameservers:", "K:Enter", "        addresses: [1.1.1.1, 9.9.9.9]", "K:Escape", "@",
+            ":wq", "K:Enter"],
+        "breakfix:sudoedit /etc/hosts": [                # on the client: nano
+            "K:C-w", "192.168.124.99", "K:Enter", "@", "K:C-k", "192.168.124.10 server www", "K:Enter", "@",
+            "K:C-o", "K:Enter", "K:C-x"],
+        "names:sudoedit /etc/hosts": [
+            [r"/^192\.168\.124\.10 server", "K:Enter", "@", "A", " www", "K:Escape", "@", ":wq", "K:Enter"],
+            # the client: nano (EDITOR=vim is only set on the server)
+            ["@", "K:C-w", "192.168.124.10 server", "K:Enter", "K:End", " www", "@", "K:C-o", "K:Enter", "K:C-x"]],
+    },
+}
+# Keys a step gives that aren't a command (Ctrl+R, Ctrl+C on a tail -f), pressed after a command comes back:
+# command (or "exercise:command") → [(vm, keys)].
+AFTER = {
+    2: {
+        "history": [("server", ["K:C-r", "mkdir", "@", "K:C-c"])],
+        "reading:curl http://server": [("server", ["@", "K:C-c"])],
+    },
+    4: {"!sudo systemctl restart nginx": [("server", ["@", "K:C-c"])]},
+    7: {"sudo netplan try": [("server", ["@", "K:Enter", "@"])]},
+}
+
+WAIT = r'''
+end=$((SECONDS+%(t)d)); prev=""; same=0; state=timeout
+while [ $SECONDS -lt $end ]; do
+  sleep 0.6
+  p=$(%(T)s capture-pane -p -t w 2>/dev/null) || { state=gone; break; }
+  last=$(printf '%%s\n' "$p" | sed '/^[[:space:]]*$/d' | tail -n1)
+  if [ "$p" = "$prev" ]; then same=$((same+1)); else same=0; prev=$p; fi
+  if [[ $last =~ ^[a-z]+@(server|client):.*[\$#]$ ]]; then state=prompt; break; fi
+  [ $same -ge 2 ] || continue
+  if [[ $last =~ [Pp]assword[^:]*:$ ]]; then state=password; break; fi
+  if [[ $last =~ \[[Yy]/[Nn]\]\ ?$|\(y\|n\)\?\ ?$|\(y,N\)\ ?$ ]]; then state=yn; break; fi
+  if [[ $last =~ \[\]:$|^Enter\ file\ in\ which|passphrase.*:$ ]]; then state=field; break; fi
+  if [[ $last =~ \(yes/no.*\)\?$ ]]; then state=yesno; break; fi
+  # a pager (less, man, systemctl) or an editor (nano, vim) — a slow, silent command is NOT a screen
+  if [ $same -ge 4 ] && { [ %(full)d = 1 ] || [[ $last =~ ^:$|\(END\)|Manual\ page|^lines\ [0-9]|\^X\ Exit|^~|--\ INSERT ]]; }; then state=screen; break; fi
+done
+echo "STATE=$state"
+%(T)s capture-pane -p -J -S -2000 -t w | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+'''
+
+
+def commands(steps: str, where: str, skip: dict) -> list[tuple[str, str]]:
+    """(vm, command) for each 8-space-indented line of the steps, following the '── On: X' headings."""
+    vm = "client" if where.startswith("client") else "server"
+    out = []
+    for line in steps.splitlines():
+        m = re.match(r"── On: (server|client)", line)
+        if m:
+            vm = m.group(1)
+            d = re.search(r"· in: (\S+)", line)         # "Your prompt should end in …: cd there first"
+            if d:
+                out.append((vm, "cd" if d.group(1) == "~" else f"cd {d.group(1)}"))
+            continue
+        m = re.match(r"^ {8}(\S.*)$", line)
+        if not m:
+            continue
+        cmd = m.group(1).rstrip()
+        if cmd in skip:
+            cmd = skip[cmd]
+            if cmd is None:
+                continue
+        if cmd[0] in "^|→" or "└──" in cmd:
+            continue
+        out.append((vm, cmd))
+    return out
+
+
+class Walk:
+    def __init__(self, ll, cfg, n: int, log):
+        self.ll, self.cfg, self.n, self.log = ll, cfg, n, log
+        self.started = set()
+        self.ex = ""
+
+    def tmux(self, vm: str, args: str) -> None:
+        self.ll.run_on(vm, f"{T} {args}", self.cfg, timeout=30)
+
+    def start(self, vm: str) -> None:
+        if vm in self.started:
+            return
+        self.ll.run_on(vm, f"{T} kill-server 2>/dev/null; {T} new-session -d -s w -x 80 -y 24 'su -l lab'; "
+                           "sleep 1", self.cfg, timeout=30)
+        self.started.add(vm)
+
+    def wait(self, vm: str, t: int = 90, full: bool = False) -> tuple[str, str]:
+        rc, out = self.ll.run_on(vm, WAIT % {"t": t, "T": T, "full": int(full)}, self.cfg, timeout=t + 30)
+        state, _, screen = out.partition("\n")
+        return state.removeprefix("STATE="), screen
+
+    def type_text(self, vm: str, text: str) -> None:
+        """Type text as it is. tmux reads a ; at the end of an argument as ITS command separator (it ate the ; of
+        Module 4's add_header line), so every ; goes as a raw key (-H 3b)."""
+        parts = text.split(";")
+        cmds = []
+        for i, part in enumerate(parts):
+            if part:
+                cmds.append(f"{T} send-keys -t w -l {shlex.quote(part)}")
+            if i < len(parts) - 1:
+                cmds.append(f"{T} send-keys -t w -H 3b")
+        self.ll.run_on(vm, "\n".join(cmds) + "\n", self.cfg, timeout=30)
+
+    def keys(self, vm: str, ks: list[str]) -> list[str]:
+        """Press keys; return the screens noted at '@'."""
+        snaps = []
+        for k in ks:
+            if k == "@":
+                time.sleep(0.8)
+                snaps.append(self.ll.run_on(vm, f"{T} capture-pane -p -t w", self.cfg, timeout=30)[1])
+            elif k.startswith("K:"):
+                self.tmux(vm, f"send-keys -t w {k[2:]}")
+            elif k.startswith("SH:"):                 # type what a command on the VM prints (what the learner reads)
+                self.type_text(vm, self.ll.run_on(vm, k[3:], self.cfg, timeout=30)[1].strip())
+            else:
+                self.type_text(vm, k)
+            time.sleep(0.4)
+        return snaps
+
+    @staticmethod
+    def fullscreen(cmd: str) -> bool:
+        """A command that opens a pager or an editor: a still screen there means it waits for keys."""
+        w = cmd.split()
+        while w and (w[0] in ("sudo", "sudoedit") or "=" in w[0] or w[0].startswith("-")):
+            if w[0] == "sudoedit":
+                return True
+            w = w[1:]
+        return bool(w) and w[0] in ("less", "more", "man", "nano", "vim", "vi", "view", "top", "htop", "tmux",
+                                    "systemctl", "journalctl", "crontab", "visudo", "vipw", "watch")
+
+    def lookup(self, table: dict, cmd: str):
+        d = table.get(self.n, {})
+        return d.get(f"{self.ex}:{cmd}", d.get(cmd))
+
+    def run(self, vm: str, cmd: str) -> None:
+        self.start(vm)
+        self.ll.run_on(vm, f"{T} send-keys -t w C-l; sleep 0.4; {T} clear-history -t w", self.cfg, timeout=30)
+        if cmd.startswith("!"):                       # a second terminal
+            rc, out = self.ll.run_on(vm, f"su -l lab -c {shlex.quote(self.ll.fill(cmd[1:]))}", self.cfg, timeout=120)
+            self.log(f"\n[{vm}, second terminal] $ {cmd[1:]}    (rc={rc})")
+            for x in out.splitlines()[:30]:
+                self.log("    │ " + x)
+            self.after(cmd)
+            return
+        keep_running = cmd.startswith("&")
+        cmd = cmd.removeprefix("&")
+        self.type_text(vm, self.ll.fill(cmd))
+        self.tmux(vm, "send-keys -t w Enter")
+        if keep_running:
+            time.sleep(3)
+            self.log(f"\n[{vm}] $ {cmd}    (left running)")
+            self.after(cmd)
+            return
+        notes, special = [], self.lookup(KEYS, cmd)
+        if special and isinstance(special[0], list):
+            special = special.pop(0)
+        repeat = bool(special) and special[0] == "*"
+        if repeat:
+            special = special[1:]
+        for _ in range(15):
+            state, screen = self.wait(vm, 600 if "apt" in cmd else 90, full=self.fullscreen(cmd))
+            if state == "prompt":
+                break
+            if state == "password":
+                notes.append("⌨ typed the password at: " + screen.splitlines()[-1].strip())
+                self.keys(vm, [self.ll.fill("{password}"), "K:Enter"])
+                time.sleep(3.5)                       # a wrong password: PAM waits ~2 s before saying so
+            elif state == "yn":
+                notes.append("⌨ answered y to: " + screen.splitlines()[-1].strip())
+                self.keys(vm, ["y", "K:Enter"])
+            elif state == "yesno":
+                notes.append("⌨ answered yes to: " + screen.splitlines()[-1].strip())
+                self.keys(vm, ["yes", "K:Enter"])
+            elif state == "field":
+                notes.append("⌨ Enter at: " + screen.splitlines()[-1].strip())
+                self.keys(vm, ["K:Enter"])
+            elif state == "screen":
+                for s in self.keys(vm, special or ["@", "q"]):
+                    notes.append("📺 screen:\n" + "\n".join("   ║ " + x for x in s.rstrip().splitlines() if x.strip()))
+                if not repeat:
+                    special = ["q"]                   # still a screen after the keys: leave it
+            else:
+                notes.append(f"⚠ {state}: the command didn't come back to a prompt")
+                self.keys(vm, ["K:C-c"])
+                break
+        else:
+            notes.append("⚠ gave up waiting for a prompt")
+        self.log(f"\n[{vm}] $ {cmd}")
+        for n_ in notes:
+            self.log("    " + n_)
+        body = [x for x in screen.splitlines()]
+        if body and re.search(r"[$#]$", body[-1]):
+            body = body[:-1]                          # the next prompt
+        if body and body[0].rstrip().endswith(cmd[-20:].rstrip()):
+            body = body[1:]                           # the command line itself
+        for x in body[:60]:
+            self.log("    │ " + x)
+        if len(body) > 60:
+            self.log(f"    │ … {len(body) - 60} more lines")
+        self.after(cmd)
+
+    def after(self, cmd: str) -> None:
+        for vm2, ks in self.lookup(AFTER, cmd) or []:
+            self.start(vm2)
+            self.log(f"    [{vm2}] keys: {' '.join(k for k in ks if k != '@')}")
+            for s in self.keys(vm2, ks):
+                self.log("    📺 screen:\n" + "\n".join("   ║ " + x for x in s.rstrip().splitlines() if x.strip()))
+            state, _s = self.wait(vm2, 30)
+            if state != "prompt":
+                self.log(f"    ⚠ {state} after the keys")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("n", type=int)
+    ap.add_argument("--from", dest="start", default="")
+    ap.add_argument("--out", default="")
+    ap.add_argument("--no-reset", action="store_true", help="keep the VMs as they are (with --from)")
+    a = ap.parse_args()
+    ll = load_app()
+    cfg = ll.load_cfg()
+    mods = sorted(ll.load_modules([REPO / "modules"], []), key=lambda m: m["number"])
+    mod = next(m for m in mods if m["number"] == a.n)
+    fh = open(a.out, "w") if a.out else None
+
+    def log(s: str) -> None:
+        print(s, flush=True)
+        if fh:
+            fh.write(s + "\n")
+            fh.flush()
+
+    if not a.no_reset:
+        for vm in ll.VMS:
+            ok, msg = ll.save_point(vm, "fresh", cfg, "revert")
+            log(f"{vm}: back to fresh: {'done' if ok else msg}")
+        for _ in range(80):
+            if all(ll.reachable(vm, cfg) for vm in ll.VMS):
+                break
+            time.sleep(3)
+        before = [m for m in mods if m["number"] < a.n]
+        if before:
+            ok, msg = ll.catch_up(before, cfg, lambda s: None)
+            log(f"catch-up 1–{a.n - 1}: {'ok' if ok else msg}")
+    w = Walk(ll, cfg, a.n, log)
+    going = not a.start
+    for e in mod["exercise"]:
+        going = going or e["id"] == a.start
+        if not going:
+            continue
+        log(f"\n━━━━ {e['id']}: {e['title']} ━━━━")
+        if e.get("kind") == "breakfix":
+            for vm, s in e.get("break", {}).items():
+                rc, out = ll.run_on(vm, ll.fill(s), cfg, timeout=180)
+                log(f"(break on {vm}: rc={rc})")
+            if a.start == e["id"] or not a.start:
+                time.sleep(1)
+        w.ex = e["id"]
+        last_vm = "client" if e.get("where", "server").startswith("client") else "server"
+        for vm, cmd in commands(e.get("steps", ""), e.get("where", "server"), LINES.get(a.n, {})):
+            w.run(vm, cmd)
+            last_vm = vm
+        if e.get("kind") == "breakfix":
+            log("\n(break-fix: running its solution as a learner would after finding the fault)")
+            for line in e.get("solution", "").splitlines():
+                m = re.match(r"#\s*(client|server)\b", line.strip())
+                if m:                                 # "# client: …" — the next lines are for that VM
+                    last_vm = m.group(1)
+                    continue
+                line = line.split("  #")[0].strip()
+                if line and not line.startswith("#"):
+                    w.run(last_vm, line)              # where the steps ended up: the VM with the fault
+        for c in e.get("check", []):
+            rc, _o = ll.run_on(c["vm"], ll.fill(c["run"]), cfg, timeout=60)
+            log(f"  {'✔' if rc == 0 else '✘'} check: {c['says']}")
+        for wt in e.get("watch", []):
+            if "run" in wt:
+                rc, _o = ll.run_on(wt.get("vm", "server"), ll.fill(wt["run"]), cfg, timeout=60)
+                if rc == 0:
+                    log(f"  👀 WATCHER FIRED (lesson followed!): {wt['says']}")
+    for vm in w.started:
+        ll.run_on(vm, f"{T} kill-server 2>/dev/null; true", cfg, timeout=30)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

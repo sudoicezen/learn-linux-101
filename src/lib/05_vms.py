@@ -141,6 +141,25 @@ def eject_discs(vm: str) -> None:
             virsh("change-media", dom(vm), p[2], "--eject", "--live", timeout=30)
 
 
+CLOCK_BEHIND = ("Its clock may be behind for a few minutes (it went back with the save point): apt may say "
+                "\"not valid yet\" until it catches up. sudo systemctl restart systemd-timesyncd hurries it along.")
+
+
+def set_clock(vm: str, cfg: dict, wait: int = 90) -> bool:
+    """A save point keeps the running VM's memory, clock included: going back resumes it hours or days behind, and
+    apt refuses the package lists ("Release file … is not valid yet") until the time service catches up, minutes
+    later (found on the test bed, 2026-12-21: Module 1's catch-up failed right after going back). Set the clock
+    from this computer's, then let the VM's time service fine-tune it. Best effort → True when it was set."""
+    end = time.monotonic() + wait
+    while True:
+        rc, _ = run_on(vm, f"date -u -s @{int(time.time())} >/dev/null || exit 1\n"
+                           "systemctl restart systemd-timesyncd 2>/dev/null || systemctl restart chronyd 2>/dev/null"
+                           "\ntrue\n", cfg, timeout=20)
+        if rc != 255 or time.monotonic() > end:   # 255: SSH doesn't answer yet (it's just been resumed)
+            return rc == 0
+        time.sleep(3)
+
+
 def save_point(vm: str, name: str, cfg: dict, what: str) -> tuple[bool, str]:
     """libvirt snapshots (qcow2 disks): create keeps a running VM's memory too, so going back resumes it."""
     if what == "create":
@@ -151,7 +170,9 @@ def save_point(vm: str, name: str, cfg: dict, what: str) -> tuple[bool, str]:
         was = vm_info(vm, cfg)["state"]
         rc, out = virsh("snapshot-revert", dom(vm), name, timeout=300)
         if rc == 0 and vm_info(vm, cfg)["state"] != "running":
-            virsh("start", dom(vm))
+            virsh("start", dom(vm))              # a save point of a VM that was off: it boots, its clock is right
+        elif rc == 0 and not set_clock(vm, cfg):
+            out = (out.strip() + "\n" if out.strip() else "") + CLOCK_BEHIND
         elif rc != 0:
             if was == "running" and vm_info(vm, cfg)["state"] != "running":
                 virsh("start", dom(vm))          # a failed revert can leave it off: put it back as it was

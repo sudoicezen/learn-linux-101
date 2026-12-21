@@ -119,6 +119,33 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.21.2
+- **Modules 1–7 walked as a learner.** A new tool (`tools/walk_lesson.py`) types every command of a lesson into a
+  real terminal on the VM, answers the questions the way the lesson says, presses the lesson's keys in nano, vim
+  and the pagers, and keeps a record of the screen. Each record was read against what the lesson promises. Every
+  check now passes when you follow the lesson exactly. What it found and fixed:
+  - **Module 7's break-fix had only one problem, not two.** Its firewall rule never went in: ufw calls a DENY that
+    matches an existing ALLOW "an existing rule" and skips it. The break now uses a rule ufw accepts and checks that
+    it went in. The lab check tool now also notes any check a break leaves passing, so this can't hide again.
+  - **Module 7's netplan file came out broken in vim.** vim indents YAML lines by itself, on top of the spaces you
+    type: netplan said "inconsistent indentation". The lesson now says `:set paste` first, and a new hint spots
+    invalid YAML.
+  - **Module 5: `sudo visudo -c` complained "bad permissions" for everyone.** visudo makes the new file 640, and
+    sudo wants 440. The steps now include `sudo chmod 440` (the solution had it). The hint that called this a
+    "syntax error" is now two hints, one per cause.
+  - **Module 4's app runs with `DynamicUser=yes` instead of `User=nobody`.** systemd warned "this is not safe" about
+    nobody, right in the journal you read in the next step. The lesson says why.
+  - **Module 6's break-fix said "read the error" of `mount -a`, which prints none** (`nofail` skips a missing disk
+    quietly). It now shows `findmnt --verify`, which names the bad line. Also explained: the harmless swap-file
+    warning, and "Waiting for cache lock" when Ubuntu updates itself in the background.
+  - Smaller fixes, all to match what the VM really shows: where `man ls` finds -S; the `users` group; Ubuntu's
+    sudo note at login; q for long `systemctl` answers; → for lines journalctl cuts off; "(failed
+    reverse-i-search)"; `tar tvzf` to see that links are kept; nano (not vim) opens on the client; tracepath's "no
+    reply" lines; never run do-release-upgrade on the lab. Five steps in Module 6 had their command on the number
+    line; a test keeps that from coming back.
+- **Going back to a save point sets the VMs' clock.** A save point brings back the clock it had: 17 hours behind
+  after a day, and apt refused to update ("not valid yet") until it caught up. The app now sets it at once.
+
 ### 2026.12.21.1
 - **Hints in every module now (👀).** Modules 2–11 got what Module 1 had: a hint for each check (shown when you're
   stuck on it), and watchers for the classic mistakes — 181 in all. Some examples: `city = Paris` with spaces; the

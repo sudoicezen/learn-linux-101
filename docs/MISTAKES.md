@@ -63,6 +63,23 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
 - **Telling the learner to start VMs that are running.** When SSH is shut (ufw on without the SSH rule, a broken
   sshd), the lesson said "Start them". Now `not_answering()` asks libvirt first and shows the exercise's
   `unreachable` text when they run.
+- **Walking a lesson in a shell that isn't a real login.** The first lesson walk ran lab's shell with `runuser`,
+  which skips the PAM session: umask 0022 instead of SSH's 0002, so Module 1's correct `-rwxrwxr-x` looked wrong.
+  Act as the learner does: tools/walk_lesson.py logs in with `su -l lab` in an 80×24 tmux window (pagers like
+  `systemctl status` only wait for q when the answer doesn't fit). Check a surprise against a real SSH login
+  before changing the lesson.
+- **Forgetting that a save point brings its clock back.** The libvirt save point keeps the VM's memory, clock
+  included; apt refused its lists ("not valid yet") right after going back, and a catch-up failed. Anything that
+  restores a VM must also restore its time (`set_clock()`).
+- **A break that silently does nothing.** Module 7's break had two halves; ufw skipped the DENY as an "existing
+  rule" (same match as the ALLOW) and the hosts half alone made the exercise fail — so "There are TWO problems"
+  was one, for every learner, and check_the_checks saw nothing wrong. A break ends by checking its own effect
+  (`… || { echo "…didn't go in"; exit 1; }`); check_the_checks notes each check that still passes after it.
+- **Text to type that vim will indent too.** Typed YAML in vim with filetype indenting doubles the spaces.
+  Before a step that types indented lines in vim: `:set paste`.
+- **Leaving out a step the solution has.** Module 5's solution did chmod 440 on the sudoers file; the steps didn't,
+  so `visudo -c` (the next step) complained for every learner. Walk the STEPS, not the solution
+  (tools/walk_lesson.py).
 
 ## Working with the owner
 

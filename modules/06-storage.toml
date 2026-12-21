@@ -109,9 +109,9 @@ ext4 filesystem on the first.
 steps = '''
 ── On: server · as: lab ──────────────────────────────────────────────────────
 
-D below is short for the disk's stable name. Set it as a variable (module 2) so you can't mistype it:
+  1. D below is short for the disk's stable name. Set it as a variable (module 2) so you can't mistype it:
 
-  1.    D=/dev/disk/by-id/virtio-spare
+        D=/dev/disk/by-id/virtio-spare
 
   2. Check it's the right disk — 2 G, no partitions:
 
@@ -371,9 +371,13 @@ steps = '''
 
         sudo pvs
 
-  5.    sudo vgs
+  5. The volume group made from it:
 
-  6.    sudo lvs
+        sudo vgs
+
+  6. The logical volume in that group:
+
+        sudo lvs
 
   7. A filesystem on it:
 
@@ -405,11 +409,16 @@ steps = '''
 
         /dev/labvg/web  /srv/lvweb  ext4  defaults,nofail  0  2
 
- 14. Tell systemd, and check fstab:
+ 14. Tell systemd that fstab changed:
 
         sudo systemctl daemon-reload
 
- 15.    sudo findmnt --verify
+ 15. Check fstab — findmnt --verify tests every line in it:
+
+        sudo findmnt --verify
+
+     → 0 errors. The one warning ([W]) about /swapfile is fine: findmnt expects a disk there, and a swap
+     FILE is allowed.
 '''
 hint = "pvcreate on virtio-spare-part2, vgcreate labvg, lvcreate -L 300M -n web, mkfs.ext4, mount on /srv/lvweb, then lvextend -r -L +200M. Plus the fstab line."
 solution = '''
@@ -468,6 +477,8 @@ steps = '''
   1. ZFS's tools:
 
         sudo apt install zfsutils-linux
+
+     ("Waiting for cache lock"? Background updates — apt waits for them, as in module 1.)
 
   2. A pool called tank, a mirror of spare2 and spare3 — by their stable names, so the pool always finds
      them:
@@ -586,9 +597,11 @@ steps = '''
 
         zpool status tank
 
-     → state: DEGRADED, virtio-spare3 OFFLINE. The data is all still there:
+     → state: DEGRADED, virtio-spare3 OFFLINE.
 
-  5.    cat /tank/projects/plan.txt
+  5. The data is all still there:
+
+        cat /tank/projects/plan.txt
 
   6. Replace the dead disk with the new one, spare4:
 
@@ -683,11 +696,13 @@ steps = '''
 
         LABEL=labbtr  /mnt/btr  btrfs  defaults,nofail  0  0
 
- 12. Tell systemd, and check fstab:
+ 12. Tell systemd that fstab changed:
 
         sudo systemctl daemon-reload
 
- 13.    sudo findmnt --verify
+ 13. Check fstab again:
+
+        sudo findmnt --verify
 
 On Rocky/Alma: Red Hat dropped Btrfs from its kernel — use XFS (their default filesystem) with LVM, or ZFS.
 '''
@@ -749,9 +764,14 @@ Where to start:
 
         df -h /data
 
-  • Ask fstab to mount it, and read the error:
+  • Ask fstab to mount it:
 
         sudo mount -a
+
+    No error — and still nothing mounted. nofail tells mount to skip a disk it can't find, quietly (that
+    keeps the server booting, but hides the problem). findmnt --verify checks every line and says:
+
+        sudo findmnt --verify
 
   • Compare what fstab asks for with what the disk really is:
 

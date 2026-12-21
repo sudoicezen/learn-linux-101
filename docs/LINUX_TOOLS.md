@@ -46,6 +46,11 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
   VM runs on with its memory. **Trap:** virt-install's `--cloud-init` disc (/var/lib/libvirt/boot/virtinst-*-cloudinit.iso)
   is deleted after the first boot while the running VM still names it; a snapshot then can't be reverted, and the
   failed revert leaves the VM shut off. `virsh change-media DOM sda --eject --live` first (virt-install 4.1.0).
+- **The clock comes back too [v laptop, 2026-12-21]:** `snapshot-revert` of a running snapshot resumes the VM
+  with the clock it had then (17 h behind after a day). apt then fails: "Release file for …noble-updates/InRelease
+  is not valid yet (invalid for another 16h …)" — `apt-get update` exits 1, the older `noble` lists still work.
+  systemd-timesyncd corrects it within minutes. `save_point()` now sets it at once over SSH (`date -u -s @EPOCH`,
+  then restarts timesyncd/chronyd): right after going back the VMs were 0–5 s off and apt-get update worked.
 
 ## test and stat (writing checks)
 
@@ -74,7 +79,33 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
   checks then get exit 255).
 - **The network card is `enp1s0` [v lab]** on the lab VMs (virtio, q35).
 - **User=nobody in a unit [v lab]:** systemd logs "Special user nobody configured, this is not safe!" on every
-  daemon-reload. (Module 4 teaches User=nobody; see START-HERE.)
+  daemon-reload — and it showed in the learner's own `journalctl -u lab-app`. Module 4 now uses DynamicUser=yes
+  (DECISIONS 2026-12-21).
 - **vim and undo blocks [v lab]:** keys from `vim -s` (or pasted in one go) form ONE undo block — a single u undoes
   all of it. Typed with pauses (tmux send-keys, 0.6 s), each change is its own block, as for a person.
 - **sudoedit with EDITOR=vim [v lab]** works for lab (Module 3's motd).
+
+## Seen while walking the lessons as a learner (2026-12-21, Ubuntu 24.04, tools/walk_lesson.py)
+
+- **ufw dedupes by match, not action [v lab]:** with `allow from C to any port 80 proto tcp` in place,
+  `ufw insert 1 deny from C to any port 80 proto tcp` prints "Skipping inserting existing rule" and adds nothing
+  (exit 0). `deny from C to any port 80` (no proto) is a new rule and goes in at 1.
+- **visudo -f on a new file [v lab, sudo 1.9.15p5]:** the file comes out 0640; sudo still uses it, but
+  `visudo -c` says "bad permissions, should be mode 0440" and exits 1. A syntax error stops `visudo -c` at that file
+  (later files aren't checked).
+- **mount -a and nofail [v lab]:** a fstab line with nofail whose UUID no disk has: `mount -a` prints nothing and
+  exits 0. `findmnt --verify` says "[E] unreachable on boot required source: UUID=…" (exit 1), and warns "[W]
+  non-bind mount source /swapfile is a directory or regular file" for a swap file (harmless).
+- **vim in a YAML file [v lab]:** with lab's .vimrc (defaults.vim: filetype indent on), each new line is indented
+  by vim AND by the spaces the learner types — netplan: "Invalid YAML: inconsistent indentation". `:set paste`
+  first. `netplan get` exits 1 on invalid YAML, naming file:line:col.
+- **sudoedit on the client opens nano [v lab]:** Module 3 sets EDITOR=vim in the server's ~/.bashrc only.
+- **umask [v lab]:** an SSH login (and `su -l`) gives lab umask 0002 (pam_umask, USERGROUPS_ENAB); `runuser`
+  without -l gives 0022.
+- **apt and background updates [v lab]:** right after boot, apt prints "Waiting for cache lock: Could not get lock
+  /var/lib/dpkg/lock-frontend. It is held by process …" repeatedly, then carries on by itself.
+- **The login greeting [v lab]:** "New release '26.04.1 LTS' available. Run 'do-release-upgrade'".
+- **journalctl in 80 columns [v lab]:** long lines are cut with > (less -S); → scrolls right. sshd's key clue
+  "Authentication refused: bad ownership or modes for file …" is cut.
+- **tmux send-keys [v laptop]:** an argument ending in ; is tmux's command separator — the ; is lost. Send it as
+  `send-keys -H 3b`.

@@ -13,7 +13,7 @@
       "requires": "",
       "exercises": 9,
       "file": "01-introduction.toml",
-      "sha256": "3a64ec62825c2c1037ec340434994146ab70e3063306e7f045212733d6b27608"
+      "sha256": "504c56246c18d060dbb5f43f8df329faea8f36fadc7dc0ca8ca059fdb31cd36a"
     },
     {
       "id": "02-files-and-text",
@@ -27,7 +27,7 @@
       "requires": "",
       "exercises": 9,
       "file": "02-files-and-text.toml",
-      "sha256": "7387c203f3dc8bda838b5cce896ed886c29c5873e11780c44718b9a64c3b60b3"
+      "sha256": "67b13b380b2b231deb9494e7a960dc442630fa42f15f12678ad492a5fd8602a9"
     },
     {
       "id": "03-vi-and-vim",
@@ -55,7 +55,7 @@
       "requires": "",
       "exercises": 7,
       "file": "04-software-and-services.toml",
-      "sha256": "4336c892cd38f73c93569879a7bddf76d619e52ef0d29001fe386f34632f8e5e"
+      "sha256": "53b5d6765e778e8658b2f5d0b3901018cadb3edfd19aa201606c44863934025d"
     },
     {
       "id": "05-users-and-security",
@@ -69,7 +69,7 @@
       "requires": "",
       "exercises": 7,
       "file": "05-users-and-security.toml",
-      "sha256": "48446e164e074e4d9ad4c478a2f1e982dc2fe9643c1495e1806d9ed484df63b1"
+      "sha256": "69be8b6e124a83de256ce758dbc41338abdf01cfbe9771524d030168aded08b2"
     },
     {
       "id": "06-storage",
@@ -83,7 +83,7 @@
       "requires": "2026.12.12.3",
       "exercises": 8,
       "file": "06-storage.toml",
-      "sha256": "29d1a0850ce0292c1aaa1ec32a419b329ba2e4f001da3cf39c5387b0285045b5"
+      "sha256": "2ddc26808229fcf5038ce8b9d1ff7afba91469b89d1a057ed366613232067db3"
     },
     {
       "id": "07-networking",
@@ -97,7 +97,7 @@
       "requires": "",
       "exercises": 7,
       "file": "07-networking.toml",
-      "sha256": "e8195c9ce100926f741bbf4bafcecbbda540d0b5792a57a6878de54939077cdd"
+      "sha256": "bc98b56ed6b35a7042ce3b84c9eaa43e73e76f9b3891a5c7b5f80d0fce1dedf7"
     },
     {
       "id": "08-processes-and-scheduling",

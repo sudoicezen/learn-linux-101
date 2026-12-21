@@ -60,7 +60,8 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
 
         tracepath -n 1.1.1.1
 
-     Ctrl+C if it takes long.
+     The first lines are your own network (192.168.124.1, then your home router). Further out, many routers
+     don't answer: "no reply" lines, up to 30 of them. That's normal — Ctrl+C once you've seen enough.
 
   6. Save the routes:
 
@@ -137,6 +138,9 @@ steps = '''
   6. The same change on the client:
 
         sudoedit /etc/hosts
+
+     It opens nano here, not vim: EDITOR=vim (module 3) was set on the server only. nano is fine — its keys
+     are listed at the bottom (module 1): add www, Ctrl+O, Enter, Ctrl+X.
 
   7. Now:
 
@@ -226,8 +230,10 @@ steps = '''
 
         sudoedit /etc/netplan/60-dns.yaml
 
-     Type this. In YAML the indentation is part of the meaning: use SPACES, two per level — never Tab. If your
-     card isn't called enp1s0 (ip -br a), write its name instead:
+     In YAML the indentation is part of the meaning: SPACES, two per level — never Tab. vim indents new lines
+     in a YAML file by itself, and you type the spaces too, so they'd add up. First switch vim's own indenting
+     off — type  :set paste  and Enter (it's for pasting, too) — then i, and type this. If your card isn't
+     called enp1s0 (ip -br a), write its name instead:
 
         network:
           version: 2
@@ -283,7 +289,13 @@ example = 'chmod 644 /etc/netplan/60-dns.yaml'
 example_undo = 'chmod 600 /etc/netplan/60-dns.yaml'
 [[exercise.watch]]
 vm = 'server'
-run = "test -f /etc/netplan/60-dns.yaml && for n in $(grep -oE '^    [A-Za-z0-9_.-]+:' /etc/netplan/60-dns.yaml | tr -d ' :'); do ip link show \"$n\" >/dev/null 2>&1 || exit 0; done; exit 1"
+run = 'test -f /etc/netplan/60-dns.yaml && ! timeout 20 netplan get >/dev/null 2>&1'
+says = "60-dns.yaml isn't valid YAML, so netplan can't use it (sudo netplan try names the line). Most often the indentation: two spaces per level, no Tabs. In vim, :set paste before i — or vim adds its own indentation to yours."
+example = "printf 'network:\n    version: 2\n        ethernets:\n              enp1s0:\n' > /etc/netplan/60-dns.yaml && chmod 600 /etc/netplan/60-dns.yaml"
+example_undo = "printf 'network:\n  version: 2\n  ethernets:\n    enp1s0:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' > /etc/netplan/60-dns.yaml && chmod 600 /etc/netplan/60-dns.yaml"
+[[exercise.watch]]
+vm = 'server'
+run = "test -f /etc/netplan/60-dns.yaml && timeout 20 netplan get >/dev/null 2>&1 && for n in $(grep -oE '^    [A-Za-z0-9_.-]+:' /etc/netplan/60-dns.yaml | tr -d ' :'); do ip link show \"$n\" >/dev/null 2>&1 || exit 0; done; exit 1"
 says = "60-dns.yaml names a network card this server doesn't have, so netplan ignores it. ip -br a lists the cards: use that name (enp1s0 here) in place of the one in the file."
 example = "sed -i 's/^    enp1s0:/    eth0:/' /etc/netplan/60-dns.yaml"
 example_undo = "sed -i 's/^    eth0:/    enp1s0:/' /etc/netplan/60-dns.yaml"
@@ -582,7 +594,10 @@ done = "Two faults on two machines: a wrong /etc/hosts line (rung 1) and a deny 
 [exercise.break]
 server = '''
 ufw status | grep -q 'Status: active' || exit 1
-ufw insert 1 deny from {client_ip} to any port 80 proto tcp
+# Not "port 80 proto tcp": that matches the ALLOW rule exactly, and ufw skips it as an "existing rule" — the
+# break then did nothing (found by the lesson walk, 2026-12-21). Without proto it's a new rule, and it's first.
+ufw insert 1 deny from {client_ip} to any port 80
+ufw status | grep -i deny | grep -q '{client_ip}' || { echo "The DENY rule didn't go in."; exit 1; }
 '''
 client = '''
 sed -i 's/^{server_ip}\([[:space:]]\+server\)/192.168.124.99\1/' /etc/hosts
@@ -590,6 +605,7 @@ grep -q '^192.168.124.99[[:space:]]\+server' /etc/hosts
 '''
 [exercise.undo]
 server = '''
+ufw delete deny from {client_ip} to any port 80 || true
 ufw delete deny from {client_ip} to any port 80 proto tcp || true
 '''
 client = '''
@@ -635,6 +651,7 @@ chmod 600 /etc/netplan/60-dns.yaml
 ufw allow OpenSSH >/dev/null
 ufw allow from {client_ip} to any port 80 proto tcp >/dev/null
 ufw delete deny from {client_ip} to any port 80 proto tcp >/dev/null 2>&1 || true
+ufw delete deny from {client_ip} to any port 80 >/dev/null 2>&1 || true
 ufw --force enable >/dev/null
 P=/home/lab/practice; mkdir -p $P
 ip route > $P/routes.txt

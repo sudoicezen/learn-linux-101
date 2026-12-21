@@ -1,6 +1,7 @@
 """The parts without screens: lab scripts, images, the module catalog, installing/removing, progress."""
 import hashlib
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -351,6 +352,35 @@ def test_a_failed_revert_starts_the_vm_again_and_says_why(monkeypatch):
     ok, msg = LL.save_point("server", "fresh", {}, "revert")
     assert not ok and "start" in calls and state["s"] == "running"
     assert "names a file that no longer exists" in msg
+
+
+@pytest.mark.parametrize("answers,said", [([255, 255, 0], False), ([1], True)])
+def test_going_back_sets_the_vms_clock(monkeypatch, answers, said):
+    """Found on the test bed (2026-12-21): a save point resumes the VM with the clock it had then, and apt refused the
+    package lists ("not valid yet") — Module 1's catch-up failed right after going back. The clock is set from this
+    computer's (once SSH answers); when it can't be, the learner is told why apt may complain."""
+    calls, scripts = [], []
+    monkeypatch.setattr(LL, "virsh", lambda *a, timeout=30: (calls.append(a[0]), (0, ""))[1])
+    monkeypatch.setattr(LL, "vm_info", lambda vm, cfg=None: {"state": "running"})
+    monkeypatch.setattr(LL.time, "sleep", lambda s: None)
+
+    def run_on(vm, script, cfg=None, timeout=60):
+        scripts.append(script)
+        return answers[min(len(scripts), len(answers)) - 1], ""
+    monkeypatch.setattr(LL, "run_on", run_on)
+    ok, msg = LL.save_point("server", "fresh", {}, "revert")
+    assert ok and calls == ["snapshot-revert"] and len(scripts) == len(answers)
+    assert re.search(r"date -u -s @\d{10}", scripts[-1]) and bash_ok(scripts[-1])
+    assert ("not valid yet" in msg) == said
+
+
+def test_a_save_point_of_a_vm_that_was_off_boots_it_without_touching_the_clock(monkeypatch):
+    state = {"s": "shut off"}
+    monkeypatch.setattr(LL, "virsh", lambda *a, timeout=30: (state.update(s="running") if a[0] == "start" else None,
+                                                             (0, ""))[1])
+    monkeypatch.setattr(LL, "vm_info", lambda vm, cfg=None: {"state": state["s"]})
+    monkeypatch.setattr(LL, "run_on", lambda *a, **k: pytest.fail("no SSH: the VM boots with the right clock"))
+    assert LL.save_point("server", "fresh", {}, "revert")[0] and state["s"] == "running"
 
 
 def test_lab_up_ejects_the_first_boot_disc_when_a_vm_is_ready(tmp_path):

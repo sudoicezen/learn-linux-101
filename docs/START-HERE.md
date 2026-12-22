@@ -14,7 +14,7 @@ Read this first after a break (yours or Claude's). Update it at the end of every
 - Module 4's lab-app: DynamicUser=yes (DECISIONS 2026-12-21).
 - Ubuntu 26.04: all 11 modules clean and walked (2026-12-22); fixes for ZFS 2.4 and sudo-rs.
   Every module now lists both Ubuntus; a lesson warns when the lab runs another system (DECISIONS 2026-12-22).
-- Releases up to 2026.12.22.1 are pushed. Later ones: see git log; ask before pushing.
+- Releases up to 2026.12.22.2 are pushed. Later ones: see git log; ask before pushing.
 
 ## What's next, in order
 
@@ -24,8 +24,8 @@ Read this first after a break (yours or Claude's). Update it at the end of every
    Rocky/Alma notes walked on a Rocky lab.
 3. From the backupmanager lessons — ✅ 2026-12-22: the shuffled run (5 seeds) and each file alone, the messy-home
    run (also from a learner-like home), the bubblewrap sandbox (every escape planted and blocked), the weekly
-   GitHub run (not yet run on GitHub: after the push, start it once by hand with practice = true and look for
-   the email). And the walk inside the windows (test_app: 132 presses, 77 inside windows, a planted crash in
+   GitHub run (run once on GitHub with practice = true on 2026-12-22: both test steps passed, issue #1
+   opened and mentioned the owner, then closed so a real alert opens its own). And the walk inside the windows (test_app: 132 presses, 77 inside windows, a planted crash in
    the theme picker caught — it first missed the top bar). All clean.
 4. Later, maybe: a "light lab" with systemd-nspawn containers where KVM isn't available (`LINUX_TOOLS.md`).
 

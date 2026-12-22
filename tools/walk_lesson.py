@@ -46,6 +46,18 @@ LINES = {
     7: {"{server_ip} server www": None, "sudo netplan try": "&sudo netplan try",
         **{x: None for x in ("network:", "version: 2", "ethernets:", "enp1s0:", "nameservers:",
                              "addresses: [1.1.1.1, 9.9.9.9]")}},
+    8: {
+        # the lesson's foreground sleep, then Ctrl+Z / fg / Ctrl+C (AFTER)
+        "jobs:sleep 300": "&sleep 300", "jobs:fg": "&fg", "jobs:top": None,   # top runs inside tmux (KEYS)
+        "* * * * * date >> /home/lab/practice/cron.log": None,
+        "cat ~/practice/cron.log": "sleep 65; cat ~/practice/cron.log",     # "Wait a minute, then"
+        "breakfix:systemctl status PID": "systemctl status $(pgrep -o -f lab-indexer)",   # the PID top showed
+        **{x: None for x in ("[Unit]", "Description=Write a disk space report", "[Service]", "Type=oneshot",
+                             "ExecStart=/bin/sh -c 'df -h > /var/log/lab-report.txt'",
+                             "Description=Disk space report every 5 minutes", "[Timer]", "OnCalendar=*:0/5",
+                             "Persistent=true", "[Install]", "WantedBy=timers.target")}},
+    9: {"safe-scripts:set -euo pipefail": None,
+        'safe-scripts:logger -t checkdisk "WARNING: $mnt is ${used}% full"': None},
     5: {x: None for x in ("%team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx",
                           "PermitRootLogin no", "PasswordAuthentication no", "KbdInteractiveAuthentication no")},
 }
@@ -84,6 +96,42 @@ KEYS = {
         "sudoedit /etc/ssh/sshd_config.d/10-hardening.conf": [
             "i", "PermitRootLogin no", "K:Enter", "PasswordAuthentication no", "K:Enter",
             "KbdInteractiveAuthentication no", "K:Escape", "@", ":wq", "K:Enter"],
+    },
+    8: {
+        "top": ["@", "P", "@", "q"],
+        "tmux new -s work": ["@", "top", "K:Enter", "@", "K:C-b", "d"],
+        "tmux attach -t work": ["@", "q", "K:C-b", "d"],
+        "crontab -e": ["@", "G", "o", "* * * * * date >> /home/lab/practice/cron.log", "K:Escape", "@", ":wq",
+                       "K:Enter"],
+        "sudoedit /etc/systemd/system/lab-report.service": [
+            "i", "[Unit]", "K:Enter", "Description=Write a disk space report", "K:Enter", "K:Enter", "[Service]",
+            "K:Enter", "Type=oneshot", "K:Enter", "ExecStart=/bin/sh -c 'df -h > /var/log/lab-report.txt'",
+            "K:Escape", "@", ":wq", "K:Enter"],
+        "sudoedit /etc/systemd/system/lab-report.timer": [
+            "i", "[Unit]", "K:Enter", "Description=Disk space report every 5 minutes", "K:Enter", "K:Enter",
+            "[Timer]", "K:Enter", "OnCalendar=*:0/5", "K:Enter", "Persistent=true", "K:Enter", "K:Enter",
+            "[Install]", "K:Enter", "WantedBy=timers.target", "K:Escape", "@", ":wq", "K:Enter"],
+    },
+    9: {
+        # an existing file: below the #! line, and after the WARNING echo (vim keeps that line's indentation)
+        "safe-scripts:vim ~/scripts/checkdisk.sh": [
+            ":set paste", "K:Enter", "gg", "o", "set -euo pipefail", "K:Escape", '/echo "WARNING', "K:Enter", "o",
+            'logger -t checkdisk "WARNING: $mnt is ${used}% full"', "K:Escape", "@", ":wq", "K:Enter"],
+    },
+    10: {
+        "second-site:sudoedit /etc/hosts": [                 # the client: nano, the existing server line
+            "K:C-w", "192.168.124.10 server", "K:Enter", "K:End", " shop.lab", "@", "K:C-o", "K:Enter", "K:C-x"],
+        "https:sudoedit /etc/nginx/sites-available/shop": [
+            r"/listen \[::\]:80;", "K:Enter", "o", "listen 443 ssl;", "K:Enter", "listen [::]:443 ssl;", "K:Enter",
+            "ssl_certificate /etc/ssl/certs/shop.crt;", "K:Enter", "ssl_certificate_key /etc/ssl/private/shop.key;",
+            "K:Escape", "@", ":wq", "K:Enter"],
+        "proxy:sudoedit /etc/nginx/sites-available/shop": [
+            "G", "O", "location /app/ {", "K:Enter", "proxy_pass http://127.0.0.1:8000/;", "K:Enter", "}",
+            "K:Escape", "@", ":wq", "K:Enter"],
+    },
+    11: {   # the capstone's typo: the learner fixes it with a substitute (module 3)
+        "breakfix:sudoedit /etc/systemd/system/lab-app.service": [
+            "@", ":%s/pyhton3/python3/", "K:Enter", "@", ":wq", "K:Enter"],
     },
     6: {
         "fstab:sudoedit /etc/fstab": [
@@ -124,6 +172,7 @@ AFTER = {
     },
     4: {"!sudo systemctl restart nginx": [("server", ["@", "K:C-c"])]},
     7: {"sudo netplan try": [("server", ["@", "K:Enter", "@"])]},
+    8: {"jobs:sleep 300": [("server", ["K:C-z", "@"])], "jobs:fg": [("server", ["@", "K:C-c"])]},
 }
 
 WAIT = r'''
@@ -147,29 +196,64 @@ echo "STATE=$state"
 '''
 
 
-def commands(steps: str, where: str, skip: dict) -> list[tuple[str, str]]:
-    """(vm, command) for each 8-space-indented line of the steps, following the '── On: X' headings."""
+PASTE = "\x00:set paste"          # marks content whose step says ":set paste" first
+EDITOR_CMD = re.compile(r"^(sudo\s+)?(\w+=\S+\s+)*(vim?|nano|sudoedit|visudo)\b")
+
+
+def commands(steps: str, where: str, skip: dict, ex: str = "") -> list[tuple[str, str, list[str]]]:
+    """(vm, command, content) for each 8-space-indented line of the steps, following the '── On: X' headings.
+    `skip` (LINES) is looked up as "exercise:line" first, then "line". After an editor command, the indented
+    lines right below it (until the text goes on) are what the learner TYPES into the file: they become
+    `content`, not commands."""
     vm = "client" if where.startswith("client") else "server"
     out = []
-    for line in steps.splitlines():
+    lines = steps.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
         m = re.match(r"── On: (server|client)", line)
         if m:
             vm = m.group(1)
             d = re.search(r"· in: (\S+)", line)         # "Your prompt should end in …: cd there first"
             if d:
-                out.append((vm, "cd" if d.group(1) == "~" else f"cd {d.group(1)}"))
+                out.append((vm, "cd" if d.group(1) == "~" else f"cd {d.group(1)}", []))
             continue
         m = re.match(r"^ {8}(\S.*)$", line)
         if not m:
             continue
         cmd = m.group(1).rstrip()
-        if cmd in skip:
-            cmd = skip[cmd]
+        key = f"{ex}:{cmd}" if f"{ex}:{cmd}" in skip else cmd
+        if key in skip:
+            cmd = skip[key]
             if cmd is None:
                 continue
         if cmd[0] in "^|→" or "└──" in cmd:
             continue
-        out.append((vm, cmd))
+        content: list[str] = []
+        if EDITOR_CMD.match(cmd.lstrip("&!")):
+            # does this step (from its number to the command) say ":set paste"? Then the learner types it.
+            k = i - 2
+            while k > 0 and not re.match(r"^ {0,3}\d+\.", lines[k]) and not lines[k].startswith("──"):
+                k -= 1
+            if ":set paste" in "\n".join(lines[max(k, 0):i]):
+                content.append(PASTE)
+            j = i
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            # the file's text: a block of lines indented 8+, after the command (maybe after a "Type:" line)
+            if j < len(lines) and not lines[j].startswith("        ") and re.match(r"^ {3,7}\S.*:$", lines[j]):
+                j += 1
+                while j < len(lines) and not lines[j].strip():
+                    j += 1
+            if j < len(lines) and lines[j].startswith("        "):
+                while j < len(lines) and (lines[j].startswith("        ") or not lines[j].strip()):
+                    content.append(lines[j][8:] if lines[j].strip() else "")
+                    j += 1
+                while content and not content[-1]:
+                    content.pop()
+                i = j
+        out.append((vm, cmd, content))
     return out
 
 
@@ -237,7 +321,7 @@ class Walk:
         d = table.get(self.n, {})
         return d.get(f"{self.ex}:{cmd}", d.get(cmd))
 
-    def run(self, vm: str, cmd: str) -> None:
+    def run(self, vm: str, cmd: str, content: list[str] | None = None) -> None:
         self.start(vm)
         self.ll.run_on(vm, f"{T} send-keys -t w C-l; sleep 0.4; {T} clear-history -t w", self.cfg, timeout=30)
         if cmd.startswith("!"):                       # a second terminal
@@ -259,6 +343,14 @@ class Walk:
         notes, special = [], self.lookup(KEYS, cmd)
         if special and isinstance(special[0], list):
             special = special.pop(0)
+        paste = bool(content) and content[0] == PASTE
+        content = [c for c in content or [] if c != PASTE]
+        if not special and content:                   # type the file's text the way the lesson prints it
+            typed = [k for line in content for k in (self.ll.fill(line), "K:Enter")][:-1]
+            nano = cmd.startswith("nano") or (vm == "client" and not re.match(r"^(sudo\s+)?vim?\b", cmd))
+            special = (["@"] + typed + ["@", "K:C-o", "K:Enter", "K:C-x"] if nano else
+                       ["@"] + ([":set paste", "K:Enter"] if paste else []) + ["i"] + typed +
+                       ["K:Escape", "@", ":wq", "K:Enter"])
         repeat = bool(special) and special[0] == "*"
         if repeat:
             special = special[1:]
@@ -361,8 +453,8 @@ def main() -> int:
                 time.sleep(1)
         w.ex = e["id"]
         last_vm = "client" if e.get("where", "server").startswith("client") else "server"
-        for vm, cmd in commands(e.get("steps", ""), e.get("where", "server"), LINES.get(a.n, {})):
-            w.run(vm, cmd)
+        for vm, cmd, content in commands(e.get("steps", ""), e.get("where", "server"), LINES.get(a.n, {}), e["id"]):
+            w.run(vm, cmd, content)
             last_vm = vm
         if e.get("kind") == "breakfix":
             log("\n(break-fix: running its solution as a learner would after finding the fault)")
@@ -372,6 +464,7 @@ def main() -> int:
                     last_vm = m.group(1)
                     continue
                 line = line.split("  #")[0].strip()
+                line = LINES.get(a.n, {}).get(f"{e['id']}:{line}", line)
                 if line and not line.startswith("#"):
                     w.run(last_vm, line)              # where the steps ended up: the VM with the fault
         for c in e.get("check", []):

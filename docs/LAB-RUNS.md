@@ -26,13 +26,28 @@ here. Plain facts, numbers counted from the logs.
 | 5 Users & security | ✅ clean 2026-12-21, 19 watchers; walked |  |
 | 6 Storage | ✅ clean 2026-12-21, 20 watchers; walked | first run: blkid saw the GPT label as “a filesystem”, mkfs skipped, fstab got `UUID=  /data`; the report file missing after catch-up; fixed |
 | 7 Networking | ✅ clean 2026-12-21, 12 watchers; walked | note: “client reaches the page through the firewall” passes before ufw is on (another check keeps it open) |
-| 8 Processes & scheduling | ✅ clean 2026-12-21, 12 watchers |  |
-| 9 Scripting & backups | ✅ clean 2026-12-21, 19 watchers |  |
-| 10 Web server | ✅ clean 2026-12-21, 17 watchers | one run: the catch-up's requests raced nginx's reload (went to the old site); now waits for the shop's log |
-| 11 Capstone | ✅ clean 2026-12-21, 7 watchers |  |
+| 8 Processes & scheduling | ✅ clean 2026-12-21, 12 watchers; walked |  |
+| 9 Scripting & backups | ✅ clean 2026-12-21, 21 watchers; walked |  |
+| 10 Web server | ✅ clean 2026-12-21, 17 watchers; walked | one run: the catch-up's requests raced nginx's reload (went to the old site); now waits for the shop's log |
+| 11 Capstone | ✅ clean 2026-12-21, 7 watchers; walked |  |
 
 
 ## Runs
+
+### 2026-12-21 (late) — Modules 8–11 walked as a learner (app 2026.12.21.3 before release)
+- **Module 8:** all checks pass (Ctrl+Z/bg/fg, tmux detach/attach, crontab -e, timers as written). Text: bash's
+  "[1]+ Terminated" notice; `lsof +L1` also lists unattended-upgrades' deleted files — which line to look for.
+- **Module 9:** **real bug** — scripts typed in vim as printed became all comments (vim continues a # line:
+  `#!/bin/bash`, then every line); hello.sh printed nothing, checkdisk.sh always exited 0. `:set paste` in every
+  script step and in the step that adds a line below `#!/bin/bash`; watchers for an all-comments hello.sh and a
+  `#set -euo pipefail`. **Real bug** — after going back to `fresh`, Module 1's catch-up failed: apt-daily (overdue
+  after the clock jump) held /var/lib/apt/lists/lock, and `DPkg::Lock::Timeout` doesn't cover it; catch-ups now
+  also pass `Acquire::Lock::Timeout=300` (tested: waits, then works). Text: restic forget keeps the oldest snapshot
+  too (restic 0.16.4). All checks pass after.
+- **Module 10:** all checks pass first time; text matches (self-signed error, 403, namei, 502).
+- **Module 11:** all checks pass (healthcheck typed with :set paste; all 7 faults fixed by the solution). Text: the
+  health check counts 8 problems for 7 faults (no app → two lines fail).
+- **check_the_checks, all 11 from `fresh`:** 0 findings, the same 10 notes, 7 minutes.
 
 ### 2026-12-21 — the lessons walked as a learner (tools/walk_lesson.py; app 2026.12.21.2 before release)
 Every command of the steps typed into a real login (tmux 80×24, `su -l lab`), prompts answered and editor keys

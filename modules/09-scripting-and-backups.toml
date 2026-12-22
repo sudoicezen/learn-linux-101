@@ -40,7 +40,9 @@ steps = '''
 
         mkdir -p ~/scripts
 
-  2. Write the script:
+  2. Write the script. One thing first: in a script, vim tries to help as you type — it indents new lines,
+     and after a line that starts with # it starts the next one with # too, so your whole script would become
+     comments. :set paste (module 7) switches that off. So: open the file, type  :set paste  and Enter, then i.
 
         vim ~/scripts/hello.sh
 
@@ -93,6 +95,12 @@ says = 'hello.sh must start with #!/bin/bash on the very FIRST line — nothing 
 example = "sed -i '1i\\\\' /home/lab/scripts/hello.sh"
 example_undo = "sed -i '1d' /home/lab/scripts/hello.sh"
 [[exercise.watch]]
+vm = 'server'
+run = 'f=/home/lab/scripts/hello.sh; test -s $f && test "$(grep -c . $f)" -ge 3 && ! grep -qv "^[[:space:]]*#" $f'
+says = "Every line of hello.sh starts with #, so it's all comments and does nothing: vim started each new line with # after a comment line. Open it again, delete everything (gg, then dG), type :set paste and Enter, then i, and type it again."
+example = "printf '#!/bin/bash\\n## hello.sh NAME\\n#name=${1:-world}\\n#echo hi\\n' > /home/lab/scripts/hello.sh"
+example_undo = """printf '#!/bin/bash\\n# hello.sh NAME\\nname=${1:-world}\\necho "Hello, $name!"\\necho "This is $(hostname), up $(uptime -p)."\\n' > /home/lab/scripts/hello.sh"""
+[[exercise.watch]]
 typed = '^\s*(hello|checkdisk|backup|oops)\.sh\b'
 failed = true
 says = "The shell looks for commands only in the PATH folders, not in the folder you're in. Give the path: ~/scripts/hello.sh  (or ./hello.sh when you're in ~/scripts)."
@@ -123,7 +131,7 @@ steps = '''
 
         df --output=pcent / | tail -n 1 | tr -d ' %'
 
-  3. The script:
+  3. The script (:set paste first, then i — as in the last exercise):
 
         vim ~/scripts/checkdisk.sh
 
@@ -230,7 +238,7 @@ steps = '''
 
         sudo apt install shellcheck
 
-  2. A small script with classic mistakes in it — type it, mistakes and all:
+  2. A small script with classic mistakes in it — type it, mistakes and all (:set paste first):
 
         vim ~/scripts/oops.sh
 
@@ -245,11 +253,12 @@ steps = '''
      Among its warnings: $1 unquoted (a folder name with a space breaks it), and "cd … || exit" — if cd fails, rm runs
      in whatever folder you happen to be in. That second one has destroyed real servers.
 
-  4. Now make checkdisk.sh safer. Open it:
+  4. Now make checkdisk.sh safer. Open it, and type  :set paste  and Enter again — the first line starts with
+     #, so without it vim would start your new line below it with # too:
 
         vim ~/scripts/checkdisk.sh
 
-  5. Below the #!/bin/bash line, add:
+  5. Below the #!/bin/bash line (o opens a new line under the cursor), add:
 
         set -euo pipefail
 
@@ -290,6 +299,12 @@ run = 'f=/home/lab/scripts/checkdisk.sh; test -f $f && ! bash -n $f'
 says = 'checkdisk.sh has a syntax error: bash -n ~/scripts/checkdisk.sh names the line. Spaces inside [ ] matter:  [ "$used" -ge "$limit" ] , and every if needs its fi.'
 example = "echo 'if [ 1 -eq 1 ]; then' >> /home/lab/scripts/checkdisk.sh"
 example_undo = "sed -i '$d' /home/lab/scripts/checkdisk.sh"
+[[exercise.watch]]
+vm = 'server'
+run = "grep -q '^[[:space:]]*#[[:space:]]*set -euo pipefail' /home/lab/scripts/checkdisk.sh"
+says = "The set -euo pipefail line starts with #, so it's a comment: vim started it with # because the line above starts with #. Open the file, go to that line and delete the # (x), or :set paste before o next time."
+example = "sed -i 's/^set -euo pipefail/#set -euo pipefail/' /home/lab/scripts/checkdisk.sh"
+example_undo = "sed -i 's/^#set -euo pipefail/set -euo pipefail/' /home/lab/scripts/checkdisk.sh"
 
 [[exercise]]
 id = "rsync"
@@ -599,7 +614,7 @@ and deletes older snapshots. And it leaves a mark when it succeeds, so it's easy
 steps = '''
 ── On: server · as: lab ──────────────────────────────────────────────────────
 
-  1. The script:
+  1. The script (:set paste first, then i):
 
         vim ~/scripts/backup.sh
 
@@ -675,10 +690,13 @@ steps = '''
 
         systemctl list-timers lab-backup.timer
 
- 13. The history now — restic forget --keep-daily 7 kept ONE snapshot per day, so today's earlier ones from
-     the restic exercise were tidied away. That's the point of a policy:
+ 13. The history now. restic forget applied the policy: of each day, only the newest snapshot stays — so
+     most of today's earlier ones were tidied away. That's the point of a policy:
 
         restic snapshots
+
+     Two are left, not one: the newest (tagged nightly), and the very first. While there are fewer days of
+     backups than --keep-daily 7 asks for, restic also keeps the oldest snapshot it has.
 
      (In a new login, export the two RESTIC_ variables first, as in the restic exercise.)
 '''
@@ -797,7 +815,7 @@ order = ["client", "server"]
 client = '''
 set -e
 if ! command -v zpool >/dev/null; then
-    apt-get -o DPkg::Lock::Timeout=300 update -qq
+    apt-get -o DPkg::Lock::Timeout=300 -o Acquire::Lock::Timeout=300 update -qq
     DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq zfsutils-linux
 fi
 zpool list backup >/dev/null 2>&1 || zpool create -f backup /dev/disk/by-id/virtio-spare

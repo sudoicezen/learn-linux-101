@@ -80,6 +80,11 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
 - **Leaving out a step the solution has.** Module 5's solution did chmod 440 on the sudoers file; the steps didn't,
   so `visudo -c` (the next step) complained for every learner. Walk the STEPS, not the solution
   (tools/walk_lesson.py).
+- **A catch-up whose apt waits for the wrong lock.** `DPkg::Lock::Timeout` doesn't cover apt-get update's list
+  lock; right after going back to a save point apt-daily holds it, and Module 1's catch-up failed — every later
+  module then ran on a half-built lab. Both `DPkg::Lock::Timeout` and `Acquire::Lock::Timeout` in catch-ups.
+- **Text to type in vim after a # line.** vim starts the next line with # too (comment continuation): typed
+  scripts became all comments. Every step that types a script, or adds a line below a # line: `:set paste`.
 
 ## Working with the owner
 

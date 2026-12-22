@@ -13,7 +13,7 @@
       "requires": "",
       "exercises": 9,
       "file": "01-introduction.toml",
-      "sha256": "504c56246c18d060dbb5f43f8df329faea8f36fadc7dc0ca8ca059fdb31cd36a"
+      "sha256": "9b51f2e1c417734099f79f0f271984a6ec1d8733b086b42be3a5b2e8d7a199b1"
     },
     {
       "id": "02-files-and-text",
@@ -55,7 +55,7 @@
       "requires": "",
       "exercises": 7,
       "file": "04-software-and-services.toml",
-      "sha256": "53b5d6765e778e8658b2f5d0b3901018cadb3edfd19aa201606c44863934025d"
+      "sha256": "cefdbf246c70270530e49eeeb8f44301c7a50a463ebba0866b34d215ac7d6258"
     },
     {
       "id": "05-users-and-security",
@@ -111,7 +111,7 @@
       "requires": "",
       "exercises": 7,
       "file": "08-processes-and-scheduling.toml",
-      "sha256": "6ac916f2cb1295abaeb12251f7e1478c19910a86d739bdc0f998e499ad95b657"
+      "sha256": "90ec0dfe4dd71d7199b644d86a6ba8aea6306ac417e5112eb5e6b5aec58b7bd5"
     },
     {
       "id": "09-scripting-and-backups",
@@ -125,7 +125,7 @@
       "requires": "",
       "exercises": 8,
       "file": "09-scripting-and-backups.toml",
-      "sha256": "039b122a56f8af1a88901d46fd47e178867c2e1163e37c253ab626e2fbdddd56"
+      "sha256": "225d3f1feedb8fbd32ee4548e1964b80d01875aca078305d69a22a6a76ea418a"
     },
     {
       "id": "10-web-server",
@@ -153,7 +153,7 @@
       "requires": "",
       "exercises": 2,
       "file": "11-capstone.toml",
-      "sha256": "b8775272169b28d82c71acbee4a4e50b758557489fb6ae6956d8b64766767654"
+      "sha256": "5d4665faf7ca92659ae25a303108fd37366be1671032decb90cf028782c6d7fc"
     }
   ]
 }

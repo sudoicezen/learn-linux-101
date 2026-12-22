@@ -40,7 +40,8 @@ counts as a problem.
 steps = '''
 ── On: server · as: lab ──────────────────────────────────────────────────────
 
-  1. Write the script — every line is something you've learned:
+  1. Write the script — every line is something you've learned. Open it, type  :set paste  and Enter first
+     (module 9: otherwise vim turns everything after the # lines into comments), then i:
 
         vim ~/scripts/healthcheck.sh
 
@@ -138,7 +139,8 @@ steps = '''
   • Your tools: df, du, find, systemctl status, journalctl, id, sudoedit, ufw status numbered, namei -l,
     zpool status, curl -i, the error logs in /var/log/nginx/.
 
-There are seven problems. Two of them have no ticket.
+There are seven problems. Two of them have no ticket. (Your health check may count more: one broken thing
+can fail two lines — no app, so "the app answers via nginx" fails too.)
 '''
 hint = "1) a big hidden file in /data (sudo du -ah /data | sort -h | tail). 2) lab-app's unit has a typo (systemctl status lab-app; sudoedit the unit, daemon-reload, restart). 3) maria isn't in the group sudo. 4) the ufw rule for port 80 from the client is gone. 5) /var/www/shop/reports is 700. 6) a ZFS disk is offline (zpool status). 7) the backup timer is disabled."
 solution = '''

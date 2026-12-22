@@ -122,6 +122,8 @@ steps = '''
 
         pgrep -a sleep
 
+     (bash may first say "[1]+  Terminated  sleep 600": that's bash telling you its background job ended.)
+
   5. Start one at a low priority (nice 10):
 
         nice -n 10 sleep 99999 &
@@ -484,6 +486,10 @@ steps = '''
   8. lsof +L1 lists open files that have no name left:
 
         sudo lsof +L1
+
+     Look for big.bin (deleted), held by tail, with its SIZE: 524288000 bytes. Other lines are often programs
+     still holding an old copy of a file an update replaced (unattended-upgrades, after updates) — they let
+     go when they restart.
 
   9. Stop the program that holds it ($! = the last program you started in the background — tail):
 

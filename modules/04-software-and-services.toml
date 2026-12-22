@@ -681,7 +681,7 @@ example_undo = "sed -i -E 's|^(\\s*)#root (/var/www/html)|\\1root \\2|' /etc/ngi
 server = '''
 set -e
 export DEBIAN_FRONTEND=noninteractive
-dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -Eq '^(install|hold) ok installed$' || { apt-get -o DPkg::Lock::Timeout=300 update -qq; apt-get -o DPkg::Lock::Timeout=300 install -y -qq tree; }
+dpkg-query -W -f='${Status}' tree 2>/dev/null | grep -Eq '^(install|hold) ok installed$' || { apt-get -o DPkg::Lock::Timeout=300 -o Acquire::Lock::Timeout=300 update -qq; apt-get -o DPkg::Lock::Timeout=300 install -y -qq tree; }
 # installed and removed again, as in the exercise (its check looks for the removal in dpkg's log)
 zgrep -q ' remove figlet:' /var/log/dpkg.log* || apt-get -o DPkg::Lock::Timeout=300 install -y -qq figlet >/dev/null
 apt-get -o DPkg::Lock::Timeout=300 remove -y -qq figlet >/dev/null 2>&1 || true

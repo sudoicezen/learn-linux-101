@@ -109,3 +109,15 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
   "Authentication refused: bad ownership or modes for file …" is cut.
 - **tmux send-keys [v laptop]:** an argument ending in ; is tmux's command separator — the ; is lost. Send it as
   `send-keys -H 3b`.
+- **apt-get update and its lock [v lab, apt 2.8.4]:** `-o DPkg::Lock::Timeout=N` does NOT cover
+  /var/lib/apt/lists/lock: with another apt-get update running it fails at once (exit 100, "Could not get lock
+  /var/lib/apt/lists/lock"). `-o Acquire::Lock::Timeout=N` waits for it. After going back to a save point (clock
+  set forward), apt-daily's overdue update starts at once and holds that lock.
+- **vim continues comments [v lab, vim 9.1 + defaults.vim]:** in a shell script (and any filetype with # comments),
+  Enter or o after a line starting with # starts the new line with # — `#!/bin/bash` counts. Typed as printed,
+  a whole script becomes comments. `:set paste` switches that off along with auto-indent.
+- **restic forget keeps the oldest too [v lab, restic 0.16.4]:** `--keep-daily 7 --keep-weekly 4` with four
+  snapshots, all from one day: keeps the newest AND the oldest (both marked "daily snapshot"), while there are
+  fewer days than the policy asks for.
+- **ufw enable over SSH only [v lab]:** "Command may disrupt existing ssh connections. Proceed with operation
+  (y|n)?" is asked only when ufw runs in an SSH session; from a local login it just enables.

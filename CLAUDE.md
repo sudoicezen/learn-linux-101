@@ -136,9 +136,9 @@ be started directly. Test new checks against real Linux where possible.
 
 Verified on the test bed (Ubuntu 24.04, docs/LAB-RUNS.md): building the VMs, save points (create and go back),
 the server's extra disks, every module's checks, catch-ups, break-fixes and run watchers (tools/check_the_checks.py),
-the command log, the locked-out message, Module 3 with the lesson's own vim keys, the lesson TEXT of Modules 1–7 typed
-step by step as a learner (tools/walk_lesson.py). Still not: Modules 8–11 walked as a learner, and the non-Ubuntu images
-with the lab's cloud-init. Claude runs these on the test bed.
+the command log, the locked-out message, Module 3 with the lesson's own vim keys, the lesson TEXT of every module typed
+step by step as a learner (tools/walk_lesson.py). Still not: the non-Ubuntu images with the lab's cloud-init. Claude runs
+these on the test bed.
 
 ## Rules the owner set (copied from backupmanager 2026-12-12 — keep them)
 

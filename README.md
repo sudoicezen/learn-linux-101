@@ -119,6 +119,19 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.21.3
+- **Modules 8–11 walked as a learner too** — every module now has been, and every check passes when you follow
+  the lesson exactly.
+  - **The scripts you type in vim came out as comments.** In a script, vim starts every line after a `#` line with
+    `#` too, and `#!/bin/bash` is the first line. Typed as printed, hello.sh, checkdisk.sh, backup.sh and the
+    capstone's healthcheck.sh did nothing at all. The steps now say `:set paste` first, including when you add a
+    line below a `#` line. Two new hints spot a script that's all comments and a `#set -euo pipefail`.
+  - **Catching up right after going back to a save point could fail.** With the clock set right again, Ubuntu's
+    overdue daily update starts at once, and the catch-up's `apt-get update` gave up on its lock. It now waits.
+  - Text: restic keeps the oldest snapshot as well as the newest while there are fewer days than the policy asks
+    for; which `lsof +L1` line to look for; bash's "Terminated" notice; why the health check can count more
+    problems than there are.
+
 ### 2026.12.21.2
 - **Modules 1–7 walked as a learner.** A new tool (`tools/walk_lesson.py`) types every command of a lesson into a
   real terminal on the VM, answers the questions the way the lesson says, presses the lesson's keys in nano, vim

@@ -72,7 +72,7 @@ writes, no shell injection, threads only through call_from_thread — and Python
   `test_modules.py` (format, valid bash, Module 1's checks for real — only with CI=1 / LL101_REAL_LINUX=1, it
   changes real users), `test_engine.py` (lab scripts for every store and image, checksum parsing, image
   download/resume/verify with fakes, install/update/remove, progress, build/split), `test_cli.py` (plain-terminal lesson with fake VMs; runs with Textual blocked), `test_app.py` (every page
-  and every button with fake VMs; working through Module 1 in the lesson page; removing a module keeps progress).
+  and every button with fake VMs, then every button inside the windows they open, two windows deep; working through Module 1 in the lesson page; removing a module keeps progress).
   `test_check_the_checks.py` (the lab check tool on a fake lab, each fault planted).
   `test_workflows.py` (the workflows parse; the weekly run's alert step run as GitHub runs it, with a stand-in gh).
 - Other ways to run them (docs/LESSONS-FROM-BACKUPMANAGER.md): `LL101_SHUFFLE=SEED` (a random order SEED repeats),

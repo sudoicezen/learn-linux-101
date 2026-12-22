@@ -25,8 +25,8 @@ Read this first after a break (yours or Claude's). Update it at the end of every
 3. From the backupmanager lessons — ✅ 2026-12-22: the shuffled run (5 seeds) and each file alone, the messy-home
    run (also from a learner-like home), the bubblewrap sandbox (every escape planted and blocked), the weekly
    GitHub run (not yet run on GitHub: after the push, start it once by hand with practice = true and look for
-   the email). All clean. Still open: a walk that presses the buttons INSIDE the windows (test_app presses the
-   page buttons).
+   the email). And the walk inside the windows (test_app: 132 presses, 77 inside windows, a planted crash in
+   the theme picker caught — it first missed the top bar). All clean.
 4. Later, maybe: a "light lab" with systemd-nspawn containers where KVM isn't available (`LINUX_TOOLS.md`).
 
 ## What to run first

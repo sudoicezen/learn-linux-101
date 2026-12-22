@@ -237,3 +237,87 @@ def test_lesson_warns_when_the_lab_runs_another_system(app_env):
             await settle(app, pilot)
             assert "your lab runs" not in str(app.query_one("#lesson-body").render())
     run(go())
+
+
+LEAVE = ("form-cancel", "agree-cancel", "text-close")
+
+
+def _modal_buttons(screen):
+    """The enabled buttons of the window on top: id, or label for menu items (they have no id)."""
+    out = []
+    for b in screen.query("Button"):
+        if not b.display or (b.disabled and b.id != "agree-ok") or getattr(b, "value", None) == "quit":
+            continue
+        out.append(b.id or "label:" + str(b.label))
+    return sorted(set(out), key=lambda k: k in LEAVE)            # leave-buttons last
+
+
+async def _press_in_window(app, pilot, key):
+    s = app.screen
+    if key == "agree-ok":
+        s.query_one("#agree-input").value = "I agree"
+        await pilot.pause()
+    if key.startswith("label:"):
+        b = next(b for b in s.query("Button") if "label:" + str(b.label) == key)
+    else:
+        b = s.query_one(f"#{key}")
+    b.press()
+    await settle(app, pilot)
+
+
+def test_every_button_inside_every_window(app_env):
+    """The walk (docs/LESSONS-FROM-BACKUPMANAGER.md): every page button, then every button in the window it opens,
+    and in the window THAT opens — each from a fresh start, the way a person would, with "I agree" typed where it's
+    asked. Nothing may crash. (The page buttons alone: test_every_page_and_button.)"""
+    skip = {"upd-restart"}
+    pressed = []
+
+    async def go():
+        app = LL.LearnLinuxApp()
+        async with app.run_test(size=(170, 50)) as pilot:
+            await settle(app, pilot)
+
+            async def replay(view, bid, path):
+                await close_modals(app, pilot)
+                app.go(view)
+                await settle(app, pilot)
+                b = app.query_one(f"#{bid}")
+                if not b.display or b.disabled:
+                    return False
+                b.press()
+                await settle(app, pilot)
+                for key in path:
+                    if len(app.screen_stack) <= 1 or key not in _modal_buttons(app.screen):
+                        return False
+                    await _press_in_window(app, pilot, key)
+                return True
+
+            async def explore(view, bid, path, depth):
+                if not await replay(view, bid, path):
+                    return
+                assert app._exception is None, f"crash after {view} › {bid} › {path}"
+                assert app.is_running, f"the app stopped after {view} › {bid} › {path}"
+                pressed.append((view, bid, *path))
+                if depth == 0 or len(app.screen_stack) <= 1:
+                    return
+                for key in _modal_buttons(app.screen):
+                    await explore(view, bid, [*path, key], depth - 1)
+
+            pages = app.query_one("#pages")
+            top = [b.id for b in app.query("Button") if pages not in b.ancestors]     # the top bar: menu, theme…
+            assert "top-theme" in top and "nav-menu" in top
+            for bid in top:
+                await explore("view-home", bid, [], 2)
+            for view in PAGES:
+                app.go(view)
+                await settle(app, pilot)
+                ids = [b.id for b in app.query_one(f"#{view}").query("Button")
+                       if b.id and b.display and not b.disabled and b.id not in skip]
+                for bid in ids:
+                    await explore(view, bid, [], 2)
+            await close_modals(app, pilot)
+            assert app._exception is None
+    run(go())
+    inside = [p for p in pressed if len(p) > 2]
+    print(f"{len(pressed)} presses, {len(inside)} inside windows")
+    assert len(inside) > 20, "the walk got into the windows"

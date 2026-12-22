@@ -3,6 +3,7 @@ id = "07-networking"
 number = 7
 title = "Networking: addresses, names, DNS, ports, the firewall and troubleshooting"
 time = "1–2 hours"
+systems = ["ubuntu-24.04", "ubuntu-26.04"]
 about = "ip addr and routes, hostnames and /etc/hosts, DNS with resolvectl and netplan try, listening ports with ss, a ufw firewall, and a troubleshooting ladder."
 intro = '''
 Your two machines talk over a network: the server answers web pages, the client asks for them. In this module

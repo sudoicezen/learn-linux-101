@@ -4,6 +4,15 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
+## 2026-12-22 — Modules list Ubuntu 24.04 and 26.04; a lesson warns on any other system
+- **Why:** every module passed check_the_checks AND a learner's walk on 26.04 (LAB-RUNS 2026-12-22), with notes
+  where 26.04 differs. The app still said "written for Ubuntu 24.04" only — and said nothing when a learner built
+  the lab with Debian/Rocky/Alma, where whole steps fail (no ufw, no apt, no ZFS).
+- **Chosen:** `systems = ["ubuntu-24.04", "ubuntu-26.04"]` in every module; `system_warning()` (src/lib, used by
+  the lesson page and the plain terminal) shows a yellow ⚠ line naming the module's systems and the lab's. Warn,
+  don't block: someone exploring Debian may still want to try. 24.04 stays first and the default image.
+- **Rule:** a system goes into `systems` only after check_the_checks and a walk on it (modules/README.md).
+
 ## 2026-12-21 — Module 4's lab-app runs with DynamicUser=yes, not User=nobody
 - **Seen on the lab:** systemd logs "Special user nobody configured, this is not safe!" on every daemon-reload —
   in the journal the learner reads in the very next steps. nobody is shared by every program that uses it, so

@@ -25,7 +25,9 @@ time = "1–2 hours"                # aim for 1–2 hours: 6–8 exercises plus 
 intro = '''What this module is about, and why.'''
 summary = '''Shown when it's done: what they can do now, and what comes next.'''
 about = "optional: one line for the catalog (default: the intro's first sentence)"
-systems = ["ubuntu-24.04"]        # optional: the systems it's written and tested for (default: Ubuntu 24.04)
+systems = ["ubuntu-24.04", "ubuntu-26.04"]  # optional: the systems it's written and tested for (default: Ubuntu
+                                  # 24.04). Add one only after check_the_checks AND a walk on it; a lesson warns
+                                  # when the lab runs a system that isn't listed.
 requires = "2026.12.07.4"         # optional: the oldest learn-linux-101 that can run it
 
 [[exercise]]

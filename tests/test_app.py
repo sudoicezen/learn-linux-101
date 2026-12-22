@@ -214,3 +214,26 @@ def test_lesson_shows_watcher_hints_and_drops_them_when_done(app_env, monkeypatc
             await settle(app, pilot)
             assert app.lesson_hints == []
     run(go())
+
+
+def test_lesson_warns_when_the_lab_runs_another_system(app_env):
+    """The lab was built with Debian 13; the modules are tested on Ubuntu: the lesson says so (and still works)."""
+    cfg = LL.load_cfg()
+    cfg["image"] = "debian-13"
+    LL.save_cfg(cfg)
+
+    async def go():
+        app = LL.LearnLinuxApp()
+        async with app.run_test(size=(170, 50)) as pilot:
+            await settle(app, pilot)
+            app.continue_learning()
+            await settle(app, pilot)
+            await close_modals(app, pilot)
+            body = str(app.query_one("#lesson-body").render())
+            assert "your lab runs Debian 13" in body
+            cfg["image"] = "ubuntu-26.04"
+            app.cfg = cfg
+            app.render_lesson()
+            await settle(app, pilot)
+            assert "your lab runs" not in str(app.query_one("#lesson-body").render())
+    run(go())

@@ -90,7 +90,8 @@ writes, no shell injection, threads only through call_from_thread — and Python
 The plan the owner approved on 2026-12-12 (all four decisions + a whole vi/vim module): the Claude Doc
 "learn-linux-101: the ten-module plan" (now 11) — https://claude.ai/artifact/S7oLMCeUJnig87B6Pmg4Le — has the
 exercise-by-exercise detail and a distro-differences table. Distros: lessons for Ubuntu with "On Rocky/Alma" notes,
-checks on Ubuntu (option A).
+checks on Ubuntu (option A). Every module lists `systems = ["ubuntu-24.04", "ubuntu-26.04"]` (both checked and walked,
+2026-12-22); the lesson warns (`system_warning`) when the lab runs another system.
 
 1. ✅ Introduction (2026.12.12.1: lightened) — the prompt and paths, files + nano/less, getting help (--help, man,
    apropos), users (su -/exit), groups/sudo (wheel on Rocky/Alma), permissions & owners (/tmp/secret.txt, sudo -u,
@@ -137,8 +138,8 @@ be started directly. Test new checks against real Linux where possible.
 Verified on the test bed (Ubuntu 24.04, docs/LAB-RUNS.md): building the VMs, save points (create and go back),
 the server's extra disks, every module's checks, catch-ups, break-fixes and run watchers (tools/check_the_checks.py),
 the command log, the locked-out message, Module 3 with the lesson's own vim keys, the lesson TEXT of every module typed
-step by step as a learner (tools/walk_lesson.py). Still not: the non-Ubuntu images with the lab's cloud-init. Claude runs
-these on the test bed.
+step by step as a learner (tools/walk_lesson.py). All of that on Ubuntu 26.04 too (2026-12-22). Debian 13, Rocky 9 and Alma 9 build with the
+lab's cloud-init (2026-12-21), and Module 1 passes on Debian 13; Modules 2–11 aren't written for them (the lesson warns).
 
 ## Rules the owner set (copied from backupmanager 2026-12-12 — keep them)
 

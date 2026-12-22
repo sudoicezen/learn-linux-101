@@ -109,8 +109,8 @@ The cache folder must be one libvirt can read, so it's outside your home folder
 (`/var/lib/libvirt/images/ll101-images` unless you change it). It's made once with sudo, owned by you, so
 downloads don't need sudo after that.
 
-The modules are written for **Ubuntu 24.04**; the other systems are there to look around or for modules that say
-they support them.
+The modules are written and tested for **Ubuntu 24.04** and **Ubuntu 26.04**; the other systems are there to look
+around or for modules that say they support them (a lesson warns when your lab runs one it isn't tested on).
 """,
     "view-setup": """
 # 🏗 Lab Setup

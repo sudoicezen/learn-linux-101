@@ -3,6 +3,7 @@ id = "09-scripting-and-backups"
 number = 9
 title = "Scripting and backups: bash scripts, rsync, restic, ZFS send and a scheduled backup"
 time = "about 2 hours"
+systems = ["ubuntu-24.04", "ubuntu-26.04"]
 about = "Scripts with variables, arguments, if and for, set -euo pipefail and shellcheck; the 3-2-1 rule, rsync over SSH, restic, ZFS send/receive, and a backup run by a timer — with restore tests."
 intro = '''
 Two things every admin does: write small SCRIPTS so the same job is done the same way every time, and make

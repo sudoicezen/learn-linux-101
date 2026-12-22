@@ -99,3 +99,11 @@ def test_module1_checks_against_real_linux():
         assert run(ex["breakfix"]["check"][0]["run"]) == 0          # and fixed
     finally:
         run(cleanup)
+
+
+@pytest.mark.parametrize("m", MODS, ids=lambda m: m["id"])
+def test_a_modules_systems_are_ones_the_app_offers(m):
+    """`systems` names images the lab can build (a typo would warn every learner); Ubuntu 24.04, the default, first."""
+    systems = LL.module_systems(m)
+    assert systems and all(s in LL.IMAGES for s in systems)
+    assert systems[0] == "ubuntu-24.04"

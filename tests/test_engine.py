@@ -401,3 +401,14 @@ def test_user_data_names_the_vm_on_every_family(vm):
     lines = ud.splitlines()
     assert lines[0] == "#cloud-config"
     assert f"hostname: {vm}" in lines and "prefer_fqdn_over_hostname: false" in lines
+
+
+def test_a_lesson_warns_when_the_lab_runs_a_system_the_module_isnt_tested_on():
+    """Warn, never block: '' on a listed system (or no image set), a warning naming both systems otherwise."""
+    m = {"number": 6, "systems": ["ubuntu-24.04", "ubuntu-26.04"]}
+    assert LL.system_warning(m, {"image": "ubuntu-24.04"}) == ""
+    assert LL.system_warning(m, {"image": "ubuntu-26.04"}) == ""
+    assert LL.system_warning(m, {}) == ""
+    w = LL.system_warning(m, {"image": "debian-13"})
+    assert "Module 6" in w and "Debian 13" in w and "Ubuntu 24.04 LTS and Ubuntu 26.04 LTS" in w
+    assert "Ubuntu 24.04" in LL.system_warning({"number": 1}, {"image": "ubuntu-26.04"})   # no systems: 24.04 only

@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.22.1"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.22.2"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -452,6 +452,26 @@ def load_modules(dirs: list[Path] | None = None, problems: list[str] | None = No
     return sorted(seen.values(), key=lambda m: m["number"])
 
 
+DEFAULT_SYSTEMS = ["ubuntu-24.04"]
+
+
+def module_systems(m: dict | None) -> list[str]:
+    """The systems a module is written and tested for (its `systems`, else Ubuntu 24.04)."""
+    return list((m or {}).get("systems") or DEFAULT_SYSTEMS)
+
+
+def system_warning(m: dict, cfg: dict) -> str:
+    """A warning when the lab runs a system the module isn't tested on ('' when it is). Warns, never blocks."""
+    img, systems = cfg.get("image") or "", module_systems(m)
+    if not img or img in systems:
+        return ""
+    names = " and ".join(IMAGES.get(s, {}).get("name", s) for s in systems)
+    return (f"Module {m['number']} is written and tested for {names}; your lab runs "
+            f"{IMAGES.get(img, {}).get('name', img)}. Some steps and checks may not work there (other tools, other "
+            f"package names). To follow it as written, rebuild the lab with "
+            f"{IMAGES.get(systems[0], {}).get('name', systems[0])} (🏗 Lab Setup in the app).")
+
+
 def fill(text: str) -> str:
     """Placeholders a module can use in its text and commands."""
     for vm in VMS:
@@ -647,11 +667,11 @@ IMAGES: dict[str, dict] = {
     "ubuntu-24.04": {"name": "Ubuntu 24.04 LTS", "osinfo": "ubuntu24.04", "file": "ubuntu-24.04.img",
                      "url": "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img",
                      "sums": "https://cloud-images.ubuntu.com/noble/current/SHA256SUMS",
-                     "note": "what the modules are written for"},
+                     "note": "what the modules are written for (and tested on)"},
     "ubuntu-26.04": {"name": "Ubuntu 26.04 LTS", "osinfo": "ubuntu26.04", "file": "ubuntu-26.04.img",
                      "url": "https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img",
                      "sums": "https://cloud-images.ubuntu.com/resolute/current/SHA256SUMS",
-                     "note": "the newest LTS"},
+                     "note": "the newest LTS; every module is tested there too"},
     "debian-13": {"name": "Debian 13", "osinfo": "debian13", "file": "debian-13.qcow2",
                   "url": "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
                   "sums": "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
@@ -2099,8 +2119,8 @@ The cache folder must be one libvirt can read, so it's outside your home folder
 (`/var/lib/libvirt/images/ll101-images` unless you change it). It's made once with sudo, owned by you, so
 downloads don't need sudo after that.
 
-The modules are written for **Ubuntu 24.04**; the other systems are there to look around or for modules that say
-they support them.
+The modules are written and tested for **Ubuntu 24.04** and **Ubuntu 26.04**; the other systems are there to look
+around or for modules that say they support them (a lesson warns when your lab runs one it isn't tested on).
 """,
     "view-setup": """
 # 🏗 Lab Setup
@@ -2374,6 +2394,8 @@ def _cli_start(want: str | None = None) -> int:
         start = 0
     print("\n" + "═" * 78)
     print(f"{B}Module {m['number']}: {m['title']}{X}   {D}({m.get('time', '')} · {s['done']}/{s['total']} done){X}\n")
+    if system_warning(m, cfg):
+        print(f"{Y}⚠ {system_warning(m, cfg)}{X}\n")
     if s["done"] == 0:
         print(reflow(fill(m["intro"])) + "\n")
     print(f"{D}Work in a second terminal logged in to the VM; this one checks your work every few seconds and "
@@ -2965,6 +2987,9 @@ class LearnLinuxApp(App):
         t.append(f"{tag}: {e['title']}", style="bold")
         t.append("   ✅ done" if done else "", style="green")
         t.append(f"\n🖥 Do this on: {e.get('where', 'server')}", style="bold yellow")
+        warn = system_warning(m, self.cfg)
+        if warn:
+            t.append(f"\n⚠ {warn}", style="yellow")
         t.append("\n\n")
         if self.lesson_idx == 0 and not done:
             t.append(reflow(fill(m["intro"])) + "\n\n", style="italic")
@@ -3551,7 +3576,7 @@ class LearnLinuxApp(App):
             lines += ["", f"File: {m['_file']}"]
         else:
             lines += [e.get("about", ""), "", f"{e.get('exercises', '?')} exercises. Install it to see them."]
-        systems = (m or {}).get("systems") or e.get("systems") or ["ubuntu-24.04"]
+        systems = module_systems(m) if m else (e.get("systems") or DEFAULT_SYSTEMS)
         lines.append("Written for: " + ", ".join(IMAGES.get(s, {}).get("name", s) for s in systems))
         if e.get("requires"):
             lines.append(f"Needs learn-linux-101 {e['requires']} or newer.")

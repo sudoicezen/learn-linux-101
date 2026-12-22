@@ -85,9 +85,9 @@ must be able to read it) so they're downloaded once:
 
 | System | |
 |---|---|
-| Ubuntu 24.04 LTS | what the modules are written for |
-| Ubuntu 26.04 LTS | the newest LTS |
-| Debian 13 | Ubuntu's parent |
+| Ubuntu 24.04 LTS | what the modules are written for (and tested on) |
+| Ubuntu 26.04 LTS | the newest LTS; every module is tested there too |
+| Debian 13 | Ubuntu's parent (the lessons warn: they're written for Ubuntu) |
 | Rocky Linux 9, AlmaLinux 9 | the Red Hat family: dnf, firewalld, SELinux |
 
 ## Modules
@@ -118,6 +118,13 @@ module files, the lab scripts, the image cache, installing and removing modules,
 CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
+
+### 2026.12.22.2
+- **Every module now says it's written and tested for Ubuntu 24.04 and Ubuntu 26.04** (the module details and the
+  catalog show both).
+- **A lesson warns when your lab runs another system** (Debian, Rocky, Alma): a yellow ⚠ line in the lesson page and
+  in the plain-terminal lesson says which systems the module is tested on and how to rebuild the lab with one.
+  It's a warning, not a block — you can still try.
 
 ### 2026.12.22.1
 - **Every module tried on Ubuntu 26.04**, typed step by step as a learner: all checks pass there now.

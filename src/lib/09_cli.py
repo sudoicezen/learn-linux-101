@@ -244,6 +244,8 @@ def _cli_start(want: str | None = None) -> int:
         start = 0
     print("\n" + "═" * 78)
     print(f"{B}Module {m['number']}: {m['title']}{X}   {D}({m.get('time', '')} · {s['done']}/{s['total']} done){X}\n")
+    if system_warning(m, cfg):
+        print(f"{Y}⚠ {system_warning(m, cfg)}{X}\n")
     if s["done"] == 0:
         print(reflow(fill(m["intro"])) + "\n")
     print(f"{D}Work in a second terminal logged in to the VM; this one checks your work every few seconds and "

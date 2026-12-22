@@ -13,7 +13,8 @@ Read this first after a break (yours or Claude's). Update it at the end of every
   tools/module3_keys.py.
 - Module 4's lab-app: DynamicUser=yes (DECISIONS 2026-12-21).
 - Ubuntu 26.04: all 11 modules clean and walked (2026-12-22); fixes for ZFS 2.4 and sudo-rs.
-- Releases up to 2026.12.21.4 are pushed. Later ones: see git log; ask before pushing.
+  Every module now lists both Ubuntus; a lesson warns when the lab runs another system (DECISIONS 2026-12-22).
+- Releases up to 2026.12.22.1 are pushed. Later ones: see git log; ask before pushing.
 
 ## What's next, in order
 

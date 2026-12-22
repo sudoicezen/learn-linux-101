@@ -118,7 +118,7 @@
             lines += ["", f"File: {m['_file']}"]
         else:
             lines += [e.get("about", ""), "", f"{e.get('exercises', '?')} exercises. Install it to see them."]
-        systems = (m or {}).get("systems") or e.get("systems") or ["ubuntu-24.04"]
+        systems = module_systems(m) if m else (e.get("systems") or DEFAULT_SYSTEMS)
         lines.append("Written for: " + ", ".join(IMAGES.get(s, {}).get("name", s) for s in systems))
         if e.get("requires"):
             lines.append(f"Needs learn-linux-101 {e['requires']} or newer.")

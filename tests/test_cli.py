@@ -142,3 +142,13 @@ def test_plain_terminal_lesson_shows_watcher_hints(lab, monkeypatch, capsys):
     ll.cli_start("1")
     out = capsys.readouterr().out
     assert "💡 You typed “mkdir practice” on the client" in out
+
+
+def test_start_warns_when_the_lab_runs_another_system(lab, monkeypatch, capsys):
+    ll, _calls, _state = lab
+    cfg = ll.load_cfg()
+    cfg["image"] = "debian-13"
+    ll.save_cfg(cfg)
+    typed(monkeypatch, "q\n")
+    ll.cli_start()
+    assert "your lab runs Debian 13" in capsys.readouterr().out

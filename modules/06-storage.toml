@@ -3,6 +3,7 @@ id = "06-storage"
 number = 6
 title = "Storage: disks, partitions, filesystems, fstab, LVM, swap, ZFS and Btrfs"
 time = "about 3 hours (a save point before ZFS lets you split it)"
+systems = ["ubuntu-24.04", "ubuntu-26.04"]
 requires = "2026.12.12.3"
 about = "lsblk and by-id names, parted, mkfs, mounts and fstab by UUID, a swap file, LVM with a live resize, a ZFS mirror with snapshots and a disk replacement, Btrfs subvolumes."
 intro = '''

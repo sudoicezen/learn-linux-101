@@ -78,6 +78,26 @@ def load_modules(dirs: list[Path] | None = None, problems: list[str] | None = No
     return sorted(seen.values(), key=lambda m: m["number"])
 
 
+DEFAULT_SYSTEMS = ["ubuntu-24.04"]
+
+
+def module_systems(m: dict | None) -> list[str]:
+    """The systems a module is written and tested for (its `systems`, else Ubuntu 24.04)."""
+    return list((m or {}).get("systems") or DEFAULT_SYSTEMS)
+
+
+def system_warning(m: dict, cfg: dict) -> str:
+    """A warning when the lab runs a system the module isn't tested on ('' when it is). Warns, never blocks."""
+    img, systems = cfg.get("image") or "", module_systems(m)
+    if not img or img in systems:
+        return ""
+    names = " and ".join(IMAGES.get(s, {}).get("name", s) for s in systems)
+    return (f"Module {m['number']} is written and tested for {names}; your lab runs "
+            f"{IMAGES.get(img, {}).get('name', img)}. Some steps and checks may not work there (other tools, other "
+            f"package names). To follow it as written, rebuild the lab with "
+            f"{IMAGES.get(systems[0], {}).get('name', systems[0])} (🏗 Lab Setup in the app).")
+
+
 def fill(text: str) -> str:
     """Placeholders a module can use in its text and commands."""
     for vm in VMS:

@@ -8,12 +8,13 @@
       "time": "about 2 hours",
       "about": "You have two Linux machines: \"server\" and \"client\".",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 9,
       "file": "01-introduction.toml",
-      "sha256": "82f63406fffcf0228932d8da41e52dd43261be998d52192a68c30725f56625e4"
+      "sha256": "a5da4d4a65917842c6242138badfbe0edc29cc62cb4b116211914381c172c846"
     },
     {
       "id": "02-files-and-text",
@@ -22,12 +23,13 @@
       "time": "about 2 hours",
       "about": "Almost everything on a Linux server is a text file: settings, logs, lists of users.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 9,
       "file": "02-files-and-text.toml",
-      "sha256": "67b13b380b2b231deb9494e7a960dc442630fa42f15f12678ad492a5fd8602a9"
+      "sha256": "e51385b815098bb86fc10e5ac25ca5d1c7cd5e1233bb3acc809460cec60a41c4"
     },
     {
       "id": "03-vi-and-vim",
@@ -36,12 +38,13 @@
       "time": "1–2 hours",
       "about": "Modes, moving around, changing text, search and replace, visual blocks, several files, sudoedit and your own .vimrc.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 8,
       "file": "03-vi-and-vim.toml",
-      "sha256": "aeb5830f8ee8a7ce475220d4313d88985149371bdc22d6e165b0609515b37e20"
+      "sha256": "de1b91ae0c1b6d1c29468686d228f2f588e82e8e460c187eb06bc60ac34435bd"
     },
     {
       "id": "04-software-and-services",
@@ -50,12 +53,13 @@
       "time": "1–2 hours",
       "about": "apt in depth (search, install, remove, updates, holds), systemctl, journalctl, safe config changes with nginx -t and reload, and your own service.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 7,
       "file": "04-software-and-services.toml",
-      "sha256": "cefdbf246c70270530e49eeeb8f44301c7a50a463ebba0866b34d215ac7d6258"
+      "sha256": "6fe52ed62ae61db29512c2878708fce390e9854628e3ff67ee7d5b26fb8c4f77"
     },
     {
       "id": "05-users-and-security",
@@ -64,12 +68,13 @@
       "time": "1–2 hours",
       "about": "Narrow sudo rules with visudo, password ageing and locked accounts, SSH keys, hardening sshd, reading who logged in, setuid files and AppArmor.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 7,
       "file": "05-users-and-security.toml",
-      "sha256": "b66ea1f4baea1a88ca83fc5c01dfb823b93f65caac492f8979a62f379480f6ed"
+      "sha256": "d1cdc7b34908574dfc5fbedef2b415452f14b1d188ef86b5a86d0e6887851fef"
     },
     {
       "id": "06-storage",
@@ -78,12 +83,13 @@
       "time": "about 3 hours (a save point before ZFS lets you split it)",
       "about": "lsblk and by-id names, parted, mkfs, mounts and fstab by UUID, a swap file, LVM with a live resize, a ZFS mirror with snapshots and a disk replacement, Btrfs subvolumes.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "2026.12.12.3",
       "exercises": 8,
       "file": "06-storage.toml",
-      "sha256": "396967393ec0f2dce86cc8d531f54555d1fb408c297024cc3295e36be566c31f"
+      "sha256": "658d64c9780c5c0751eac5a54edb1bf4439088d7670f76be574cdde54a123114"
     },
     {
       "id": "07-networking",
@@ -92,12 +98,13 @@
       "time": "1–2 hours",
       "about": "ip addr and routes, hostnames and /etc/hosts, DNS with resolvectl and netplan try, listening ports with ss, a ufw firewall, and a troubleshooting ladder.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 7,
       "file": "07-networking.toml",
-      "sha256": "bc98b56ed6b35a7042ce3b84c9eaa43e73e76f9b3891a5c7b5f80d0fce1dedf7"
+      "sha256": "b48bde45946f37c930da6ce5ad45cf1cc17700d6d13dae58875f17dbdc8ce279"
     },
     {
       "id": "08-processes-and-scheduling",
@@ -106,12 +113,13 @@
       "time": "1–2 hours",
       "about": "ps and top, signals and priorities, background jobs and tmux, cron, systemd timers, and finding what fills a disk.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 7,
       "file": "08-processes-and-scheduling.toml",
-      "sha256": "90ec0dfe4dd71d7199b644d86a6ba8aea6306ac417e5112eb5e6b5aec58b7bd5"
+      "sha256": "e010392bf3c4c4ae8b17044d41db56b8c13b582bced331e152a0db1a1faac54a"
     },
     {
       "id": "09-scripting-and-backups",
@@ -120,12 +128,13 @@
       "time": "about 2 hours",
       "about": "Scripts with variables, arguments, if and for, set -euo pipefail and shellcheck; the 3-2-1 rule, rsync over SSH, restic, ZFS send/receive, and a backup run by a timer — with restore tests.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 8,
       "file": "09-scripting-and-backups.toml",
-      "sha256": "08a3917df6b80da478b13d5b5ba589c39a645947653b80ccb0a42479b2ce6c72"
+      "sha256": "856e048faa3d6ab47d2415a8db7f94cdfac9f4ff128bed8c7973a4148dd9f3df"
     },
     {
       "id": "10-web-server",
@@ -134,12 +143,13 @@
       "time": "1–2 hours",
       "about": "A second nginx site chosen by name, reading access logs with awk, a self-signed HTTPS certificate, fixing a 403 with namei, and nginx as a proxy in front of an app — and its 502.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 6,
       "file": "10-web-server.toml",
-      "sha256": "373e4a58240302b75c15094d2ed80234ce9070899b14a0f41aada351edd1fac4"
+      "sha256": "2fce31fea5395232e595e8bdd52ece8080c7835a7e21362f808d351987f4b4e3"
     },
     {
       "id": "11-capstone",
@@ -148,12 +158,13 @@
       "time": "1–2 hours",
       "about": "Write a health-check script for the whole server, then find and fix seven problems at once — some of them reported, some silent.",
       "systems": [
-        "ubuntu-24.04"
+        "ubuntu-24.04",
+        "ubuntu-26.04"
       ],
       "requires": "",
       "exercises": 2,
       "file": "11-capstone.toml",
-      "sha256": "b2f1cd53d1181bb1078880928cbea4234865d43b6e7c6ab94b5128915eee2de8"
+      "sha256": "b56885deb682e84227598b41d0a81f067dcab3e4cfff0910b39be0b1ee56dc2c"
     }
   ]
 }

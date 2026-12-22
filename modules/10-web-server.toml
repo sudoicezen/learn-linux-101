@@ -3,6 +3,7 @@ id = "10-web-server"
 number = 10
 title = "Running a web server: sites, logs, HTTPS, 403s and 502s"
 time = "1–2 hours"
+systems = ["ubuntu-24.04", "ubuntu-26.04"]
 about = "A second nginx site chosen by name, reading access logs with awk, a self-signed HTTPS certificate, fixing a 403 with namei, and nginx as a proxy in front of an app — and its 502."
 intro = '''
 nginx has been running since module 1. Now you'll run it the way it's run for real: a second website on the same

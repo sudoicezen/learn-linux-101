@@ -3,6 +3,7 @@ id = "08-processes-and-scheduling"
 number = 8
 title = "Processes and scheduling: ps, top, signals, jobs, tmux, cron and timers"
 time = "1–2 hours"
+systems = ["ubuntu-24.04", "ubuntu-26.04"]
 about = "ps and top, signals and priorities, background jobs and tmux, cron, systemd timers, and finding what fills a disk."
 intro = '''
 Every running program is a PROCESS, with a number (its PID), an owner and a parent. In this module you'll see

@@ -3,6 +3,7 @@ id = "05-users-and-security"
 number = 5
 title = "Users and security: sudo rules, passwords, SSH keys and a safer SSH"
 time = "1–2 hours"
+systems = ["ubuntu-24.04", "ubuntu-26.04"]
 about = "Narrow sudo rules with visudo, password ageing and locked accounts, SSH keys, hardening sshd, reading who logged in, setuid files and AppArmor."
 intro = '''
 In module 1 you made users and decided who may be an admin. Now you'll make that safer: give people only the

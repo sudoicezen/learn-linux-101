@@ -93,6 +93,9 @@
         t.append(f"{tag}: {e['title']}", style="bold")
         t.append("   ✅ done" if done else "", style="green")
         t.append(f"\n🖥 Do this on: {e.get('where', 'server')}", style="bold yellow")
+        warn = system_warning(m, self.cfg)
+        if warn:
+            t.append(f"\n⚠ {warn}", style="yellow")
         t.append("\n\n")
         if self.lesson_idx == 0 and not done:
             t.append(reflow(fill(m["intro"])) + "\n\n", style="italic")

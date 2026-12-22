@@ -90,6 +90,14 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
   `bash -c`), or do the thing itself.
 - **Trusting one image's cloud-init.** `hostname:` alone named the Rocky/Alma VMs "localhost". Build every image
   the app offers after a change to user_data, and look at hostname, sudo, hosts and disks.
+- **Trusting a check run as root to see what the learner sees.** Ubuntu 26.04's ZFS 2.4 lets only root run zpool
+  and zfs — even to look; every lesson line without sudo failed there ("Permission denied … must be run as root"),
+  Module 6's snapshot list came out empty, and check_the_checks was clean (its catch-ups run as root). On a new
+  image, WALK the modules (walk_lesson.py), don't only check them.
+- **A check that names one program's path.** On 26.04 /usr/bin/sudo is a link to sudo-rs; `find -type f` skips
+  links, so "setuid.txt has /usr/bin/sudo" could never pass. Match what every system has (a name pattern).
+- **A watcher that waits for one program's message.** sudo-rs's visudo -c never says "bad permissions" (it
+  accepts 640), and it logs only what it ran, not refusals. Watchers look at the thing itself (the file's mode).
 
 ## Working with the owner
 

@@ -119,6 +119,19 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.22.1
+- **Every module tried on Ubuntu 26.04**, typed step by step as a learner: all checks pass there now.
+- **ZFS on 26.04 (Modules 6, 9, 11):** its newer ZFS lets only root run `zpool` and `zfs`, even just to look. The
+  lessons' look-only lines had no sudo, so on 26.04 they said "Permission denied", Module 6's snapshot list came out
+  empty and Module 11's health check always reported ZFS as a problem. Every zpool/zfs line now uses sudo (that
+  works on 24.04 too), and Module 6 says why.
+- **Module 5 on 26.04's new sudo (sudo-rs):** the setuid exercise could never pass (/usr/bin/sudo is only a link
+  there); the hint for a rules file that isn't read-only waited for a message sudo-rs never prints, and now looks at
+  the file itself. The lesson says what sudo-rs does differently: visudo -c's one line, 640 accepted, its own words
+  for "no", and no log line for a refused command (the sudo-log step now searches for sam's commands, which works on
+  both). `who` and `w` show nobody on 26.04 and `last` isn't installed: the lesson says to use `loginctl` and the
+  journal.
+
 ### 2026.12.21.4
 - **The lab tried on every system the app offers** (Ubuntu 24.04 and 26.04, Debian 13, Rocky 9, AlmaLinux 9).
   All build, and Module 1 passes on Debian 13 and Ubuntu 26.04 too.

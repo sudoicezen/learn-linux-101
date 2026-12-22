@@ -139,3 +139,11 @@ server's four spare disks (serials spare…spare4) are there on each.
   as administrator" note at login. coreutils are rust-coreutils: `test -w DIR` as a user who may write there
   through a supplementary group says NO (`touch` works) — checks use bash's builtin test (`bash -c 'test -w …'`).
   Missing: tree, shellcheck (both installed by lessons). Module 1 walked: all pass after that check change.
+  2026-12-22, every module walked there: ZFS 2.4.1 makes zpool/zfs root-only (/dev/zfs is crw------- root;
+  24.04's ZFS 2.2 let anyone look) — lessons use sudo for every zpool/zfs line. /usr/bin/sudo → /etc/alternatives
+  → /usr/lib/cargo/bin/sudo (sudo-rs, setuid); the classic sudo 1.9.17 stays as /usr/bin/sudo.ws (visudo.ws).
+  sudo-rs: rules files 640/664 accepted, only world-writable refused ("cannot be world-writable"); visudo -c
+  prints one line "/etc/sudoers: parsed OK"; refused commands are NOT logged (allowed ones are: "sam : TTY=… ;
+  COMMAND=…"); the classic sudo logs "sam : command not allowed ; … COMMAND=…" [v lab, both]. No /run/utmp: who
+  prints nothing, w no rows; loginctl lists the sessions. last is in wtmpdb (universe, not installed); once
+  installed it knows only logins from then on ("wtmpdb begins …"). Time: chrony, not systemd-timesyncd.

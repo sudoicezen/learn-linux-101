@@ -85,6 +85,9 @@ steps = '''
         sudo visudo -c
 
      → "parsed OK" for each. (Skip step 6 and it says "bad permissions, should be mode 0440".)
+     On Ubuntu 26.04 sudo is sudo-rs, rewritten in Rust: it prints one line, /etc/sudoers: parsed OK, and
+     doesn't mind 640 — it only refuses a rules file that anyone may write. 440 is still the rule: the
+     classic sudo (Ubuntu 24.04, Debian, Rocky/Alma) insists on it.
 
   8. What may sam do now?
 
@@ -107,6 +110,7 @@ steps = '''
         sudo systemctl stop nginx
 
      → "Sorry, user sam is not allowed to execute … as root". sudo said no — and wrote that down.
+     (Ubuntu 26.04's sudo-rs says it its own way: "I'm sorry sam. I'm afraid I can't do that".)
 
  12. Back to lab:
 
@@ -132,8 +136,8 @@ example = 'touch /etc/sudoers.d/web-team.conf'
 example_undo = 'rm /etc/sudoers.d/web-team.conf'
 [[exercise.watch]]
 vm = 'server'
-run = 'visudo -c 2>&1 | grep -q "bad permissions"'
-says = "A file in /etc/sudoers.d isn't read-only (sudo visudo -c says \"bad permissions, should be mode 0440\"). sudo wants its rules 440: sudo chmod 440 /etc/sudoers.d/web-team"
+run = 'find /etc/sudoers.d -maxdepth 1 -type f -perm /0222 | grep -q .'
+says = "A file in /etc/sudoers.d isn't read-only (sudo ls -l /etc/sudoers.d/ shows a w; the classic sudo's visudo -c says \"bad permissions, should be mode 0440\"). sudo wants its rules 440: sudo chmod 440 /etc/sudoers.d/web-team"
 example = "install -m 640 /dev/null /etc/sudoers.d/web-team-mode"
 example_undo = 'rm /etc/sudoers.d/web-team-mode'
 [[exercise.watch]]
@@ -484,9 +488,15 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
 
         w
 
+     Nobody listed? Ubuntu 26.04 dropped the old list of who's logged in (/run/utmp: its dates break in
+     2038). Ask systemd instead — it works on every system with systemd: loginctl
+
   3. The last logins (newest first). maria's from the client are there, with the client's address:
 
         last
+
+     "Command 'last' not found"? Ubuntu 26.04 moved it to the package wtmpdb (sudo apt install wtmpdb) —
+     and that only knows the logins from then on. The journal, next, knows them all.
 
   4. sshd's part of the journal (the service is called ssh on Ubuntu). This lesson's checks log in as lab
      every few seconds, so the journal is full of those — -g ("grep") shows only lines with maria in them:
@@ -503,11 +513,13 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
 
         cat maria-logins.txt
 
-  7. sudo logs every command, with who ran it. The refused ones — sam's attempt from the first exercise:
+  7. sudo logs every command it runs, with who ran it and from where. sam's, from the first exercise:
 
-        sudo journalctl -t sudo -g 'not allowed'
+        sudo journalctl -t sudo -g sam
 
-     The last line is your own command: sudo wrote it down too, and it contains the words "not allowed".
+     → "sam : … USER=root ; COMMAND=/usr/bin/systemctl reload nginx". The classic sudo (Ubuntu 24.04)
+     also wrote down the refused stop: "command not allowed". Ubuntu 26.04's sudo-rs logs only what it ran.
+     The last line is your own search: sudo wrote it down too, and it has the word sam in it.
 '''
 hint = "sudo journalctl -u ssh --no-pager | grep \"Accepted publickey for maria\" > ~/practice/maria-logins.txt — log in as maria from the client first if there's nothing to find."
 solution = '''
@@ -561,6 +573,10 @@ steps = '''
 
         find / -xdev -type f -perm -4000 2>/dev/null
 
+     passwd, su, sudo, mount… each has a reason to act as root. (On Ubuntu 26.04 sudo shows up as
+     /usr/lib/cargo/bin/sudo — the new sudo-rs; /usr/bin/sudo is only a link to it, and -type f skips links —
+     and the classic sudo is still there as /usr/bin/sudo.ws.)
+
   3. Save the list — on a real server you'd keep it, and compare later:
 
         find / -xdev -type f -perm -4000 2>/dev/null > setuid.txt
@@ -598,7 +614,7 @@ find / -xdev -type f -perm -4000 2>/dev/null > setuid.txt
 done = "Know your setuid files and world-writable folders; AppArmor and SELinux are a second fence — keep them on."
 [[exercise.check]]
 vm = "server"
-run = "grep -qx /usr/bin/passwd /home/lab/practice/setuid.txt && grep -qx /usr/bin/sudo /home/lab/practice/setuid.txt"
+run = "grep -qx /usr/bin/passwd /home/lab/practice/setuid.txt && grep -qE '^/usr/(bin|lib/cargo/bin)/sudo(\\.ws)?$' /home/lab/practice/setuid.txt"
 says = "~/practice/setuid.txt lists the setuid programs"
 hint = 'In ~/practice: find / -xdev -type f -perm -4000 2>/dev/null > setuid.txt'
 [[exercise.watch]]

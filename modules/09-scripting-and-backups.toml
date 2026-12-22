@@ -559,7 +559,7 @@ steps = '''
 
   9. The copy, with both snapshots:
 
-        zfs list -t all -r backup
+        sudo zfs list -t all -r backup
 
  10. And the file — version 2:
 

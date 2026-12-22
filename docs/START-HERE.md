@@ -2,7 +2,7 @@
 
 Read this first after a break (yours or Claude's). Update it at the end of every working session.
 
-## Where things stand (2026-12-21, end of day)
+## Where things stand (2026-12-22)
 
 - The owner handed the project to Claude: Claude builds the lab on the test bed (the owner's laptop, see
   `LAB-RUNS.md`), runs every module there, and fixes what it finds. The owner gives input.
@@ -12,14 +12,15 @@ Read this first after a break (yours or Claude's). Update it at the end of every
   lesson's keys, records the screen). Findings fixed — see LAB-RUNS 2026-12-21. Module 3's vim keys:
   tools/module3_keys.py.
 - Module 4's lab-app: DynamicUser=yes (DECISIONS 2026-12-21).
-- Releases up to 2026.12.21.3 are pushed. Later ones: see git log; ask before pushing.
+- Ubuntu 26.04: all 11 modules clean and walked (2026-12-22); fixes for ZFS 2.4 and sudo-rs.
+- Releases up to 2026.12.21.4 are pushed. Later ones: see git log; ask before pushing.
 
 ## What's next, in order
 
 1. Walk a module again after every lesson change (walk_lesson.py N --out …), and read the record.
-2. ✅ 2026-12-21: all five images build; Module 1 walked on Debian 13 and Ubuntu 26.04 (LAB-RUNS). Still open:
-   Modules 2–11 on Ubuntu 26.04 (sudo-rs and rust-coreutils may change more output and checks) — the likely next
-   default image when 24.04 ages.
+2. ✅ 2026-12-22: every module checked and walked on Ubuntu 26.04 (LAB-RUNS). Still open: Modules 2–11 on
+   Debian 13 (ufw, tmux, LVM, ZFS tools are missing there — the lessons would need "On Debian" notes), and the
+   Rocky/Alma notes walked on a Rocky lab.
 3. From the backupmanager lessons: a walk that presses the buttons inside windows; a shuffled and a messy-home test
    run; a test sandbox with bubblewrap; a weekly GitHub run that emails the owner.
 4. Later, maybe: a "light lab" with systemd-nspawn containers where KVM isn't available (`LINUX_TOOLS.md`).

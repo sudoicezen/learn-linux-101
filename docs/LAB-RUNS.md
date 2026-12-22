@@ -32,7 +32,24 @@ here. Plain facts, numbers counted from the logs.
 | 11 Capstone | ✅ clean 2026-12-21, 7 watchers; walked |  |
 
 
+Ubuntu 26.04.1 (2026-12-22): check_the_checks clean for 1–11 and every module walked (Module 3 with its keys).
+
 ## Runs
+
+### 2026-12-22 — every module on Ubuntu 26.04.1 (app 2026.12.22.1 before release)
+- Lab built with lab-up.sh, `fresh` save point. check_the_checks 1–11: **5 findings**, then 0 after the fixes.
+- **Module 5:** the setuid check wanted /usr/bin/sudo — a link on 26.04 (sudo-rs), skipped by `find -type f`;
+  now any …/sudo or sudo.ws. The "file isn't 440" watcher read visudo -c's "bad permissions", which sudo-rs never
+  says; it now looks at the mode. Walked: all checks pass. Text: visudo -c's one line and 640; sam's refusal in
+  sudo-rs's words; the sudo-log step now searches for sam (sudo-rs doesn't log refusals — classic sudo's
+  "command not allowed" checked with sudo.ws); who/w show nobody (no /run/utmp) → loginctl; last needs wtmpdb.
+- **Modules 6, 9, 11:** **real bug** — ZFS 2.4 lets only root run zpool/zfs: every lesson line without sudo
+  failed, Module 6's snapshots.txt came out empty, Module 11's health check always found "ZFS is healthy" a
+  PROBLEM. sudo on all of them (works on 24.04 too). Walked: all checks pass.
+- **Modules 2, 4, 7, 8, 10:** walked, all checks pass, no watcher fired, nothing on screen against the text.
+- **Module 3:** tools/module3_keys.py: all 11 checks pass with the lesson's keys (sudoedit is sudo-rs's).
+- **Back on Ubuntu 24.04** (rebuilt, new `fresh`): check_the_checks 1–11 clean; Modules 5, 6, 11 walked, all pass; the
+  new sudo-log step shows sam's reload and "command not allowed" as the text says.
 
 ### 2026-12-21 (night) — the other images (app 2026.12.21.4 before release)
 Each built with lab-up.sh (lab-down.sh first; the lab files written for that image), surveyed, and — for the apt

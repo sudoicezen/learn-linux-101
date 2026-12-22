@@ -487,9 +487,12 @@ steps = '''
 
   3. Its health and layout:
 
-        zpool status tank
+        sudo zpool status tank
 
      → state: ONLINE, mirror-0 with both disks.
+     (Why sudo just to look? From ZFS 2.4 — Ubuntu 26.04 — every zpool and zfs command needs root, even
+     reading: without sudo, "Permission denied the ZFS utilities must be run as root". Ubuntu 24.04 lets
+     anyone look. sudo works on both, so this lesson always uses it.)
 
   4. Compression for the whole pool (lz4 is fast; datasets inherit it):
 
@@ -509,9 +512,9 @@ steps = '''
 
   8. The datasets, and what compression saved:
 
-        zfs list
+        sudo zfs list
 
-        zfs get compression,compressratio tank/projects
+        sudo zfs get compression,compressratio tank/projects
 
   9. A snapshot, called before:
 
@@ -535,7 +538,7 @@ steps = '''
 
  14. The snapshots — save the list:
 
-        zfs list -t snapshot > ~/practice/snapshots.txt
+        sudo zfs list -t snapshot > ~/practice/snapshots.txt
 
 On Rocky/Alma: ZFS isn't in the distribution — it comes from the OpenZFS project's repository, as a kernel
 module that has to match the kernel. Ubuntu ships it ready to use.
@@ -554,7 +557,7 @@ done = "zpool create … mirror for a pool that survives a dead disk, zfs create
 vm = "server"
 run = "zpool status tank 2>/dev/null | grep -q mirror && test \"$(zfs get -H -o value compression tank)\" = lz4 && zfs list -H tank/projects@before >/dev/null 2>&1 && grep -q 'version 1' /tank/projects/plan.txt && grep -q 'tank/projects@before' /home/lab/practice/snapshots.txt"
 says = "tank is a mirror with lz4, tank/projects has the snapshot @before, plan.txt is back"
-hint = 'sudo zpool create tank mirror (spare2 and spare3 by-id), zfs set compression=lz4 tank, zfs create tank/projects, snapshot @before, rollback after the rm — and zfs list -t snapshot > ~/practice/snapshots.txt'
+hint = 'sudo zpool create tank mirror (spare2 and spare3 by-id), zfs set compression=lz4 tank, zfs create tank/projects, snapshot @before, rollback after the rm — and sudo zfs list -t snapshot > ~/practice/snapshots.txt'
 [[exercise.watch]]
 typed = '\bzpool\s+create\s+(-\S+\s+)*tank\s+(?!mirror\b)'
 says = 'Without the word mirror, ZFS makes a STRIPE: no second copy, and one dead disk loses it all. sudo zpool destroy tank, then create it again with mirror.'
@@ -585,7 +588,7 @@ steps = '''
 
   2. Its result (on a pool this small it's done in a second):
 
-        zpool status tank
+        sudo zpool status tank
 
      → "scrub repaired 0B … with 0 errors".
 
@@ -595,7 +598,7 @@ steps = '''
 
   4. The pool's state now:
 
-        zpool status tank
+        sudo zpool status tank
 
      → state: DEGRADED, virtio-spare3 OFFLINE.
 
@@ -609,17 +612,17 @@ steps = '''
 
   7. Watch it (Up arrow, Enter until it says resilvered):
 
-        zpool status tank
+        sudo zpool status tank
 
      → state: ONLINE again, mirror-0 with spare2 and spare4.
 
   8. The one-line health check for every pool — what a monitoring script would run:
 
-        zpool status -x
+        sudo zpool status -x
 
      → "all pools are healthy"
 '''
-hint = "sudo zpool offline tank virtio-spare3, then sudo zpool replace tank virtio-spare3 /dev/disk/by-id/virtio-spare4. zpool status tank should be ONLINE with spare2 and spare4."
+hint = "sudo zpool offline tank virtio-spare3, then sudo zpool replace tank virtio-spare3 /dev/disk/by-id/virtio-spare4. sudo zpool status tank should be ONLINE with spare2 and spare4."
 solution = '''
 sudo zpool scrub tank
 sudo zpool offline tank virtio-spare3
@@ -630,7 +633,7 @@ done = "zpool scrub checks everything; when a disk dies the mirror goes DEGRADED
 vm = "server"
 run = "test \"$(zpool list -H -o health tank 2>/dev/null)\" = ONLINE && zpool status tank | grep -q virtio-spare4 && ! zpool status tank | grep -q 'virtio-spare3 '"
 says = "tank is ONLINE on spare2 and spare4"
-hint = 'sudo zpool offline tank virtio-spare3, then sudo zpool replace tank virtio-spare3 /dev/disk/by-id/virtio-spare4. zpool status tank shows the resilver.'
+hint = 'sudo zpool offline tank virtio-spare3, then sudo zpool replace tank virtio-spare3 /dev/disk/by-id/virtio-spare4. sudo zpool status tank shows the resilver.'
 [[exercise.watch]]
 typed = '\bzpool\s+(offline|replace|detach)\s+tank\s+\S*spare2\b'
 says = 'spare2 is the GOOD disk. The one that "failed" is virtio-spare3: take that one offline and replace it with spare4.'

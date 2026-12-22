@@ -568,7 +568,8 @@ Prompt:  lab@server:…$   — if it says maria@ or sam@, type exit first.
         sudo cat /etc/shadow
 
      sudo asks for SAM's password ({password}), then: "sam is not in the sudoers file". That's sudo
-     saying no. (It also writes the attempt to the system log.)
+     saying no. (It also writes the attempt to the system log.) Ubuntu 26.04's newer sudo says it its own
+     way, without asking for the password first: "I'm sorry sam. I'm afraid I can't do that".
 
  10. Back to lab:
 
@@ -584,7 +585,7 @@ Prompt:  lab@server:…$   — if it says maria@ or sam@, type exit first.
 
         sudo cat /etc/shadow
 
-     Her password ({password}) → it works. maria is an admin. (When she logged in, Ubuntu already said
+     Her password ({password}) → it works. maria is an admin. (When she logged in, Ubuntu 24.04 already said
      "To run a command as administrator (user "root"), use "sudo <command>"" — it tells that to everyone
      in the group sudo, until they've used it once.)
 
@@ -662,7 +663,8 @@ Prompt:  lab@server:…$   — if it says maria@ or sam@, type exit first.
         ls -ld /home/lab
 
      drwxr-x--- : lab may do everything, the group lab may look, OTHERS may do nothing — so sam
-     can't even get into your home folder. (Older Ubuntus made it drwxr-xr-x: everyone could look.)
+     can't even get into your home folder. (Older Ubuntus made it drwxr-xr-x: everyone could look. Debian
+     makes it drwx------: not even the group.)
      To try permissions on a file, use /tmp, a folder everyone may use.
 
   2. Make a file in /tmp. (Doing this exercise again? First:  sudo rm -f /tmp/secret.txt )
@@ -1060,7 +1062,7 @@ server = "chgrp root /srv/team"
 server = "chgrp team /srv/team && chmod 2770 /srv/team"
 [[exercise.check]]
 vm = "server"
-run = "sudo -u sam test -w /srv/team && sudo -u maria test -r /srv/team/plan.txt && test \"$(stat -c '%G' /srv/team)\" = team"
+run = "sudo -u sam bash -c 'test -w /srv/team' && sudo -u maria bash -c 'test -r /srv/team/plan.txt' && test \"$(stat -c '%G' /srv/team)\" = team"
 says = "maria and sam can use /srv/team again"
 hint = "ls -ld /srv/team shows its group: it should be team. sudo chgrp team /srv/team (the setgid bit, the s in drwxrws---, stays)."
 

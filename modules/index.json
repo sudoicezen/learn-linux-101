@@ -13,7 +13,7 @@
       "requires": "",
       "exercises": 9,
       "file": "01-introduction.toml",
-      "sha256": "9b51f2e1c417734099f79f0f271984a6ec1d8733b086b42be3a5b2e8d7a199b1"
+      "sha256": "82f63406fffcf0228932d8da41e52dd43261be998d52192a68c30725f56625e4"
     },
     {
       "id": "02-files-and-text",

@@ -391,3 +391,13 @@ def test_lab_up_ejects_the_first_boot_disc_when_a_vm_is_ready(tmp_path):
               "; else echo \"$@\"; fi; }\n" + fn.replace(">/dev/null 2>&1 || true", "|| true") + "\neject_seed server")
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert r.stdout.strip() == "change-media ll-server sda --eject --live", r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("vm", ["server", "client"])
+def test_user_data_names_the_vm_on_every_family(vm):
+    """Found on the test bed (Rocky 9.9, 2026-12-21): with only `hostname:` cloud-init on the Red Hat family looked
+    for a full domain name, found none, and named both VMs "localhost" — the prompt then lies about the machine."""
+    ud = LL.user_data(vm)
+    lines = ud.splitlines()
+    assert lines[0] == "#cloud-config"
+    assert f"hostname: {vm}" in lines and "prefer_fqdn_over_hostname: false" in lines

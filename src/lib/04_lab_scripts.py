@@ -96,7 +96,10 @@ def storage_options() -> list[dict]:
 def user_data(vm: str) -> str:
     hosts = "\n".join(f"      {ip_of(n)} {n}" for n in VMS)
     return "\n".join([
-        "#cloud-config", f"hostname: {vm}", "manage_etc_hosts: false", "users:", "  - name: lab",
+        # prefer_fqdn_over_hostname: on Rocky/Alma cloud-init otherwise wants a full domain name, finds none for
+        # "server" and names the VM "localhost" (seen on the test bed, Rocky 9.9, 2026-12-21)
+        "#cloud-config", f"hostname: {vm}", "prefer_fqdn_over_hostname: false", "manage_etc_hosts: false",
+        "users:", "  - name: lab",
         "    sudo: ALL=(ALL) NOPASSWD:ALL", "    shell: /bin/bash", "    lock_passwd: false",
         "    ssh_authorized_keys:", "      - %%PUBKEY%%", "ssh_pwauth: true", "chpasswd:", "  expire: false",
         "  users:", "    - {name: lab, password: '%%PW%%', type: text}",

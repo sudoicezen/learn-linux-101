@@ -269,6 +269,17 @@ class Walk:
     def start(self, vm: str) -> None:
         if vm in self.started:
             return
+        # the tool's own terminal: some images (Debian 13's cloud image) don't have tmux. Not part of the lesson.
+        rc, out = self.ll.run_on(vm, "command -v tmux >/dev/null && exit 0\n"
+                                     "if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get -o "
+                                     "Acquire::Lock::Timeout=300 -o DPkg::Lock::Timeout=300 install -y -qq tmux >/dev/null "
+                                     "|| { apt-get -o Acquire::Lock::Timeout=300 update -qq && DEBIAN_FRONTEND=noninteractive "
+                                     "apt-get -o DPkg::Lock::Timeout=300 install -y -qq tmux >/dev/null; }\n"
+                                     "else dnf -y -q install tmux >/dev/null; fi\necho installed", self.cfg, timeout=600)
+        if "installed" in out:
+            self.log(f"(the tool installed tmux on {vm}: the image doesn't have it — not part of the lesson)")
+        elif rc != 0:
+            self.log(f"⚠ no tmux on {vm}, and it couldn't be installed: {out[-200:]}")
         self.ll.run_on(vm, f"{T} kill-server 2>/dev/null; {T} new-session -d -s w -x 80 -y 24 'su -l lab'; "
                            "sleep 1", self.cfg, timeout=30)
         self.started.add(vm)

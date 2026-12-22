@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.21.3"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.21.4"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -655,7 +655,7 @@ IMAGES: dict[str, dict] = {
     "debian-13": {"name": "Debian 13", "osinfo": "debian13", "file": "debian-13.qcow2",
                   "url": "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
                   "sums": "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
-                  "note": "Ubuntu's parent: apt, but no ufw or netplan out of the box"},
+                  "note": "Ubuntu's parent: apt and netplan too, but no ufw, tmux or ZFS out of the box"},
     "rocky-9": {"name": "Rocky Linux 9", "osinfo": "rocky9", "file": "rocky-9.qcow2",
                 "url": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2",
                 "sums": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2.CHECKSUM",
@@ -950,7 +950,10 @@ def storage_options() -> list[dict]:
 def user_data(vm: str) -> str:
     hosts = "\n".join(f"      {ip_of(n)} {n}" for n in VMS)
     return "\n".join([
-        "#cloud-config", f"hostname: {vm}", "manage_etc_hosts: false", "users:", "  - name: lab",
+        # prefer_fqdn_over_hostname: on Rocky/Alma cloud-init otherwise wants a full domain name, finds none for
+        # "server" and names the VM "localhost" (seen on the test bed, Rocky 9.9, 2026-12-21)
+        "#cloud-config", f"hostname: {vm}", "prefer_fqdn_over_hostname: false", "manage_etc_hosts: false",
+        "users:", "  - name: lab",
         "    sudo: ALL=(ALL) NOPASSWD:ALL", "    shell: /bin/bash", "    lock_passwd: false",
         "    ssh_authorized_keys:", "      - %%PUBKEY%%", "ssh_pwauth: true", "chpasswd:", "  expire: false",
         "  users:", "    - {name: lab, password: '%%PW%%', type: text}",

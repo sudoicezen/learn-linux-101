@@ -85,6 +85,11 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
   module then ran on a half-built lab. Both `DPkg::Lock::Timeout` and `Acquire::Lock::Timeout` in catch-ups.
 - **Text to type in vim after a # line.** vim starts the next line with # too (comment continuation): typed
   scripts became all comments. Every step that types a script, or adds a line below a # line: `:set paste`.
+- **A check that trusts one program's answer.** Ubuntu 26.04's Rust `test -w` ignores write access through a
+  group; Module 1's check could never pass there. In checks, ask the kernel (bash's builtin `test`, run with
+  `bash -c`), or do the thing itself.
+- **Trusting one image's cloud-init.** `hostname:` alone named the Rocky/Alma VMs "localhost". Build every image
+  the app offers after a change to user_data, and look at hostname, sudo, hosts and disks.
 
 ## Working with the owner
 

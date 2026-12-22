@@ -119,6 +119,17 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.21.4
+- **The lab tried on every system the app offers** (Ubuntu 24.04 and 26.04, Debian 13, Rocky 9, AlmaLinux 9).
+  All build, and Module 1 passes on Debian 13 and Ubuntu 26.04 too.
+- **Rocky and Alma: the VMs were both called "localhost"**, so the prompt didn't say which machine you were on.
+  cloud-init wanted a full domain name there; the lab now tells it to use the plain name.
+- **Module 1 on Ubuntu 26.04:** the break-fix's check could never pass. 26.04's new `test` program says sam can't
+  write to the team folder when he can. The check now asks the shell's own `test`. The lesson also says how 26.04's
+  new sudo answers sam ("I'm sorry sam…", without asking for his password).
+- Smaller: Debian's home folders are drwx------ (Module 1 says so); the app's note on Debian (it does have
+  netplan).
+
 ### 2026.12.21.3
 - **Modules 8–11 walked as a learner too** — every module now has been, and every check passes when you follow
   the lesson exactly.

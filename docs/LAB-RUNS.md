@@ -34,6 +34,21 @@ here. Plain facts, numbers counted from the logs.
 
 ## Runs
 
+### 2026-12-21 (night) — the other images (app 2026.12.21.4 before release)
+Each built with lab-up.sh (lab-down.sh first; the lab files written for that image), surveyed, and — for the apt
+family — Module 1 walked. Then the Ubuntu 24.04 lab rebuilt with a new `fresh` save point.
+- **Debian 13:** builds; Module 1: all 15 checks pass. Text: Debian's home folders are drwx------. The app's note
+  said "no netplan" — it has netplan; fixed. (The walk tool now installs tmux itself where an image lacks it.)
+- **Rocky 9.9:** **bug** — both VMs named `localhost` (cloud-init on the Red Hat family wants an FQDN); fixed with
+  `prefer_fqdn_over_hostname: false`, rebuilt: server/client. Not walked (Module 1 is written for apt and the
+  group sudo).
+- **AlmaLinux 9.9:** builds with the fix; server/client, sudo, hosts, disks right.
+- **Ubuntu 26.04.1:** builds; Module 1 walked: 14 of 15 passed — the break-fix check stayed red after the right
+  fix: rust-coreutils' `test -w` says sam can't write /srv/team (he can: touch works). The check now uses bash's
+  builtin test; tried there (0 fixed, 1 broken). Text: sudo-rs refuses sam without asking his password, and in
+  other words; no "To run a command as administrator" note.
+- **Ubuntu 24.04 again:** rebuilt with the new user_data, `fresh` save point new; check_the_checks Module 1 clean.
+
 ### 2026-12-21 (late) — Modules 8–11 walked as a learner (app 2026.12.21.3 before release)
 - **Module 8:** all checks pass (Ctrl+Z/bg/fg, tmux detach/attach, crontab -e, timers as written). Text: bash's
   "[1]+ Terminated" notice; `lsof +L1` also lists unattended-upgrades' deleted files — which line to look for.

@@ -12,13 +12,14 @@ Read this first after a break (yours or Claude's). Update it at the end of every
   lesson's keys, records the screen). Findings fixed — see LAB-RUNS 2026-12-21. Module 3's vim keys:
   tools/module3_keys.py.
 - Module 4's lab-app: DynamicUser=yes (DECISIONS 2026-12-21).
-- Releases up to 2026.12.21.2 are pushed. Later ones: see git log; ask before pushing.
+- Releases up to 2026.12.21.3 are pushed. Later ones: see git log; ask before pushing.
 
 ## What's next, in order
 
 1. Walk a module again after every lesson change (walk_lesson.py N --out …), and read the record.
-2. The other images (Ubuntu 26.04, Debian 13, Rocky/Alma 9) with the lab's cloud-init. Watchers that name
-   Ubuntu-only files (60-cloudimg-settings.conf, enp1s0) need a look per image; walk Module 1 on each.
+2. ✅ 2026-12-21: all five images build; Module 1 walked on Debian 13 and Ubuntu 26.04 (LAB-RUNS). Still open:
+   Modules 2–11 on Ubuntu 26.04 (sudo-rs and rust-coreutils may change more output and checks) — the likely next
+   default image when 24.04 ages.
 3. From the backupmanager lessons: a walk that presses the buttons inside windows; a shuffled and a messy-home test
    run; a test sandbox with bubblewrap; a weekly GitHub run that emails the owner.
 4. Later, maybe: a "light lab" with systemd-nspawn containers where KVM isn't available (`LINUX_TOOLS.md`).

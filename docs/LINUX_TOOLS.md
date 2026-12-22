@@ -121,3 +121,21 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
   fewer days than the policy asks for.
 - **ufw enable over SSH only [v lab]:** "Command may disrupt existing ssh connections. Proceed with operation
   (y|n)?" is asked only when ufw runs in an SSH session; from a local login it just enables.
+
+## The other images, with the lab's cloud-init (2026-12-21, test bed)
+
+All five build with lab-up.sh and answer over SSH as lab with password-free sudo; the hosts file and the
+server's four spare disks (serials spare…spare4) are there on each.
+- **Rocky 9.9 / AlmaLinux 9.9 [v lab]:** with only `hostname: server`, cloud-init named both VMs `localhost`
+  ("Updating hostname to localhost (server)": the Red Hat family prefers a full domain name and found none).
+  `prefer_fqdn_over_hostname: false` fixes it (in user_data since 2026.12.21.4). Also: vi but no vim, no nano,
+  tmux, lsof, nc, LVM tools or firewalld; SELinux Enforcing; umask 0022 at login; the card is eth0; home 700.
+- **Debian 13 [v lab]:** netplan IS there (the genericcloud image), systemd-networkd + resolved; missing: ufw,
+  tmux, lsof, parted, LVM, ZFS (contrib), Btrfs tools, tracepath, tree. Home folders drwx------ (Ubuntu:
+  drwxr-x---). adduser asks the same questions; no "To run a command as administrator" note. Module 1 walked:
+  all 15 checks pass.
+- **Ubuntu 26.04.1 [v lab]:** sudo is sudo-rs 0.2.13: refusing sam it says "I'm sorry sam. I'm afraid I can't do
+  that" WITHOUT asking for his password; maria's prompt is "[sudo: authenticate] Password:"; no "To run a command
+  as administrator" note at login. coreutils are rust-coreutils: `test -w DIR` as a user who may write there
+  through a supplementary group says NO (`touch` works) — checks use bash's builtin test (`bash -c 'test -w …'`).
+  Missing: tree, shellcheck (both installed by lessons). Module 1 walked: all pass after that check change.

@@ -1,0 +1,82 @@
+name: weekly
+# Every Monday: all the tests, with the pinned Textual AND the newest one (learners get the newest through the
+# bootstrap, so a Textual release that breaks the app should be found here first). When something fails it opens
+# ONE issue that mentions the repository's owner (GitHub emails them), or adds to the one already open.
+# GitHub turns off a quiet repository's scheduled runs after 60 days: each run switches this workflow back on.
+# "Run workflow" by hand with practice = true sends the email at once, to see that it arrives.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      practice:
+        description: "Open a practice issue (to see that the email arrives)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  issues: write
+  actions: write
+jobs:
+  weekly:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Keep this weekly run switched on
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/weekly.yml/enable" || true
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Tests with the pinned Textual
+        id: pinned
+        continue-on-error: true
+        run: |
+          pip install -r tests/requirements.txt
+          python tools/build.py --check
+          python -m pytest -q -p no:cacheprovider tests
+      - name: Tests with the newest Textual
+        id: newest
+        continue-on-error: true
+        run: |
+          pip install -U textual
+          python -c "import textual; print('Textual', textual.__version__)" | tee newest.txt
+          python -m pytest -q -p no:cacheprovider tests
+      - name: Tell the owner
+        if: steps.pinned.outcome != 'success' || steps.newest.outcome != 'success' || inputs.practice
+        env:
+          PINNED: ${{ steps.pinned.outcome }}
+          NEWEST: ${{ steps.newest.outcome }}
+          PRACTICE: ${{ inputs.practice }}
+          OWNER: ${{ github.repository_owner }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          newest=$(cat newest.txt 2>/dev/null || echo "Textual (version unknown)")
+          if [ "$PRACTICE" = true ]; then
+            title="Weekly check: practice run (nothing is wrong)"
+            what="This is a practice run, started by hand: if you got this by email, the weekly alert works."
+          elif [ "$PINNED" != success ]; then
+            title="Weekly check: the tests fail"
+            what="URGENT: the tests fail with the pinned Textual too, so something in the app or the modules broke (or a test). Fix before the next release."
+          else
+            title="Weekly check: $newest breaks the tests"
+            what="Can wait a few days, but not long: the tests pass with the pinned Textual, and fail with the newest ($newest). Learners get the newest when they install, so fix the app (or the tests), then bump the pin in tests/requirements.txt."
+          fi
+          body="@$OWNER $what
+
+          - Tests with the pinned Textual: $PINNED
+          - Tests with the newest Textual: $NEWEST
+          - The run, with the full output: $RUN
+
+          If GitHub ever turns this weekly run off (it does after 60 days without activity): Actions → weekly → Enable workflow."
+          open=$(gh issue list --state open --label weekly-check --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -n "$open" ] && [ "$PRACTICE" != true ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh label create weekly-check --color FBCA04 --description "Opened by the weekly run" 2>/dev/null || true
+            gh issue create --title "$title" --label weekly-check --body "$body"
+          fi
+      - name: Fail the run when the tests failed
+        if: steps.pinned.outcome != 'success' || steps.newest.outcome != 'success'
+        run: exit 1

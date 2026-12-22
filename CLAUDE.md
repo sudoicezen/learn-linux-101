@@ -74,6 +74,10 @@ writes, no shell injection, threads only through call_from_thread — and Python
   download/resume/verify with fakes, install/update/remove, progress, build/split), `test_cli.py` (plain-terminal lesson with fake VMs; runs with Textual blocked), `test_app.py` (every page
   and every button with fake VMs; working through Module 1 in the lesson page; removing a module keeps progress).
   `test_check_the_checks.py` (the lab check tool on a fake lab, each fault planted).
+  `test_workflows.py` (the workflows parse; the weekly run's alert step run as GitHub runs it, with a stand-in gh).
+- Other ways to run them (docs/LESSONS-FROM-BACKUPMANAGER.md): `LL101_SHUFFLE=SEED` (a random order SEED repeats),
+  `LL101_KEEP_HOME=DIR` / `LL101_HOME_FROM=DIR` (the messy-home run), `tools/test_in_sandbox.sh` (bubblewrap: no
+  network, no real home, no libvirt, no root — local only: GitHub's runners limit user namespaces).
 - `tools/check_the_checks.py`: on freshly built lab VMs (the owner runs it), every module's checks must fail before,
   pass after the catch-up (run twice), and the break-fix check must fail after `break`, pass after `undo`. Run it
   after changing a module; its log ends `checked app <sha16> …`.
@@ -83,7 +87,9 @@ writes, no shell injection, threads only through call_from_thread — and Python
   into a real login on the named VM (tmux 80×24, `su -l lab`), answers prompts as the lesson says, presses the
   lesson's keys in editors/pagers (`KEYS`, `AFTER`, `LINES` tables per module), and writes a transcript plus the
   checks and any watcher that fired. Read the transcript against the lesson's → promises. Test bed only.
-- GitHub Actions: build --check, compile, tests.
+- GitHub Actions: build --check, compile, tests. `weekly.yml`: every Monday the tests with the pinned AND the newest
+  Textual; on a failure one issue that mentions the owner (GitHub emails them); it switches itself back on;
+  "Run workflow" with practice = true tests the email.
 
 ## Modules — each 1–2 hours, each builds on the one before
 

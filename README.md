@@ -125,6 +125,9 @@ CI runs Module 1's checks against a real Ubuntu.
 - **A lesson warns when your lab runs another system** (Debian, Rocky, Alma): a yellow ⚠ line in the lesson page and
   in the plain-terminal lesson says which systems the module is tested on and how to rebuild the lab with one.
   It's a warning, not a block — you can still try.
+- For people working on it: the tests can run in a random order (`LL101_SHUFFLE`), from a used home folder, and in a
+  sandbox with no network (`tools/test_in_sandbox.sh`); all pass. A weekly GitHub run tests against the newest
+  Textual too and opens an issue when something breaks.
 
 ### 2026.12.22.1
 - **Every module tried on Ubuntu 26.04**, typed step by step as a learner: all checks pass there now.

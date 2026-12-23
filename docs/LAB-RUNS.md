@@ -36,6 +36,12 @@ Ubuntu 26.04.1 (2026-12-22): check_the_checks clean for 1–11 and every module 
 
 ## Runs
 
+### 2026-12-23 (night) — checks as lab, the walk's error flag (Ubuntu 24.04 VMs, app 2026.12.23.5 before release)
+- 17 checks/watchers that look up a lab name now run as lab (runuser). check_the_checks 1, 2, 4, 7, 10, 11: clean.
+- New walk flag (an error the lesson never mentions): walks 1 (15/15), 2 (16/16), 4 (11/11), 7 (12/12), 10 (10/10),
+  11 (8/8). One flag: Module 10's break-fix — `tail -n 10` of the error log shows the old 403 line from the
+  "forbidden" exercise. A note added (read the times); Module 10 walked again: no flag.
+
 ### 2026-12-23 (evening) — container lab with Debian 13 and Ubuntu 26.04, test bed (app 2026.12.23.4 before release)
 Storage /var/tmp/ll101-podman (native overlay). VM lab shut down and its network stopped meanwhile, back after.
 - **Debian 13:** check_the_checks 1–11 clean, but Module 10's walk failed "client opens http://shop.lab"… then

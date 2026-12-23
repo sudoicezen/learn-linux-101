@@ -100,7 +100,7 @@ writes, no shell injection, threads only through call_from_thread — and Python
 - `tools/walk_lesson.py N`: walks module N as a learner — types every command of the steps (8-space-indented lines)
   into a real login on the named VM (tmux 80×24, `su -l lab`), answers prompts as the lesson says, presses the
   lesson's keys in editors/pagers (`KEYS`, `AFTER`, `LINES` tables per module), and writes a transcript plus the
-  checks and any watcher that fired. Read the transcript against the lesson's → promises. Test bed only.
+  checks, any watcher that fired, and any error the lesson never mentions (`surprises`). Read the transcript against the lesson's → promises. Test bed only.
 - GitHub Actions: build --check, compile, tests. `weekly.yml`: every Monday the tests with the pinned AND the newest
   Textual; on a failure one issue that mentions the owner (GitHub emails them); it switches itself back on;
   "Run workflow" with practice = true tests the email.

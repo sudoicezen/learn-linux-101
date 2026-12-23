@@ -53,6 +53,9 @@ unreachable = "optional: for an exercise that can shut SSH out (a firewall, sshd
 vm = "server"                     # server or client
 run = "test -f /home/lab/found.txt"   # bash, run as root on that VM; exit code 0 = done
 says = "found.txt exists"         # what passing means, shown with ✔
+# A check of something the LEARNER does by name (curl http://server, getent hosts www) runs it as lab:
+#   runuser -u lab -- curl -s --max-time 5 http://server | grep -qi nginx
+# as root it can pass where lab can't (a 700 /etc/hosts in the Debian containers, 2026-12-23; the tests check it).
 
 hint = "optional: shown when this is the first check still failing (step hint), once a check before it
         passes or the learner has been on the exercise 90 seconds"

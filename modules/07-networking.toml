@@ -164,23 +164,23 @@ sudo sed -i 's/^{server_ip}[[:space:]]\+server$/{server_ip} server www/' /etc/ho
 done = "Names come from DNS in a real network; /etc/hosts is the local exception, read first. getent hosts NAME shows what the system finds."
 [[exercise.check]]
 vm = "server"
-run = "getent hosts www | grep -q '^{server_ip} '"
+run = "runuser -u lab -- getent hosts www | grep -q '^{server_ip} '"
 says = "the server knows www"
 hint = 'sudoedit /etc/hosts on the server: the line {server_ip} server becomes {server_ip} server www'
 [[exercise.check]]
 vm = "client"
-run = "getent hosts www | grep -q '^{server_ip} '"
+run = "runuser -u lab -- getent hosts www | grep -q '^{server_ip} '"
 says = "the client knows www"
 hint = 'The same on the CLIENT: sudoedit /etc/hosts, {server_ip} server www'
 [[exercise.watch]]
 vm = 'server'
-run = "getent hosts www | grep -qv '^{server_ip} '"
+run = "runuser -u lab -- getent hosts www | grep -qv '^{server_ip} '"
 says = "On the server, www points to another address, not the server's ({server_ip}). In /etc/hosts the name goes on the SERVER's line:  {server_ip} server www"
 example = "sed -i 's/^{server_ip} server www$/{server_ip} server/' /etc/hosts && echo '{client_ip} www' >> /etc/hosts"
 example_undo = "sed -i '/^{client_ip} www$/d' /etc/hosts && sed -i 's/^{server_ip} server$/{server_ip} server www/' /etc/hosts"
 [[exercise.watch]]
 vm = 'client'
-run = "getent hosts www | grep -qv '^{server_ip} '"
+run = "runuser -u lab -- getent hosts www | grep -qv '^{server_ip} '"
 says = "On the client, www points to another address, not the server's ({server_ip}). In /etc/hosts the name goes on the SERVER's line:  {server_ip} server www"
 example = "sed -i 's/^{server_ip} server www$/{server_ip} server/' /etc/hosts && echo '{client_ip} www' >> /etc/hosts"
 example_undo = "sed -i '/^{client_ip} www$/d' /etc/hosts && sed -i 's/^{server_ip} server$/{server_ip} server www/' /etc/hosts"
@@ -480,7 +480,7 @@ says = "port 80 is open to the client only"
 hint = 'sudo ufw allow from {client_ip} to any port 80 proto tcp'
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://server | grep -qi nginx"
+run = "runuser -u lab -- curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client reaches the web page through the firewall"
 hint = 'From the client: curl http://server. Nothing? sudo ufw status numbered on the server.'
 [[exercise.watch]]
@@ -626,7 +626,7 @@ sed -i 's/^192.168.124.99\([[:space:]]\+server\)/{server_ip}\1/' /etc/hosts
 '''
 [[exercise.check]]
 vm = "client"
-run = "getent hosts server | grep -q '^{server_ip} '"
+run = "runuser -u lab -- getent hosts server | grep -q '^{server_ip} '"
 says = "the client finds the server's right address"
 hint = 'On the client: getent hosts server. Wrong address? sudoedit /etc/hosts — the server is {server_ip}.'
 [[exercise.check]]
@@ -636,7 +636,7 @@ says = "the firewall is on, and no rule blocks the client"
 hint = 'sudo ufw status numbered: rules are read top to bottom. sudo ufw delete N removes the DENY one. Keep the firewall on.'
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://server | grep -qi nginx"
+run = "runuser -u lab -- curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client sees the welcome page"
 hint = 'When both are fixed: curl http://server from the client.'
 [[exercise.watch]]

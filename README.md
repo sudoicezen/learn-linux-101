@@ -119,6 +119,16 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.23.5
+- **Checks see what you see:** the checks that do what you do by name — the client opening `http://server` or
+  `http://shop.lab`, looking up `www` — now run as you (the user lab), not as root. As root they could pass while
+  you couldn't even look the name up (the Debian container lab's `/etc/hosts`, fixed in 2026.12.23.4). 17 checks
+  and hints in Modules 1, 2, 4, 7, 10 and 11.
+- **Module 10's break-fix:** the error log still holds the "Permission denied" from the 403 exercise. The lesson
+  now says to look at each line's time and read only what's new since the break.
+- For people working on it: the walk tool flags an error a lesson never mentions ("Could not resolve", "command
+  not found", "Permission denied") even when every check passes. That's how the Module 10 note was found.
+
 ### 2026.12.23.4
 - **Container lab with Debian 13:** `/etc/hosts` was readable only by root (Debian's image has none, and podman's
   build leaves an empty one, mode 700), so the learner couldn't look up `server`, `client` or `shop.lab` — though

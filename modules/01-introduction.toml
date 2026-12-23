@@ -1002,7 +1002,7 @@ says = "nginx is installed and running"
 hint = "sudo apt update, then sudo apt install nginx. systemctl status nginx should say active (running)."
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://server | grep -qi nginx"
+run = "runuser -u lab -- curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client can open the server's web page"
 hint = "On the client (prompt lab@client): curl http://server"
 [[exercise.watch]]

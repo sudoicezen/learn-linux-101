@@ -667,7 +667,7 @@ says = "nginx's settings test fine and it's running"
 hint = 'sudo nginx -t names the file and the line where it gave up. Look just above it for a line without its ; at the end. Fix, nginx -t again, then sudo systemctl start nginx.'
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://server | grep -qi nginx"
+run = "runuser -u lab -- curl -s --max-time 5 http://server | grep -qi nginx"
 says = "the client sees the welcome page again"
 hint = 'First get nginx running on the server; then on the client: curl http://server'
 [[exercise.watch]]

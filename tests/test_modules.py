@@ -90,6 +90,28 @@ def test_the_walk_treats_a_pipe_into_less_as_a_pager_and_drops_the_container_lin
     assert zfs, "the ZFS line moved: update CONTAINER_DROP so the container walk still leaves it out"
 
 
+def test_the_walk_flags_errors_the_lesson_never_mentions():
+    """The Debian containers' "Could not resolve host" sat in a transcript while every check passed (2026-12-23):
+    the walk now says so. An error the lesson itself announces (Module 1's Permission denied) is not flagged."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("walk_lesson", ROOT / "tools" / "walk_lesson.py")
+    w = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(w)
+    out = ["curl: (6) Could not resolve host: shop.lab", "curl: (6) Could not resolve host: shop.lab",
+           "-bash: ./hello.sh: Permission denied", "Welcome to the shop"]
+    assert w.surprises(out, "→ Permission denied: it isn't runnable yet") == ["curl: (6) Could not resolve host: shop.lab"]
+    assert w.surprises(out, "Could not resolve host shows when… Permission denied") == []
+
+
+def test_checks_of_what_the_learner_does_by_name_run_as_lab():
+    """curl http://server / getent hosts www as root passed while lab couldn't even read /etc/hosts (Debian
+    containers, 2026-12-23). A check or watcher that looks up a lab name runs it as lab: runuser -u lab --."""
+    pat = re.compile(r"^(curl -sk? --max-time 5 https?://(server|www|shop\.lab)|getent hosts (server|www|shop\.lab) )")
+    bad = [(m["number"], e["id"], x["run"][:50]) for m in MODS for e in m["exercise"]
+           for x in e.get("check", []) + e.get("watch", []) if "run" in x and pat.match(x["run"])]
+    assert not bad, bad
+
+
 def test_no_check_compares_two_command_outputs():
     """test "$(cmd A)" = "$(cmd B)" passes when both commands fail and print nothing — on a fresh VM, before the
     learner did anything (found by check_the_checks in Module 2's hard-link check, 2026-12-20). Use test A -ef B,

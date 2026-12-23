@@ -116,7 +116,7 @@ says = "the shop site is enabled on the server"
 hint = 'sites-available/shop with server_name shop.lab and root /var/www/shop; sudo ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop; sudo nginx -t; sudo systemctl reload nginx'
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://shop.lab | grep -q 'Welcome to the shop'"
+run = "runuser -u lab -- curl -s --max-time 5 http://shop.lab | grep -q 'Welcome to the shop'"
 says = "the client opens http://shop.lab"
 hint = "On the CLIENT: sudoedit /etc/hosts and add shop.lab to the server's line:  {server_ip} server www shop.lab"
 [[exercise.watch]]
@@ -139,7 +139,7 @@ example = 'rm /etc/nginx/sites-enabled/shop && ln -s sites-available/shop /etc/n
 example_undo = 'rm /etc/nginx/sites-enabled/shop && ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop'
 [[exercise.watch]]
 vm = 'client'
-run = "getent hosts shop.lab | grep -qv '^{server_ip} '"
+run = "runuser -u lab -- getent hosts shop.lab | grep -qv '^{server_ip} '"
 says = "On the client, shop.lab points to another address. Add the name to the SERVER's line in /etc/hosts:  {server_ip} server www shop.lab"
 example = "sed -i 's/ shop.lab$//' /etc/hosts && echo '{client_ip} shop.lab' >> /etc/hosts"
 example_undo = "sed -i '/^{client_ip} shop.lab$/d' /etc/hosts && sed -i 's/^{server_ip}[[:space:]].*/& shop.lab/' /etc/hosts"
@@ -313,7 +313,7 @@ says = "shop.lab has a certificate, and its key is private"
 hint = 'sudo openssl req -x509 … -keyout /etc/ssl/private/shop.key -out /etc/ssl/certs/shop.crt -subj "/CN=shop.lab" (the line in the lesson).'
 [[exercise.check]]
 vm = "client"
-run = "curl -sk --max-time 5 https://shop.lab | grep -q 'Welcome to the shop'"
+run = "runuser -u lab -- curl -sk --max-time 5 https://shop.lab | grep -q 'Welcome to the shop'"
 says = "the client opens https://shop.lab"
 hint = "The four ssl lines in the shop's server block, sudo nginx -t, reload, and sudo ufw allow from {client_ip} to any port 443 proto tcp. Then curl -k https://shop.lab from the client."
 [[exercise.watch]]
@@ -502,7 +502,7 @@ says = "nginx passes /app/ to the running app"
 hint = "location /app/ { proxy_pass http://127.0.0.1:8000/; } inside the shop's server block, nginx -t, reload — and sudo systemctl start lab-app"
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://shop.lab/app/ | grep -q 'Hello from the lab app'"
+run = "runuser -u lab -- curl -s --max-time 5 http://shop.lab/app/ | grep -q 'Hello from the lab app'"
 says = "the client reaches the app through nginx"
 hint = "From the client: curl http://shop.lab/app/ . 502? lab-app isn't running (sudo systemctl start lab-app)."
 [[exercise.watch]]
@@ -545,6 +545,9 @@ steps = '''
 
         sudo tail -n 10 /var/log/nginx/shop.error.log
 
+    Each line starts with its date and time. Older lines are still there — the reports page's
+    "Permission denied" from the 403 exercise: look at the times, and read only what's new since the break.
+
   • A 403: which folder is in the way?   namei -l …
   • A 502: what's behind nginx, and is it running?
 '''
@@ -571,12 +574,12 @@ systemctl start lab-app
 '''
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://shop.lab/images/logo.txt | grep -q LOGO"
+run = "runuser -u lab -- curl -s --max-time 5 http://shop.lab/images/logo.txt | grep -q LOGO"
 says = "the pictures load again"
 hint = "403 means nginx may not read it: namei -l /var/www/shop/images/logo.txt, then sudo chmod 755 on the folder that's closed."
 [[exercise.check]]
 vm = "client"
-run = "curl -s --max-time 5 http://shop.lab/app/ | grep -q 'Hello from the lab app'"
+run = "runuser -u lab -- curl -s --max-time 5 http://shop.lab/app/ | grep -q 'Hello from the lab app'"
 says = "the app page works again"
 hint = '502 means nothing answers behind nginx: systemctl status lab-app, then sudo systemctl start lab-app.'
 [[exercise.watch]]

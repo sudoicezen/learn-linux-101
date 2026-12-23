@@ -202,6 +202,23 @@ echo "STATE=$state"
 CONTAINER_DROP = {11: ("zpool",)}
 
 
+# Errors a learner shouldn't meet unless the lesson says so: the Debian containers' 700 /etc/hosts showed as "Could
+# not resolve host" in the transcript while every check (root) passed (2026-12-23).
+SURPRISE = re.compile(r"Could not resolve|Name or service not known|Temporary failure in name resolution|"
+                      r"command not found|Permission denied")
+
+
+def surprises(lines: list[str], lesson: str) -> list[str]:
+    """Output lines with an error the lesson's own text never mentions (each kind of error once)."""
+    out, kinds = [], set()
+    for x in lines:
+        m = SURPRISE.search(x)
+        if m and m.group(0).lower() not in lesson.lower() and m.group(0) not in kinds:
+            kinds.add(m.group(0))
+            out.append(x.strip()[:120])
+    return out
+
+
 PASTE = "\x00:set paste"          # marks content whose step says ":set paste" first
 EDITOR_CMD = re.compile(r"^(sudo\s+)?(\w+=\S+\s+)*(vim?|nano|sudoedit|visudo)\b")
 
@@ -285,6 +302,7 @@ class Walk:
     def __init__(self, ll, cfg, n: int, log):
         self.ll, self.cfg, self.n, self.log = ll, cfg, n, log
         self.started = set()
+        self.seen: list[str] = []          # this exercise's output, for surprises()
         self.ex = ""
 
     def tmux(self, vm: str, args: str) -> None:
@@ -366,6 +384,7 @@ class Walk:
             self.log(f"\n[{vm}, second terminal] $ {cmd[1:]}    (rc={rc})")
             for x in out.splitlines()[:30]:
                 self.log("    │ " + x)
+                self.seen.append(x)
             self.after(cmd)
             return
         keep_running = cmd.startswith("&")
@@ -431,6 +450,7 @@ class Walk:
             body = body[:-1]                          # the next prompt
         if body and body[0].rstrip().endswith(cmd[-20:].rstrip()):
             body = body[1:]                           # the command line itself
+        self.seen += body
         for x in body[:60]:
             self.log("    │ " + x)
         if len(body) > 60:
@@ -500,6 +520,7 @@ def main() -> int:
             if a.start == e["id"] or not a.start:
                 time.sleep(1)
         w.ex = e["id"]
+        w.seen = []
         last_vm = "client" if e.get("where", "server").startswith("client") else "server"
         for vm, cmd, content in commands(e.get("steps", ""), e.get("where", "server"), LINES.get(a.n, {}), e["id"],
                                          family_of(cfg.get("image", ""))):
@@ -518,6 +539,9 @@ def main() -> int:
                 line = LINES.get(a.n, {}).get(f"{e['id']}:{line}", line)
                 if line and not line.startswith("#"):
                     w.run(last_vm, line)              # where the steps ended up: the VM with the fault
+        lesson = "\n".join(str(e.get(k, "")) for k in ("steps", "intro", "hint", "solution"))
+        for x in surprises(w.seen, lesson):
+            log(f"  ⚠ an error the lesson doesn't mention: {x}")
         for c in e.get("check", []):
             rc, _o = ll.run_on(c["vm"], ll.fill(c["run"]), cfg, timeout=60)
             log(f"  {'✔' if rc == 0 else '✘'} check: {c['says']}")

@@ -15,7 +15,7 @@ Read this first after a break (yours or Claude's). Update it at the end of every
 - Ubuntu 26.04: all 11 modules clean and walked (2026-12-22); fixes for ZFS 2.4 and sudo-rs.
   Every module now lists both Ubuntus; a lesson warns when the lab runs another system (DECISIONS 2026-12-22).
 - Debian 13: all 11 modules clean and walked (2026-12-22, evening); listed in every module's systems.
-- Releases up to 2026.12.23.4 are pushed. Later ones: see git log; ask before pushing.
+- Releases up to 2026.12.23.5 are pushed. Later ones: see git log; ask before pushing.
 
 ## What's next, in order
 

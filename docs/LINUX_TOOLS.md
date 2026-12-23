@@ -179,3 +179,13 @@ server's four spare disks (serials spare…spare4) are there on each.
   COMMAND=…"); the classic sudo logs "sam : command not allowed ; … COMMAND=…" [v lab, both]. No /run/utmp: who
   prints nothing, w no rows; loginctl lists the sessions. last is in wtmpdb (universe, not installed); once
   installed it knows only logins from then on ("wtmpdb begins …"). Time: chrony, not systemd-timesyncd.
+
+## A Rocky 9 container (2026-12-23, rootless podman 4.9 on Ubuntu, prototype for the roadmap)
+- Image `docker.io/rockylinux/rockylinux:9` (Rocky 9.9) + `dnf install systemd openssh-server sudo firewalld …`,
+  started with `/sbin/init` and `--cap-add NET_ADMIN,NET_RAW`: systemd reaches `running`; build ≈20 s.
+- Works for real: `dnf install` / `dnf history`, `epel-release` → the `epel` repo, the `wheel` group, sshd,
+  firewalld (`firewall-cmd --state` = running, `--add-service=http` = success; default services
+  cockpit dhcpv6-client ssh), nginx from AppStream with `/etc/nginx/conf.d/` (no sites-available) and workers as
+  user `nginx`.
+- **SELinux can't be practised in a container:** `getenforce` = Disabled, `ls -Z` shows `?`. SELinux belongs to
+  the host's kernel, and Ubuntu's uses AppArmor. Only a Rocky/Alma VM has it.

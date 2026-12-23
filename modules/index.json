@@ -95,7 +95,7 @@
       "requires": "2026.12.12.3",
       "exercises": 8,
       "file": "06-storage.toml",
-      "sha256": "6ac81e247cd51812a8471a4cf5ff7bc905af68676f03c304b08947f3eb045532"
+      "sha256": "bd575dccfe1f62c421bf33e45b249baacc15866677f426848834a351bc8d1522"
     },
     {
       "id": "07-networking",
@@ -111,7 +111,7 @@
       "requires": "",
       "exercises": 7,
       "file": "07-networking.toml",
-      "sha256": "0e157dee00e86ed596b850edf462303135266ab8255bf13cdb072eaaafcb38a4"
+      "sha256": "363b5ff26a4c0f3e9c07938960e6a0cdcf311ef0a0b1542df969804c3173d6d9"
     },
     {
       "id": "08-processes-and-scheduling",
@@ -143,7 +143,7 @@
       "requires": "",
       "exercises": 8,
       "file": "09-scripting-and-backups.toml",
-      "sha256": "aadef99cd02508b5cf3ab6ba49aab8f2e4c1ffb0386b1ba62bc263013ab61602"
+      "sha256": "91fd57deb35a8c59ed53566667d2087e27a7b44572f65c5fa1acdd5a5a34a372"
     },
     {
       "id": "10-web-server",
@@ -175,7 +175,7 @@
       "requires": "",
       "exercises": 2,
       "file": "11-capstone.toml",
-      "sha256": "8a3a684099cf499921a48e0c3d00c6faca1ada8f23061236c30540bc6f49f6a0"
+      "sha256": "681b72501cd2664e6d7dc9568fbdd14079fd534654b4092b3f13419345755f83"
     }
   ]
 }

@@ -36,6 +36,21 @@ Ubuntu 26.04.1 (2026-12-22): check_the_checks clean for 1–11 and every module 
 
 ## Runs
 
+### 2026-12-23 — the container lab (rootless podman, Ubuntu 24.04 image; app 2026.12.23.2 before release)
+Run on the development machine (the laptop has no podman yet), storage on a data drive through a `--root` wrapper
+(MISTAKES 2026-12-23). Lab built by the app's own lab-up.sh; fresh save points = `podman commit` images.
+- **check_the_checks 1–11:** Modules 1–5, 8, 10 clean on the first run. VM-only parts left out as marked (Module 6;
+  Module 7's DNS; Module 9's ZFS send). Findings: Module 7's names watcher example used `hostnamectl` (a container
+  has no hostnamed) → falls back to `hostname`; Module 11 counted ZFS and filled /data → its ZFS line, check 6, the
+  disk fault and the q4 watcher are VM-only, the 📦 notes say so. Second run 7 and 11: clean.
+- **VM regression (laptop, Ubuntu 24.04 VMs):** check_the_checks 7, 9, 11 clean with the new guards.
+- **Walks in containers:** 1 (15/15), 2 (16/16), 4 (11/11), 5 (11/11), 7 (11/11), 8 (8/8), 9 (10/10), 10 (10/10),
+  11 (6/6, ten health-check lines, five faults + one follow-on); Module 3's keys: all pass. First walk of 7, 9, 10,
+  11 failed in the TOOL: it typed VM-only exercises, and `nginx -T | less` — nginx's stderr covered less's `:`
+  prompt, so it typed the next commands into less. walk_lesson now follows the 📦 notes and treats `| less` as a
+  pager (test_modules).
+- Not run yet: the 26.04 and Debian 13 container images; the laptop.
+
 ### 2026-12-22 (evening) — every module on Debian 13 (app 2026.12.22.3 before release)
 Debian 13 lab built (lab-down, image debian-13, lab-up, fresh save point on both).
 - **check_the_checks 2–11, first run:** Modules 2–5 clean; Module 6's catch-up stopped: `parted: command not found`.

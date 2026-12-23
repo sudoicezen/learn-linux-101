@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.23.1"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.23.2"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -122,6 +122,7 @@ sys.argv = [a for a in sys.argv if a != "--bootstrapped"]
 
 import argparse
 import base64
+import getpass
 import hashlib
 import json
 import re
@@ -668,15 +669,18 @@ IMAGES: dict[str, dict] = {
     "ubuntu-24.04": {"name": "Ubuntu 24.04 LTS", "osinfo": "ubuntu24.04", "file": "ubuntu-24.04.img",
                      "url": "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img",
                      "sums": "https://cloud-images.ubuntu.com/noble/current/SHA256SUMS",
-                     "note": "what the modules are written for (and tested on)"},
+                     "note": "what the modules are written for (and tested on)",
+                     "container": "docker.io/library/ubuntu:24.04"},
     "ubuntu-26.04": {"name": "Ubuntu 26.04 LTS", "osinfo": "ubuntu26.04", "file": "ubuntu-26.04.img",
                      "url": "https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img",
                      "sums": "https://cloud-images.ubuntu.com/resolute/current/SHA256SUMS",
-                     "note": "the newest LTS; every module is tested there too"},
+                     "note": "the newest LTS; every module is tested there too",
+                     "container": "docker.io/library/ubuntu:26.04"},
     "debian-13": {"name": "Debian 13", "osinfo": "debian13", "file": "debian-13.qcow2",
                   "url": "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
                   "sums": "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
-                  "note": "Ubuntu's parent: apt and netplan too; every module is tested here (the lessons add the tools it leaves out)"},
+                  "note": "Ubuntu's parent: apt and netplan too; every module is tested here (the lessons add the tools it leaves out)",
+                  "container": "docker.io/library/debian:13"},
     "rocky-9": {"name": "Rocky Linux 9", "osinfo": "rocky9", "file": "rocky-9.qcow2",
                 "url": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2",
                 "sums": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2.CHECKSUM",
@@ -1173,8 +1177,10 @@ def write_lab(cfg: dict) -> Path:
     """Write the lab's scripts into its folder, from the settings."""
     d = lab_dir(cfg)
     d.mkdir(parents=True, exist_ok=True)
-    for name, text in lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)),
-                                cfg.get("image", DEFAULT_IMAGE), str(image_cache(cfg))).items():
+    files = ct_lab_files(cfg.get("image", DEFAULT_IMAGE)) if lab_kind(cfg) == "container" else \
+        lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)), cfg.get("image", DEFAULT_IMAGE),
+                  str(image_cache(cfg)))
+    for name, text in files.items():
         # a new file renamed into place: a lab-up.sh running in another window keeps reading the old one
         tmp = d / f".{name}.new"
         tmp.write_text(text)
@@ -1183,8 +1189,10 @@ def write_lab(cfg: dict) -> Path:
     return d
 
 
-def preflight() -> list[str]:
+def preflight(cfg: dict | None = None) -> list[str]:
     """What's missing on this computer for the lab (empty: all good)."""
+    if lab_kind(cfg) == "container":
+        return ct_preflight()
     out = []
     missing = [t for t in ("virsh", "virt-install", "qemu-img", "curl", "ssh") if not shutil.which(t)]
     if missing:
@@ -1226,6 +1234,8 @@ def virsh(*args: str, timeout: int = 30) -> tuple[int, str]:
 def vm_info(vm: str, cfg: dict | None = None) -> dict:
     """{vm, name, exists, state, mem_mb, vcpus, ip, snapshots: [names], disks: [paths]}."""
     cfg = cfg if cfg is not None else load_cfg()
+    if lab_kind(cfg) == "container":
+        return ct_info(vm, cfg)
     info = {"vm": vm, "name": dom(vm), "exists": False, "state": "not built", "mem_mb": None, "vcpus": None,
             "ip": ip_of(vm), "snapshots": [], "disks": []}
     rc, out = virsh("dominfo", dom(vm), timeout=15)
@@ -1254,7 +1264,9 @@ def lab_vms(cfg: dict | None = None) -> list[dict]:
     return [vm_info(vm, cfg) for vm in VMS]
 
 
-def network_state() -> str:
+def network_state(cfg: dict | None = None) -> str:
+    if lab_kind(cfg) == "container":
+        return ct_network_state()
     rc, out = virsh("net-info", NET_NAME, timeout=15)
     if rc != 0:
         return "missing"
@@ -1264,15 +1276,19 @@ def network_state() -> str:
 VM_ACTIONS = {"start": ("start",), "shutdown": ("shutdown",), "force-off": ("destroy",), "reboot": ("reboot",)}
 
 
-def vm_action(vm: str, action: str) -> tuple[bool, str]:
+def vm_action(vm: str, action: str, cfg: dict | None = None) -> tuple[bool, str]:
+    if lab_kind(cfg) == "container":
+        return ct_action(vm, action)
     rc, out = virsh(*VM_ACTIONS[action], dom(vm))
     if action == "start" and rc != 0 and "already active" in out:
         return True, f"{dom(vm)} is already running."
     return rc == 0, out or "done"
 
 
-def set_resources(vm: str, mem_mb: int, vcpus: int) -> tuple[bool, str]:
+def set_resources(vm: str, mem_mb: int, vcpus: int, cfg: dict | None = None) -> tuple[bool, str]:
     """Memory and CPUs, for the next start (the VM must be switched off)."""
+    if lab_kind(cfg) == "container":
+        return False, "Containers share this computer's memory and CPUs: there's nothing to set."
     kib = str(mem_mb * 1024)
     for args in (("setmaxmem", dom(vm), kib, "--config"), ("setmem", dom(vm), kib, "--config"),
                  ("setvcpus", dom(vm), str(vcpus), "--config", "--maximum"),
@@ -1307,6 +1323,8 @@ def _zvols(vm: str, cfg: dict) -> list[str]:
 
 
 def save_points(vm: str, cfg: dict) -> list[str]:
+    if lab_kind(cfg) == "container":
+        return ct_save_points(vm)
     if cfg.get("store_kind") == "zvol":
         names = _zfs_names("-t", "snapshot", "-s", "creation", f"{cfg['store']}/{dom(vm)}") or []
         return [x.split("@", 1)[1] for x in names if "@" in x]
@@ -1363,6 +1381,8 @@ def set_clock(vm: str, cfg: dict, wait: int = 90) -> bool:
 
 def save_point(vm: str, name: str, cfg: dict, what: str) -> tuple[bool, str]:
     """libvirt snapshots (qcow2 disks): create keeps a running VM's memory too, so going back resumes it."""
+    if lab_kind(cfg) == "container":
+        return ct_save_point(vm, name, cfg, what)
     if what == "create":
         eject_discs(vm)
         rc, out = virsh("snapshot-create-as", dom(vm), name, "--description", "learn-linux-101 save point",
@@ -1403,6 +1423,8 @@ REMOTE_RUNNER = "sudo bash -c " + shlex.quote('t=$(mktemp) && cat > "$t" && bash
 
 def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
     """Run a bash script as root on a VM (the lab user has sudo). → (exit code, output)."""
+    if lab_kind(cfg) == "container":
+        return ct_run_on(vm, script, cfg, timeout)
     try:
         r = subprocess.run(ssh_base(cfg) + [f"lab@{ip_of(vm)}", REMOTE_RUNNER], input=fill(script),
                            capture_output=True, text=True, timeout=timeout)
@@ -1420,6 +1442,9 @@ def reachable(vm: str, cfg: dict | None = None) -> bool:
 def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
     """Run modules' catch-up scripts in order: the VMs then look as if those modules were done."""
     for m in mods:
+        if not runs_here(m, cfg):         # a VM-only module (disks) in the container lab: nothing to catch up
+            say(f"Module {m['number']} — needs the VM lab, skipped")
+            continue
         cu = m.get("catchup") or {}
         for vm in dict.fromkeys([*(cu.get("order") or []), *VMS]):   # "order" first (e.g. the client), then the rest
             if cu.get(vm):
@@ -1468,6 +1493,312 @@ def open_screen(vm: str) -> bool:
         return False
 
 
+# =========================================================================================
+# --- 📦 THE CONTAINER LAB: two rootless podman containers instead of VMs (no KVM, no sudo) ---
+# =========================================================================================
+# Same names, users and addresses as the VMs (the podman network lives in the learner's own network namespace, so
+# 192.168.124.0/24 can't clash with libvirt's), so every module reads the same. What a container can't do — disks,
+# netplan — is marked VM-only in the modules (`labs`, see modules/README.md). Rootless: the containers run as the
+# learner's own user; their capabilities (NET_ADMIN for ufw, NET_RAW for ping, SYS_ADMIN for systemd's sandboxing)
+# reach no further than the learner's own user namespace. Only the lab's own containers are ever touched.
+LAB_KINDS = {"vm": "Two VMs (libvirt/KVM) — every module",
+             "container": "Two containers (podman) — no KVM, no sudo; the disk and netplan exercises need the VMs"}
+CT_PORTS = {"server": 2210, "client": 2220}      # ssh into them on 127.0.0.1 only
+CT_CAPS = "NET_ADMIN,NET_RAW,SYS_ADMIN"
+
+
+def lab_kind(cfg: dict | None = None) -> str:
+    cfg = cfg if cfg is not None else load_cfg()
+    return "container" if cfg.get("kind") == "container" else "vm"
+
+
+def container_images() -> dict[str, dict]:
+    """The systems a container lab can run (those with a container base image)."""
+    return {k: v for k, v in IMAGES.items() if v.get("container")}
+
+
+def ct_image(image: str) -> str:
+    return f"localhost/{NET_NAME}-{image}"
+
+
+def ct_save_image(vm: str) -> str:
+    return f"localhost/{NET_NAME}-save-{vm}"
+
+
+def runs_here(x: dict | None, cfg: dict | None = None) -> bool:
+    """Can this module / exercise run in the lab that's set up? (`labs`, default both kinds.)"""
+    return lab_kind(cfg) in ((x or {}).get("labs") or ("vm", "container"))
+
+
+def for_lab(m: dict, cfg: dict | None = None) -> dict:
+    """The module as this lab sees it: in the container lab, checks and hints marked VM-only (`labs` on a check or
+    a watcher — Module 11's disk faults) are left out. The exercises themselves all stay (VM-only ones are notes)."""
+    if lab_kind(cfg) == "vm":
+        return m
+    exs = []
+    for e in m.get("exercise", []):
+        e2 = dict(e)
+        for k in ("check", "watch"):
+            if k in e:
+                e2[k] = [x for x in e[k] if runs_here(x, cfg)]
+        exs.append(e2)
+    return dict(m, exercise=exs)
+
+
+def vm_only_note(m: dict, e: dict | None, cfg: dict | None = None) -> str:
+    """'' when it runs in this lab; else what the lesson says instead of checking it."""
+    if lab_kind(cfg) == "vm" or (runs_here(m, cfg) and runs_here(e, cfg)):
+        return ""
+    why = (e or {}).get("vm_only") or m.get("vm_only") or "it needs something a container doesn't have"
+    return (f"This exercise needs the VM lab: {why}. Read it — it's how a real server does it — then ⏭ Skip. "
+            "Nothing here is checked in the container lab.")
+
+
+def container_file(image: str) -> str:
+    """The lab's image: the system's official container image, made to behave like its cloud image in a VM."""
+    img = IMAGES.get(image) or IMAGES[DEFAULT_IMAGE]
+    ubuntu = image.startswith("ubuntu")
+    pkgs = ("systemd systemd-sysv dbus openssh-server sudo vim nano less man-db manpages iproute2 iputils-ping "
+            "netcat-openbsd bind9-dnsutils curl wget ca-certificates cron rsyslog logrotate tmux lsof "
+            "python3 openssl file psmisc procps bash-completion locales tzdata kmod apt-utils gnupg git")
+    if ubuntu:     # what Ubuntu's cloud image has and Debian's doesn't (the "On Debian" notes add those)
+        pkgs += " ufw iputils-tracepath rsync"
+    return "\n".join([
+        f"# learn-linux-101: the image both practice containers are made from ({img['name']}).",
+        "# Made once by lab-up.sh (podman build). Plain text: read it, change it, build it yourself.",
+        f"FROM {img['container']}",
+        "ENV DEBIAN_FRONTEND=noninteractive",
+        "# A container image is cut down (no manual pages) and stops packages from starting their services:",
+        "# undo both, so it behaves like the system in a VM.",
+        "RUN rm -f /usr/sbin/policy-rc.d /etc/dpkg/dpkg.cfg.d/excludes \\",
+        " && apt-get update -qq \\",
+        (" && apt-get install -y -qq unminimize >/dev/null && (yes | unminimize >/dev/null 2>&1 || true) \\" if ubuntu
+         else " && true \\"),
+        f" && apt-get install -y -qq {pkgs} >/dev/null \\",
+        "# Ubuntu's image has a user 'ubuntu' with uid 1000 — on the VMs that's lab",
+        " && (userdel -r ubuntu 2>/dev/null || true) \\",
+        " && useradd -m -s /bin/bash -G sudo lab \\",
+        f" && echo 'lab:{PASSWORD}' | chpasswd \\",
+        "# as cloud-init leaves it on the VMs (Module 5's hardening file must sort before this one)",
+        " && echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/50-cloud-init.conf \\",
+        " && printf 'lab ALL=(ALL) NOPASSWD:ALL\\n' > /etc/sudoers.d/90-cloud-init-users \\",
+        " && chmod 440 /etc/sudoers.d/90-cloud-init-users \\",
+        " && systemctl enable ssh \\",
+        "# podman runs DNS for the containers: the resolver would only fight it",
+        " && systemctl mask systemd-resolved 2>/dev/null; \\",
+        "    rm -f /etc/machine-id && touch /etc/machine-id",
+        "STOPSIGNAL SIGRTMIN+3",
+        'CMD ["/sbin/init"]',
+        ""])
+
+
+def ct_lab_files(image: str = DEFAULT_IMAGE) -> dict[str, str]:
+    """lab-up.sh, lab-down.sh, lab-ssh.sh and Containerfile for the container lab: plain files, no app needed."""
+    image = image if image in container_images() else DEFAULT_IMAGE
+    q = shlex.quote
+    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
+    portcase = " ".join(f"{vm}) echo {CT_PORTS[vm]} ;;" for vm in VMS)
+    hosts = "127.0.0.1 localhost\\n::1 localhost ip6-localhost ip6-loopback\\n" + \
+        "".join(f"{ip_of(vm)} {vm}\\n" for vm in VMS)
+    common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\nVMS="{" ".join(VMS)}"\n'
+              f'ip_of() {{ case "$1" in {ipcase} esac; }}\nport_of() {{ case "$1" in {portcase} esac; }}\n'
+              f"IMG={q(ct_image(image))}\nNETNAME={NET_NAME}\n")
+    up = ("#!/usr/bin/env bash\n"
+          "# learn-linux-101: build the two practice containers (or start them if they exist). Rootless podman:\n"
+          "# no sudo, nothing outside your own user changes.\n"
+          "#   ./lab-up.sh                      both\n"
+          "#   ./lab-up.sh client               just that one\n"
+          "#   LAB_FROM=IMAGE ./lab-up.sh server make it again from IMAGE (going back to a save point does this)\n"
+          ) + common + r'''command -v podman >/dev/null || { echo "Missing: podman. Install: sudo apt install podman"; exit 1; }
+podman info >/dev/null 2>&1 || { echo "podman doesn't work for your user yet:"; podman info 2>&1 | tail -n 3; exit 1; }
+ONLY=""
+for a in "$@"; do
+    case "$a" in server|client) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-up.sh [server] [client]"; exit 1 ;; esac
+done
+[ -f id_lab ] || ssh-keygen -q -t ed25519 -N "" -C "learn-linux-101" -f id_lab
+if ! podman image exists "$IMG"; then
+    echo ">>> Making the lab's image (once: a few minutes — it downloads about 300 MB)"
+    podman build --pull=missing -t "$IMG" -f Containerfile . || { echo "Couldn't make the image (see above)."; exit 1; }
+fi
+podman network exists "$NETNAME" || podman network create --subnet @@NET@@.0/24 --gateway @@NET@@.1 "$NETNAME" >/dev/null
+build_ct() {   # name
+    local n=$1 ip port from
+    ip=$(ip_of "$n"); port=$(port_of "$n"); from=${LAB_FROM:-$IMG}
+    if [ -z "${LAB_FROM:-}" ] && podman container exists "ll-$n"; then
+        if [ "$(podman inspect -f '{{.State.Running}}' "ll-$n")" = true ]; then echo "ll-$n is running"
+        else podman start "ll-$n" >/dev/null && echo "ll-$n started"; fi
+        return
+    fi
+    echo ">>> ll-$n"
+    podman rm -f "ll-$n" >/dev/null 2>&1 || true
+    [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "[127.0.0.1]:$port" >/dev/null 2>&1 || true
+    # --systemd=always: systemd runs inside, as on a VM. --no-hosts: its own /etc/hosts, a plain file.
+    podman run -d --name "ll-$n" --hostname "$n" --label "learn-linux-101=$n" \
+        --network "$NETNAME" --ip "$ip" -p "127.0.0.1:$port:22" \
+        --cap-add @@CAPS@@ --systemd=always --no-hosts "$from" >/dev/null
+}
+for n in ${ONLY:-$VMS}; do build_ct "$n"; done
+# The first time: the lab's hosts file, the lab's key for lab (the app logs in with it), the marker file.
+for n in ${ONLY:-$VMS}; do
+    podman exec -i "ll-$n" bash -c 'set -e
+        grep -q " server$" /etc/hosts 2>/dev/null || printf "@@HOSTS@@" > /etc/hosts
+        install -d -m 700 -o lab -g lab /home/lab/.ssh
+        k=$(cat); grep -qxF "$k" /home/lab/.ssh/authorized_keys 2>/dev/null || echo "$k" >> /home/lab/.ssh/authorized_keys
+        chown lab:lab /home/lab/.ssh/authorized_keys; chmod 600 /home/lab/.ssh/authorized_keys
+        [ -e /etc/learn-linux-101 ] || echo "$(hostname)  # a learn-linux-101 practice container" > /etc/learn-linux-101
+        # module 6 (VM-only) makes disks mounted on /data and /srv/lvweb; later modules use them: plain folders here
+        if [ "$(hostname)" = server ] && [ ! -d /data ]; then mkdir -p /data /srv/lvweb; chown lab:lab /data; fi' < id_lab.pub
+done
+SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
+for n in ${ONLY:-$VMS}; do
+    for _ in $(seq 1 60); do "${SSHL[@]}" -p "$(port_of "$n")" lab@127.0.0.1 true 2>/dev/null && break; sleep 1; done
+    "${SSHL[@]}" -p "$(port_of "$n")" lab@127.0.0.1 true 2>/dev/null && echo "    $n ready ($(ip_of "$n") inside the lab)" \
+        || echo "    $n doesn't answer over SSH yet: podman logs ll-$n"
+done
+echo
+echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
+'''
+    up = (up.replace("@@NET@@", NET).replace("@@CAPS@@", CT_CAPS).replace("@@HOSTS@@", hosts)
+          .replace("@@PW@@", PASSWORD))
+    down = ("#!/usr/bin/env bash\n"
+            "# learn-linux-101: remove the practice containers and their network. Nothing else.\n"
+            "#   ./lab-down.sh              both containers, their save points and the lab network (the image stays)\n"
+            "#   ./lab-down.sh client       just that one (./lab-up.sh then makes a fresh one)\n"
+            "#   ./lab-down.sh --all        also the lab's image\n") + common + r'''ALL=0; ONLY=""
+for a in "$@"; do
+    case "$a" in --all) ALL=1 ;; server|client) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-down.sh [--all] [server] [client]"; exit 1 ;; esac
+done
+command -v podman >/dev/null || { echo "podman isn't installed: there's nothing to remove."; exit 0; }
+for n in ${ONLY:-$VMS}; do
+    podman rm -f -t 5 "ll-$n" >/dev/null 2>&1 || true
+    for t in $(podman images --format '{{.Repository}}:{{.Tag}}' --filter "reference=@@SAVE@@$n" 2>/dev/null); do
+        podman rmi "$t" >/dev/null 2>&1 || true
+    done
+    [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "[127.0.0.1]:$(port_of "$n")" >/dev/null 2>&1 || true
+    echo "removed ll-$n"
+done
+if [ -z "$ONLY" ]; then
+    podman network rm "$NETNAME" >/dev/null 2>&1 || true
+    [ "$ALL" = 1 ] && { podman rmi "$IMG" >/dev/null 2>&1 || true; }
+    rm -f known_hosts
+    echo "The containers are gone.$([ "$ALL" = 1 ] || echo ' (The lab image is kept — ./lab-down.sh --all removes it too.)')"
+fi
+'''.replace("@@SAVE@@", f"localhost/{NET_NAME}-save-")
+    ssh = ("#!/usr/bin/env bash\n# log in to a practice container:  ./lab-ssh.sh server|client [command]\n"
+           'cd "$(dirname "$(readlink -f "$0")")"\n'
+           f'port=$(case "${{1:-server}}" in {portcase} *) echo "" ;; esac)\n'
+           '[ -n "$port" ] || { echo "usage: ./lab-ssh.sh server|client [command]"; exit 1; }\n'
+           'shift || true\n'
+           'exec ssh -i id_lab -p "$port" -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=accept-new '
+           '-o LogLevel=ERROR -t lab@127.0.0.1 "$@"\n')
+    return {"lab-up.sh": up, "lab-down.sh": down, "lab-ssh.sh": ssh, "Containerfile": container_file(image)}
+
+
+# ----- the running containers -----
+def podman(*args: str, timeout: int = 30) -> tuple[int, str]:
+    if not shutil.which("podman"):
+        return 127, "podman isn't installed"
+    try:
+        r = subprocess.run(["podman", *args], capture_output=True, text=True, timeout=timeout, env=C_LOCALE)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return 124, "podman didn't answer in time"
+    except OSError as e:
+        return 127, str(e)
+
+
+CT_STATES = {"running": "running", "exited": "shut off", "created": "shut off", "stopped": "shut off",
+             "paused": "paused", "configured": "shut off"}
+
+
+def ct_info(vm: str, cfg: dict | None = None) -> dict:
+    """Like vm_info, for a container: {vm, name, exists, state, mem_mb, vcpus, ip, snapshots, disks}."""
+    info = {"vm": vm, "name": dom(vm), "exists": False, "state": "not built", "mem_mb": None, "vcpus": None,
+            "ip": ip_of(vm), "snapshots": [], "disks": []}
+    rc, out = podman("inspect", "--type", "container", "-f", "{{.State.Status}}", dom(vm), timeout=15)
+    if rc != 0:
+        return info
+    info["exists"] = True
+    info["state"] = CT_STATES.get(out.strip(), out.strip() or "?")
+    info["snapshots"] = ct_save_points(vm)
+    return info
+
+
+def ct_network_state() -> str:
+    return "active" if podman("network", "exists", NET_NAME, timeout=15)[0] == 0 else "missing"
+
+
+def ct_action(vm: str, action: str) -> tuple[bool, str]:
+    args = {"start": ("start",), "shutdown": ("stop", "-t", "20"), "force-off": ("kill",),
+            "reboot": ("restart", "-t", "20")}[action]
+    rc, out = podman(*args, dom(vm), timeout=60)
+    return rc == 0, out or "done"
+
+
+def ct_save_points(vm: str) -> list[str]:
+    rc, out = podman("images", "--format", "{{.Tag}}", "--sort", "created", "--filter",
+                     f"reference={ct_save_image(vm)}", timeout=15)
+    return [t for t in reversed(out.split()) if t and t != "<none>"] if rc == 0 else []
+
+
+def ct_save_point(vm: str, name: str, cfg: dict, what: str) -> tuple[bool, str]:
+    """A save point is a copy of the container as an image (podman commit); going back makes the container again
+    from it, through lab-up.sh (LAB_FROM=…), so it's made exactly as lab-up.sh makes it."""
+    img = f"{ct_save_image(vm)}:{name}"
+    if what == "create":
+        rc, out = podman("commit", "-q", dom(vm), img, timeout=600)
+        return rc == 0, "saved" if rc == 0 else out
+    if what == "delete":
+        rc, out = podman("rmi", img, timeout=120)
+        return rc == 0, out or "done"
+    d = lab_dir(cfg)
+    try:
+        r = subprocess.run(["bash", str(d / "lab-up.sh"), vm], cwd=d, env={**os.environ, "LAB_FROM": img},
+                           capture_output=True, text=True, timeout=600)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return False, f"lab-up.sh didn't finish: {e}"
+    return r.returncode == 0, (r.stdout + r.stderr).strip()[-1500:] or "done"
+
+
+# The script goes in over stdin, into a temporary file, and runs from there with stdin closed (as REMOTE_RUNNER).
+CT_RUNNER = ('t=$(mktemp) && cat > "$t" && bash "$t" < /dev/null; r=$?; rm -f "$t"; '
+             'case $r in 124|255) r=1 ;; esac; exit $r')
+
+
+def ct_run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
+    """Run a bash script as root in a container. → (exit code, output); 255 = it isn't there or isn't running."""
+    try:
+        r = subprocess.run(["podman", "exec", "-i", dom(vm), "bash", "-c", CT_RUNNER], input=fill(script),
+                           capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, "timed out"
+    except OSError as e:
+        return 255, f"couldn't run podman: {e}"
+    if r.returncode in (125, 126, 127) and ("no such container" in r.stderr.lower() or "not running" in
+                                            r.stderr.lower() or "can only" in r.stderr.lower()):
+        return 255, r.stderr.strip()          # podman's own error, not the script's: the container isn't up
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def ct_preflight() -> list[str]:
+    out = []
+    if not shutil.which("podman"):
+        return ["Missing: podman. Install:  sudo apt install podman"]
+    rc, msg = podman("info", "--format", "{{.Host.Security.Rootless}}", timeout=60)
+    if rc != 0:
+        out.append(f"podman doesn't work for your user yet: {msg.splitlines()[-1] if msg else rc}")
+    elif msg.strip() != "true":
+        out.append("podman runs as root here — the lab is meant for rootless podman (your own user, no sudo).")
+    try:
+        user = getpass.getuser()
+        if not any(ln.split(":")[0] == user for ln in Path("/etc/subuid").read_text().splitlines()):
+            out.append(f"{user} has no range of user ids in /etc/subuid, which rootless podman needs:  sudo "
+                       f"usermod --add-subuids 100000-165535 --add-subgids 100000-165535 {user}")
+    except OSError:
+        pass
+    if not shutil.which("ssh"):
+        out.append("Missing: ssh. Install:  sudo apt install openssh-client")
+    return out
 # --- 👀 WATCHING THE LESSON: hints when the learner goes off track (the app and the plain terminal share this) ---
 # Three senses, all hints only: none ticks anything off, blocks anything or changes the VMs' state.
 #   1. Mistake watchers  ([[exercise.watch]] with run = …): a small check on the VM for a known wrong turn
@@ -1717,6 +2048,10 @@ def not_answering(e: dict, start: str) -> str:
     """What to say when the checks can't reach a VM. Off → how to start it (start: the app's or the CLI's way).
     Running but silent → the learner may have locked SSH out (a firewall, sshd's settings): the exercise's own
     `unreachable` text says how to get back in. libvirt not answering → the old advice."""
+    if lab_kind() == "container":    # checks use podman exec, not SSH: silent means a container isn't running
+        off = [vm for vm in VMS if ct_info(vm)["state"] != "running"]
+        return (f"The {' and '.join(off) or 'lab'} container{'s' if len(off) != 1 else ''} "
+                f"{'are' if len(off) != 1 else 'is'}n't running. {start}")
     states = {}
     for vm in VMS:
         rc, out = virsh("domstate", dom(vm), timeout=15)
@@ -2127,7 +2462,15 @@ there to look around: the lessons have "On Rocky/Alma" notes, but a lesson warns
     "view-setup": """
 # 🏗 Lab Setup
 
-Where the lab's VMs go and what they run:
+Two kinds of lab:
+
+- **Two VMs** (libvirt/KVM) — every module. Needs KVM and asks for sudo to build.
+- **Two containers** (rootless podman) — no KVM and no sudo; about 1 GB. The same names, users and addresses, so
+  the lessons read the same. A container has no disks and no netplan: module 6, the ZFS parts of 9 and 11 and the
+  DNS exercise of 7 say "needs the VM lab", aren't checked there, and ⏭ Skip moves on. The containers run as your
+  own user: even their firewall rules (ufw) stay inside them.
+
+For the VMs, where they go and what they run:
 
 - **The lab folder** holds the lab's plain bash scripts (`lab-up.sh`, `lab-down.sh`, `lab-ssh.sh`) and its SSH key.
   You can read and run the scripts without this app.
@@ -2259,6 +2602,14 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
     if e.get("intro"):
         print(reflow(fill(e["intro"])) + "\n")
     print(fill(e["steps"]).rstrip() + "\n")
+    note = vm_only_note(m, e, cfg)
+    if note:
+        print(f"{Y}📦 {reflow(note)}{X}")
+        try:
+            a = input("Enter when you've read it — it's skipped (q: quit). ")
+        except EOFError:
+            a = "q"
+        return "quit" if a.strip().lower() in ("q", "quit") else "done"
     if e.get("kind") == "breakfix":
         if key in prog["broken"]:
             print(f"{Y}💥 Still broken from last time — find out what's wrong and fix it.{X}")
@@ -2357,6 +2708,7 @@ def cli_start(want: str | None = None) -> int:
 def _cli_start(want: str | None = None) -> int:
     cfg, prog, mods = load_cfg(), load_progress(), load_modules()
     m = _cli_pick(want, mods, prog)
+    m = for_lab(m, cfg) if m is not None else None
     if m is None:
         if want is None:
             print(f"{G}You've finished every installed module. 🎉{X}  ./learn-linux-101.py modules lists them all; "
@@ -2726,7 +3078,7 @@ class LearnLinuxApp(App):
     def reload(self) -> None:
         self.cfg, self.prog = load_cfg(), load_progress()
         self.mod_problems = []
-        self.mods = load_modules(problems=self.mod_problems)
+        self.mods = [for_lab(m, self.cfg) for m in load_modules(problems=self.mod_problems)]
 
     def result(self, title: str, ok: bool, text: str) -> None:
         self.push_screen(TextModal(("✅ " if ok else "⚠️ ") + title, text))
@@ -2992,6 +3344,9 @@ class LearnLinuxApp(App):
         warn = system_warning(m, self.cfg)
         if warn:
             t.append(f"\n⚠ {warn}", style="yellow")
+        note = vm_only_note(m, e, self.cfg)
+        if note:
+            t.append(f"\n📦 {note}", style="yellow")
         t.append("\n\n")
         if self.lesson_idx == 0 and not done:
             t.append(reflow(fill(m["intro"])) + "\n\n", style="italic")
@@ -3007,7 +3362,7 @@ class LearnLinuxApp(App):
             self.lesson_shown = (m["id"], self.lesson_idx)
             self.query_one("#lesson-text", VerticalScroll).scroll_home(animate=False)
         bf = e.get("kind") == "breakfix"
-        self.query_one("#lesson-break", Button).display = bf and not broken and not done
+        self.query_one("#lesson-break", Button).display = bf and not broken and not done and not note
         self.query_one("#lesson-undo", Button).display = bf and broken
         self.query_one("#lesson-prev", Button).disabled = self.lesson_idx == 0
         self.query_one("#lesson-next", Button).disabled = self.lesson_idx >= len(m["exercise"]) - 1
@@ -3021,7 +3376,9 @@ class LearnLinuxApp(App):
         key = ex_key(m, e)
         done, broken = key in self.prog["done"], key in self.prog["broken"]
         lines = ["[b]Checks[/b]"]
-        if not e.get("check"):
+        if vm_only_note(m, e, self.cfg) and not done:
+            lines.append("[dim]Not checked in the container lab — ⏭ Skip when you've read it.[/dim]")
+        elif not e.get("check"):
             lines.append("[dim]No automatic check here — ⏭ Skip when you're done.[/dim]")
         elif e.get("kind") == "breakfix" and not broken and not done:
             lines.append("[dim]Press 💥 Break it! when you're ready: something on the VMs breaks, and these checks "
@@ -3061,7 +3418,7 @@ class LearnLinuxApp(App):
                 or self.lesson_busy:
             return
         key = ex_key(m, e)
-        if key in self.prog["done"] or not lab_built(self.cfg):
+        if key in self.prog["done"] or not lab_built(self.cfg) or vm_only_note(m, e, self.cfg):
             return
         if e.get("kind") == "breakfix" and key not in self.prog["broken"]:
             return       # before it's broken, the checks pass anyway
@@ -3203,7 +3560,7 @@ class LearnLinuxApp(App):
             self.notify("It's 💥 broken on the VMs right now: fix it, or ↩ Put it back first — skipping would leave "
                         "the VMs broken.", severity="warning", timeout=8)
             return
-        if e.get("check"):
+        if e.get("check") and not vm_only_note(m, e, self.cfg):
             self.ask("⏭ Skip this exercise?", "It's marked done without being checked. Later exercises may "
                      "depend on what it sets up (🔧 Catch up… can do that for you).", "⏭ Skip it",
                      lambda: self.exercise_done(m, self.lesson_idx, advance=True), "warning")
@@ -3212,7 +3569,7 @@ class LearnLinuxApp(App):
 
     def do_lesson_break(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()
-        if m is None or e is None or not e.get("break") or self.lesson_is_busy():
+        if m is None or e is None or not e.get("break") or self.lesson_is_busy() or vm_only_note(m, e, self.cfg):
             return
         if not lab_built(self.cfg):
             self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning")
@@ -3608,7 +3965,7 @@ class LearnLinuxApp(App):
 
     @work(thread=True, exclusive=True, group="vms")
     def vm_worker(self) -> None:
-        rows, net = lab_vms(self.cfg), network_state()
+        rows, net = lab_vms(self.cfg), network_state(self.cfg)
         self.call_from_thread(self._vm_show, rows, net)
 
     def _vm_show(self, rows: list[dict], net: str) -> None:
@@ -3619,10 +3976,17 @@ class LearnLinuxApp(App):
             t.add_row(r["name"], f"{self.state_icon(r['state'])} {r['state']}", r["ip"] if r["exists"] else "—",
                       f"{r['mem_mb']} MB" if r["mem_mb"] else "—", str(r["vcpus"] or "—"),
                       ", ".join(r["snapshots"]) or "—")
-        if not shutil.which("virsh"):
-            msg = "[yellow]libvirt isn't installed here.[/yellow] 🏗 Lab Setup says what to install."
+        ct = lab_kind(self.cfg) == "container"
+        if not shutil.which("podman" if ct else "virsh"):
+            msg = (f"[yellow]{'podman' if ct else 'libvirt'} isn't installed here.[/yellow] 🏗 Lab Setup says what "
+                   "to install.")
         elif not any(r["exists"] for r in rows):
-            msg = "The lab's VMs aren't built yet — 🏗 Lab Setup › ▶ Build / Start the lab."
+            msg = f"The lab's {'containers' if ct else 'VMs'} aren't built yet — 🏗 Lab Setup › ▶ Build / Start the lab."
+        elif ct:
+            msg = (f"Lab network {NET_NAME}: {net} · system: {IMAGES.get(self.cfg.get('image', DEFAULT_IMAGE), {}).get('name', '?')} "
+                   "· two containers (rootless podman)\n"
+                   "[dim]Only the lab's own containers are shown and changed. Enter on one for everything you can "
+                   "do.[/dim]")
         else:
             kind = {"zvol": "ZFS zvols", "btrfs": "a Btrfs subvolume", "dir": "a folder"}.get(
                 self.cfg.get("store_kind", ""), "?")
@@ -3659,7 +4023,7 @@ class LearnLinuxApp(App):
 
     @work(thread=True, group="vm-action")
     def vm_action_worker(self, vm: str, action: str) -> None:
-        ok, msg = vm_action(vm, action)
+        ok, msg = vm_action(vm, action, self.cfg)
         self.call_from_thread(self.notify, f"{dom(vm)}: {msg}" if not ok else
                               f"{dom(vm)}: " + {"start": "starting", "shutdown": "shutting down",
                                                 "force-off": "switched off", "reboot": "rebooting"}[action],
@@ -3692,7 +4056,7 @@ class LearnLinuxApp(App):
     @work(thread=True, group="vm-action")
     def vm_start_all_worker(self) -> None:
         virsh("net-start", NET_NAME)
-        out = [f"{dom(vm)}: {vm_action(vm, 'start')[1]}" for vm in VMS]
+        out = [f"{dom(vm)}: {vm_action(vm, 'start', self.cfg)[1]}" for vm in VMS]
         self.call_from_thread(self.notify, "\n".join(out), timeout=6)
         time.sleep(2)
         self.call_from_thread(self.refresh_vms)
@@ -3704,7 +4068,11 @@ class LearnLinuxApp(App):
 
     def do_vm_screen(self) -> None:
         r = self.vm_selected()
-        if r and not open_screen(r["vm"]):
+        if r and lab_kind(self.cfg) == "container":
+            self.result("📺 Screen", False, "A container has no screen. When SSH doesn't let you in (a firewall rule, "
+                        f"sshd stopped), this gets you a root shell inside it anyway:\n\n  podman exec -it {r['name']} "
+                        "bash\n\n(Leave it with exit.)")
+        elif r and not open_screen(r["vm"]):
             self.result("📺 Screen", False, "virt-viewer isn't installed, or there's no desktop here. Other ways to "
                         f"see its screen:\n\n  virt-manager  (double-click {r['name']})\n  virsh -c qemu:///system "
                         f"console {r['name']}   (a text console; leave it with Ctrl+])\n\nInstall virt-viewer:  sudo "
@@ -3810,7 +4178,7 @@ class LearnLinuxApp(App):
 
         def go(v: dict | None) -> None:
             if v:
-                ok, msg = set_resources(r["vm"], int(v["mem"]), int(v["cpus"]))
+                ok, msg = set_resources(r["vm"], int(v["mem"]), int(v["cpus"]), self.cfg)
                 self.notify(msg, severity="information" if ok else "error", timeout=8)
                 self.refresh_vms()
         self.push_screen(FormModal(f"⚙ {r['name']}: memory & CPUs", [
@@ -4053,15 +4421,21 @@ class LearnLinuxApp(App):
 
     @work(thread=True, exclusive=True, group="setup")
     def setup_worker(self) -> None:
-        problems = preflight()
-        vms = lab_vms(self.cfg) if shutil.which("virsh") else []
+        problems = preflight(self.cfg)
+        vms = lab_vms(self.cfg) if shutil.which("podman" if lab_kind(self.cfg) == "container" else "virsh") else []
         self.call_from_thread(lambda: self.view == "view-setup" and
                               self.query_one("#setup-status", Static).update(self.setup_text(problems, vms)))
 
     def setup_text(self, problems: list[str] | None, vms: list[dict] | None) -> str:
         c = self.cfg
         lines = ["[b]The lab[/b]", ""]
-        if not c.get("store"):
+        ct = lab_kind(c) == "container"
+        if ct:
+            img = IMAGES.get(c.get("image", DEFAULT_IMAGE), {})
+            lines += [f"Lab folder:   {esc(str(lab_dir(c)))}   [dim](the scripts, the Containerfile and the SSH key)[/dim]",
+                      "Kind:         two containers (rootless podman) — the disk and netplan exercises need the VMs",
+                      f"System:       {img.get('name', '?')}", ""]
+        elif not c.get("store"):
             lines += ["Not set up yet. [b]🏗 Set up the lab…[/b] asks where the VMs go and what they run, and writes "
                       "the lab's scripts.", ""]
         else:
@@ -4076,11 +4450,12 @@ class LearnLinuxApp(App):
         if vms is None:
             lines.append("[dim]Looking at this computer…[/dim]")
         else:
-            lines.append("[b]The VMs[/b]   " + ("  ".join(f"{v['name']}: {self.state_icon(v['state'])} {v['state']}"
+            lines.append(f"[b]The {'containers' if ct else 'VMs'}[/b]   " + ("  ".join(f"{v['name']}: {self.state_icon(v['state'])} {v['state']}"
                                                          for v in vms) or "—"))
             lines += ["", "[b]This computer[/b]"]
             lines += [f"[yellow]⚠ {esc(p)}[/yellow]" for p in problems or []] or \
-                ["✔ libvirt/KVM, virt-install, qemu-img, curl and ssh are all there, and you may use libvirt."]
+                (["✔ podman works for your user (rootless), and ssh is there."] if ct else
+                 ["✔ libvirt/KVM, virt-install, qemu-img, curl and ssh are all there, and you may use libvirt."])
         return "\n".join(lines)
 
     def do_setup_refresh(self) -> None:
@@ -4097,14 +4472,17 @@ class LearnLinuxApp(App):
         img_opts = [(f"{v['name']} — {v['note']}" + (" (in the cache)" if image_path(k, c).is_file() else ""), k)
                     for k, v in IMAGES.items()]
         fields = [
-            {"kind": "note", "value": "Two small VMs, [b]server[/b] and [b]client[/b], on a private network only "
-                                      "this computer can reach. About 6 GB of disk is used (up to 34 GB if they "
-                                      "fill up)."},
+            {"kind": "note", "value": "Two small machines, [b]server[/b] and [b]client[/b], on a private network only "
+                                      "this computer can reach. VMs: every module; about 6 GB of disk (up to 34 GB). "
+                                      "Containers: no KVM and no sudo needed, about 1 GB — but the disk exercises "
+                                      "(module 6, ZFS in 9 and 11) and netplan need the VMs."},
+            {"kind": "select", "id": "kind", "label": "Kind of lab:", "value": lab_kind(c),
+             "options": [(v, k) for k, v in LAB_KINDS.items()]},
             {"kind": "input", "id": "dir", "label": "Lab folder (its scripts and SSH key):",
              "value": str(lab_dir(c))},
             {"kind": "select", "id": "image", "label": "System in the VMs:", "value": c.get("image", DEFAULT_IMAGE),
              "options": img_opts},
-            {"kind": "select", "id": "store", "label": "Where the VMs' disks go (there's no default — pick one):",
+            {"kind": "select", "id": "store", "label": "VMs only — where their disks go (there's no default — pick one):",
              "value": cur or "", "options": [("— pick one —", "")] + [(o["label"], str(i)) for i, o in enumerate(opts)]},
             {"kind": "input", "id": "custom", "label": "…if you picked 'Another folder': which one",
              "value": custom, "placeholder": "/srv/ll101-vms"},
@@ -4117,31 +4495,41 @@ class LearnLinuxApp(App):
             return o["kind"], (o["where"] or os.path.expanduser(v["custom"]).rstrip("/"))
 
         def check(v: dict) -> str | None:
-            if not v["store"]:
-                return "Pick where the VMs' disks go."
             if not os.path.expanduser(v["dir"]).startswith("/"):
                 return "The lab folder: a full path, please."
+            if v["kind"] == "container":
+                if v["image"] not in container_images():
+                    return (f"{IMAGES[v['image']]['name']} has no container lab — pick " +
+                            ", ".join(x["name"] for x in container_images().values()) + ".")
+                return None
+            if not v["store"]:
+                return "Pick where the VMs' disks go."
             kind, where = where_of(v)
             if not where.startswith("/") and kind != "zvol":
                 return "Type the folder for the disks (a full path)."
-            if v["image"] != DEFAULT_IMAGE and not self.cfg.get("_warned_image"):
+            tested = {s for m in self.mods for s in module_systems(m)} or {DEFAULT_IMAGE}
+            if v["image"] not in tested and not self.cfg.get("_warned_image"):
                 self.cfg["_warned_image"] = True
-                return (f"Note: the modules are written for {IMAGES[DEFAULT_IMAGE]['name']}; with "
-                        f"{IMAGES[v['image']]['name']} some steps and checks won't work. Press the button again to "
-                        "use it anyway.")
+                return (f"Note: the modules are tested on " + ", ".join(IMAGES[s]["name"] for s in IMAGES if s in tested)
+                        + f"; with {IMAGES[v['image']]['name']} some steps and checks won't work. Press the button "
+                        "again to use it anyway.")
             return None
 
         def go(v: dict | None) -> None:
             self.cfg.pop("_warned_image", None)
             if not v:
                 return
-            kind, where = where_of(v)
-            free = opts[int(v["store"])]["free"] if opts[int(v["store"])]["where"] else _free(where)
-            built = any(r["exists"] for r in lab_vms(self.cfg)) if shutil.which("virsh") else False
+            ct = v["kind"] == "container"
+            kind, where = where_of(v) if not ct else (self.cfg.get("store_kind", ""), self.cfg.get("store", ""))
+            free = None if ct else (opts[int(v["store"])]["free"] if opts[int(v["store"])]["where"] else _free(where))
+            built = any(r["exists"] for r in lab_vms(self.cfg)) \
+                if shutil.which("podman" if lab_kind(self.cfg) == "container" else "virsh") else False
 
             def write() -> None:
-                new = dict(self.cfg, dir=os.path.expanduser(v["dir"]).rstrip("/"), store_kind=kind, store=where,
-                           ram=int(v["ram"]), image=v["image"])
+                new = dict(self.cfg, dir=os.path.expanduser(v["dir"]).rstrip("/"), kind=v["kind"], ram=int(v["ram"]),
+                           image=v["image"])
+                if not ct:
+                    new.update(store_kind=kind, store=where)
                 try:                     # the scripts first: the settings are saved only when that worked
                     d = write_lab(new)
                 except OSError as e:
@@ -4152,14 +4540,23 @@ class LearnLinuxApp(App):
                 save_cfg(self.cfg)
                 self.refresh_setup()
                 if built:
-                    self.result("🏗 Lab setup", True, f"The scripts in {d} are updated. The VMs you have keep running "
-                                "as they are; a new system or memory size is used when a VM is (re)built.")
+                    self.result("🏗 Lab setup", True, f"The scripts in {d} are updated. The machines you have keep "
+                                "running as they are; a new system or memory size is used when one is (re)built.")
+                elif ct:
+                    self.ask("🏗 The lab is set up", f"Its scripts are in {d} — plain bash (and a Containerfile) you "
+                             "can read and run without this app.\n\nBuild the containers now? No sudo: podman makes "
+                             "the lab's image once (it downloads about 300 MB; a few minutes), then the two "
+                             "containers start in seconds.", "▶ Build it now", self.do_setup_up, "success")
                 else:
                     self.ask("🏗 The lab is set up", f"Its scripts are in {d} — plain bash you can read and run "
                              "without this app.\n\nBuild the VMs now? It asks for your sudo password, downloads the "
                              "system image once (if it isn't in the cache) and takes 10–20 minutes the first time.",
                              "▶ Build it now", self.do_setup_up, "success")
             warn = []
+            if built and v["kind"] != lab_kind(self.cfg):
+                warn.append(f"Your lab is built as {'containers' if lab_kind(self.cfg) == 'container' else 'VMs'}. "
+                            "New scripts for the other kind can't remove those any more — 🧹 Remove the lab first, "
+                            "then set it up again.")
             if free is not None and free < 10 * 1024 ** 3:
                 warn.append(f"Only {human(free)} is free there — the lab wants at least 10 GB.")
             new_dir = os.path.expanduser(v["dir"]).rstrip("/")
@@ -4167,7 +4564,7 @@ class LearnLinuxApp(App):
                 warn.append(f"Your VMs were built from {lab_dir(self.cfg)}, where their SSH key is. A new folder has "
                             "no key, so the app can't log in to them any more — 🧹 Remove the lab first, then set it "
                             "up again.")
-            if built and self.cfg.get("store") and (kind, where) != (self.cfg.get("store_kind"), self.cfg.get("store")):
+            if built and not ct and self.cfg.get("store") and (kind, where) != (self.cfg.get("store_kind"), self.cfg.get("store")):
                 warn.append(f"Your VMs' disks are in {self.cfg['store']}. With new scripts, removing the lab won't "
                             "find them any more — 🧹 Remove the lab first, then set it up again.")
             if warn:
@@ -4181,7 +4578,7 @@ class LearnLinuxApp(App):
         if not (d / "lab-up.sh").exists():
             self.do_setup_form()
             return
-        problems = preflight()
+        problems = preflight(self.cfg)
         if problems:
             self.result("🏗 Not yet", False, "This computer needs something first:\n\n" + "\n\n".join(problems))
             return
@@ -4191,8 +4588,10 @@ class LearnLinuxApp(App):
         except OSError as e:
             self.result("🏗 Not yet", False, f"Couldn't write the lab's scripts in {d}: {e.strerror or e}")
             return
-        ok = self.run_in_terminal([["bash", "lab-up.sh"]], "🏗 Building / starting the lab (lab-up.sh). It asks for "
-                                  "your sudo password; the first build takes 10–20 minutes.", str(d))
+        ok = self.run_in_terminal([["bash", "lab-up.sh"]], "🏗 Building / starting the lab (lab-up.sh). " +
+                                  ("No sudo; the first build makes the lab's image (a few minutes)."
+                                   if lab_kind(self.cfg) == "container" else
+                                   "It asks for your sudo password; the first build takes 10–20 minutes."), str(d))
         self.refresh_setup()
         if ok:
             self.notify("The lab is up. ▶ Continue learning!", timeout=8)
@@ -4203,13 +4602,18 @@ class LearnLinuxApp(App):
             self.notify("There's no lab to remove.", timeout=4)
             return
 
+        ct = lab_kind(self.cfg) == "container"
+
         def go() -> None:
-            self.run_in_terminal([["bash", "lab-down.sh"]], "🧹 Removing the lab's VMs, their disks and their "
-                                 "network:", str(d))
+            self.run_in_terminal([["bash", "lab-down.sh"]], "🧹 Removing the lab's " + (
+                "containers, their save points and their network:" if ct else "VMs, their disks and their network:"),
+                str(d))
             self.refresh_setup()
-        self.ask_agree("Remove the lab?", "ll-server and ll-client are deleted, with their disks, save points and "
-                       "everything you did on them, and the lab network.\n\nKept: your progress, the lab's "
-                       "scripts and the image cache. ▶ Build / Start the lab makes fresh VMs.", "🧹 Remove", go)
+        self.ask_agree("Remove the lab?", "ll-server and ll-client are deleted, with " +
+                       ("their save points" if ct else "their disks, save points") + " and everything you did on "
+                       "them, and the lab network.\n\nKept: your progress, the lab's scripts and " +
+                       ("the lab's image" if ct else "the image cache") + ". ▶ Build / Start the lab makes fresh "
+                       "ones.", "🧹 Remove", go)
 
     def do_setup_scripts(self) -> None:
         d = lab_dir(self.cfg)

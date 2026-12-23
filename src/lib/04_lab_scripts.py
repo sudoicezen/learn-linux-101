@@ -298,8 +298,10 @@ def write_lab(cfg: dict) -> Path:
     """Write the lab's scripts into its folder, from the settings."""
     d = lab_dir(cfg)
     d.mkdir(parents=True, exist_ok=True)
-    for name, text in lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)),
-                                cfg.get("image", DEFAULT_IMAGE), str(image_cache(cfg))).items():
+    files = ct_lab_files(cfg.get("image", DEFAULT_IMAGE)) if lab_kind(cfg) == "container" else \
+        lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)), cfg.get("image", DEFAULT_IMAGE),
+                  str(image_cache(cfg)))
+    for name, text in files.items():
         # a new file renamed into place: a lab-up.sh running in another window keeps reading the old one
         tmp = d / f".{name}.new"
         tmp.write_text(text)
@@ -308,8 +310,10 @@ def write_lab(cfg: dict) -> Path:
     return d
 
 
-def preflight() -> list[str]:
+def preflight(cfg: dict | None = None) -> list[str]:
     """What's missing on this computer for the lab (empty: all good)."""
+    if lab_kind(cfg) == "container":
+        return ct_preflight()
     out = []
     missing = [t for t in ("virsh", "virt-install", "qemu-img", "curl", "ssh") if not shutil.which(t)]
     if missing:

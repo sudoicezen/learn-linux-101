@@ -325,6 +325,19 @@ def main(argv=None) -> int:
             print("\nNothing was changed.")
             return 1
 
+    if ll.lab_kind(cfg) == "container":      # the container lab: VM-only modules and exercises aren't checked
+        kept = []
+        for m in mods:
+            if not ll.runs_here(m, cfg):
+                print(f"Module {m['number']}: needs the VM lab — not checked here")
+                continue
+            exs = [e for e in m["exercise"] if ll.runs_here(e, cfg)]
+            for e in m["exercise"]:
+                if e not in exs:
+                    print(f"Module {m['number']} › {e['id']}: needs the VM lab — not checked here")
+            kept.append(ll.for_lab(dict(m, exercise=exs), cfg))
+        mods = kept
+
     log_path = ll.lab_dir(cfg) / "check-the-checks.log"
     lines: list[str] = []
 

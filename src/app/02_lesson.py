@@ -96,6 +96,9 @@
         warn = system_warning(m, self.cfg)
         if warn:
             t.append(f"\n⚠ {warn}", style="yellow")
+        note = vm_only_note(m, e, self.cfg)
+        if note:
+            t.append(f"\n📦 {note}", style="yellow")
         t.append("\n\n")
         if self.lesson_idx == 0 and not done:
             t.append(reflow(fill(m["intro"])) + "\n\n", style="italic")
@@ -111,7 +114,7 @@
             self.lesson_shown = (m["id"], self.lesson_idx)
             self.query_one("#lesson-text", VerticalScroll).scroll_home(animate=False)
         bf = e.get("kind") == "breakfix"
-        self.query_one("#lesson-break", Button).display = bf and not broken and not done
+        self.query_one("#lesson-break", Button).display = bf and not broken and not done and not note
         self.query_one("#lesson-undo", Button).display = bf and broken
         self.query_one("#lesson-prev", Button).disabled = self.lesson_idx == 0
         self.query_one("#lesson-next", Button).disabled = self.lesson_idx >= len(m["exercise"]) - 1
@@ -125,7 +128,9 @@
         key = ex_key(m, e)
         done, broken = key in self.prog["done"], key in self.prog["broken"]
         lines = ["[b]Checks[/b]"]
-        if not e.get("check"):
+        if vm_only_note(m, e, self.cfg) and not done:
+            lines.append("[dim]Not checked in the container lab — ⏭ Skip when you've read it.[/dim]")
+        elif not e.get("check"):
             lines.append("[dim]No automatic check here — ⏭ Skip when you're done.[/dim]")
         elif e.get("kind") == "breakfix" and not broken and not done:
             lines.append("[dim]Press 💥 Break it! when you're ready: something on the VMs breaks, and these checks "
@@ -165,7 +170,7 @@
                 or self.lesson_busy:
             return
         key = ex_key(m, e)
-        if key in self.prog["done"] or not lab_built(self.cfg):
+        if key in self.prog["done"] or not lab_built(self.cfg) or vm_only_note(m, e, self.cfg):
             return
         if e.get("kind") == "breakfix" and key not in self.prog["broken"]:
             return       # before it's broken, the checks pass anyway
@@ -307,7 +312,7 @@
             self.notify("It's 💥 broken on the VMs right now: fix it, or ↩ Put it back first — skipping would leave "
                         "the VMs broken.", severity="warning", timeout=8)
             return
-        if e.get("check"):
+        if e.get("check") and not vm_only_note(m, e, self.cfg):
             self.ask("⏭ Skip this exercise?", "It's marked done without being checked. Later exercises may "
                      "depend on what it sets up (🔧 Catch up… can do that for you).", "⏭ Skip it",
                      lambda: self.exercise_done(m, self.lesson_idx, advance=True), "warning")
@@ -316,7 +321,7 @@
 
     def do_lesson_break(self) -> None:
         m, e = self.lesson_mod, self.lesson_ex()
-        if m is None or e is None or not e.get("break") or self.lesson_is_busy():
+        if m is None or e is None or not e.get("break") or self.lesson_is_busy() or vm_only_note(m, e, self.cfg):
             return
         if not lab_built(self.cfg):
             self.notify("The lab isn't built yet — 🏗 Lab Setup.", severity="warning")

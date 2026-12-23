@@ -526,6 +526,8 @@ example = 'sudo restic init'
 [[exercise]]
 id = "zfs-send"
 title = "ZFS send and receive"
+labs = ["vm"]
+vm_only = "ZFS needs disks (module 6), and a container has none"
 where = "client, then server"
 intro = '''
 ZFS can send a SNAPSHOT as a stream of bytes — through a pipe, over SSH, into a pool on another machine. The
@@ -847,14 +849,14 @@ client = '''
 set -e
 A="apt-get -o DPkg::Lock::Timeout=300 install -y -qq"
 export DEBIAN_FRONTEND=noninteractive
-if ! command -v zpool >/dev/null; then
+if ! systemd-detect-virt -cq && ! command -v zpool >/dev/null; then    # ZFS: the VM lab only
     . /etc/os-release
     [ "$ID" != debian ] || sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources
     apt-get -o DPkg::Lock::Timeout=300 -o Acquire::Lock::Timeout=300 update -qq
     if [ "$ID" = debian ]; then $A linux-headers-cloud-amd64 zfs-dkms zfsutils-linux; modprobe zfs; else $A zfsutils-linux; fi
 fi
 command -v rsync >/dev/null || $A rsync
-zpool list backup >/dev/null 2>&1 || zpool create -f backup /dev/disk/by-id/virtio-spare
+systemd-detect-virt -cq || zpool list backup >/dev/null 2>&1 || zpool create -f backup /dev/disk/by-id/virtio-spare
 runuser -u lab -- mkdir -p /home/lab/backups
 '''
 server = '''
@@ -904,13 +906,15 @@ export RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo RESTIC_PASSWORD_F
 L env RESTIC_REPOSITORY=$RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=$R/password restic cat config >/dev/null 2>&1 || L env RESTIC_REPOSITORY=$RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=$R/password restic init
 L env RESTIC_REPOSITORY=$RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=$R/password restic backup -q /home/lab/practice /data --exclude /data/lost+found
 L env RESTIC_REPOSITORY=$RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=$R/password restic restore -q latest --target /home/lab/restore-restic --include /home/lab/practice/notes.txt
-# zfs send
-zfs list -H tank/projects@send1 >/dev/null 2>&1 || zfs snapshot tank/projects@send1
-L ssh lab@client sudo zfs list backup/projects >/dev/null 2>&1 || zfs send tank/projects@send1 | L ssh lab@client sudo zfs receive backup/projects
-if ! L ssh lab@client sudo zfs list -H backup/projects@send2 >/dev/null 2>&1; then
-    echo "version 2" > /tank/projects/plan.txt
-    zfs list -H tank/projects@send2 >/dev/null 2>&1 || zfs snapshot tank/projects@send2
-    zfs send -i @send1 tank/projects@send2 | L ssh lab@client sudo zfs receive -F backup/projects
+# zfs send (the VM lab only: a container has no disks for ZFS)
+if ! systemd-detect-virt -cq; then
+    zfs list -H tank/projects@send1 >/dev/null 2>&1 || zfs snapshot tank/projects@send1
+    L ssh lab@client sudo zfs list backup/projects >/dev/null 2>&1 || zfs send tank/projects@send1 | L ssh lab@client sudo zfs receive backup/projects
+    if ! L ssh lab@client sudo zfs list -H backup/projects@send2 >/dev/null 2>&1; then
+        echo "version 2" > /tank/projects/plan.txt
+        zfs list -H tank/projects@send2 >/dev/null 2>&1 || zfs snapshot tank/projects@send2
+        zfs send -i @send1 tank/projects@send2 | L ssh lab@client sudo zfs receive -F backup/projects
+    fi
 fi
 # the nightly backup
 printf '[Unit]\nDescription=Nightly backup to the client\n\n[Service]\nType=oneshot\nUser=lab\nExecStart=/home/lab/scripts/backup.sh\n' > /etc/systemd/system/lab-backup.service

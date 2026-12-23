@@ -29,6 +29,11 @@ systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]  # optional: the systems
                                   # 24.04). Add one only after check_the_checks AND a walk on it; a lesson warns
                                   # when the lab runs a system that isn't listed.
 requires = "2026.12.07.4"         # optional: the oldest learn-linux-101 that can run it
+labs = ["vm"]                     # optional, here or on an exercise: the kinds of lab it works in (default
+                                  # both: "vm", "container"). VM-only = needs disks, netplan, a kernel module…
+vm_only = "why, in a few words"   # with labs = ["vm"]: what the container lab says instead of checking it.
+                                  # Catch-ups skip a VM-only module; inside a module's catch-up, guard VM-only
+                                  # lines with  if ! systemd-detect-virt -cq; then … fi
 
 [[exercise]]
 id = "find"                       # unique within the module

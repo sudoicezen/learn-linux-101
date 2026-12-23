@@ -60,6 +60,16 @@ writes, no shell injection, threads only through call_from_thread — and Python
 - **Test bed (2026-12-20):** the owner's laptop at 192.168.1.104 (ssh, no password-free sudo). The repo is synced to
   `~/ll101-testbed` there; lab folders made by libvirt storage pools. Save point `fresh` on both VMs = just built.
   Claude runs the lab and the modules there; records go in `docs/LAB-RUNS.md`.
+- **Container lab (2026.12.23.2, `cfg["kind"] = "container"`):** `src/lib/05c_containers.py` — two rootless podman
+  containers, same names/users/addresses (the podman network is in the user's own namespace). `ct_lab_files` writes
+  lab-up.sh / lab-down.sh / lab-ssh.sh / Containerfile; checks run through `podman exec` (`ct_run_on`); save points
+  are `podman commit` images, going back = `LAB_FROM=… ./lab-up.sh vm`. `run_on`, `save_point`, `vm_info`,
+  `preflight`, `write_lab`… pick the kind from the settings. Modules mark what needs VMs with `labs = ["vm"]` +
+  `vm_only` (module, exercise, check or watcher); `for_lab()` leaves VM-only checks/watchers out, `vm_only_note()`
+  turns a VM-only exercise into a note, catch-ups skip VM-only modules and guard lines with
+  `systemd-detect-virt -cq`. NEVER let a break fill a disk in a container (/data is on the learner's own disk):
+  test_containers `test_nothing_that_fills_a_disk_runs_in_a_container`. Testing it here: podman ignores storage.conf
+  — use `--root` (a wrapper on PATH), see MISTAKES.
 - Placeholders in VM user-data are `%%PUBKEY%%` / `%%PW%%` (NOT `@@…@@`: those are replaced in lab-up.sh itself).
 - Modules: `modules/NN-name.toml`, format in `modules/README.md`. `{server_ip}`, `{client_ip}`, `{password}` are
   filled by `fill()`. Checks are bash run as root on a VM (exit 0 = done). Optional `systems`, `requires`, `about`.
@@ -74,6 +84,7 @@ writes, no shell injection, threads only through call_from_thread — and Python
   download/resume/verify with fakes, install/update/remove, progress, build/split), `test_cli.py` (plain-terminal lesson with fake VMs; runs with Textual blocked), `test_app.py` (every page
   and every button with fake VMs, then every button inside the windows they open, two windows deep; working through Module 1 in the lesson page; removing a module keeps progress).
   `test_check_the_checks.py` (the lab check tool on a fake lab, each fault planted).
+  `test_containers.py` (the container lab's scripts with a stand-in podman, VM-only parts, the disk-fill guard).
   `test_workflows.py` (the workflows parse; the weekly run's alert step run as GitHub runs it, with a stand-in gh).
 - Other ways to run them (docs/LESSONS-FROM-BACKUPMANAGER.md): `LL101_SHUFFLE=SEED` (a random order SEED repeats),
   `LL101_KEEP_HOME=DIR` / `LL101_HOME_FROM=DIR` (the messy-home run), `tools/test_in_sandbox.sh` (bubblewrap: no

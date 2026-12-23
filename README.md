@@ -119,6 +119,19 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.23.2
+- **A second kind of lab: two containers** (rootless podman) instead of two VMs — for computers without KVM or
+  with little memory. No sudo, about 1 GB, built in a minute or two. 🏗 Lab Setup asks which kind. The containers
+  have the same names, users and addresses as the VMs, so every lesson reads the same; they run as your own user,
+  so even their firewall rules stay inside them.
+- **What needs the VMs:** a container has no disks and no netplan. Module 6, the ZFS parts of Modules 9 and 11
+  and the DNS exercise of Module 7 say "needs the VM lab" in the container lab, aren't checked there, and ⏭ Skip
+  moves on. In a container, `/data` is a plain folder standing in for module 6's disk.
+- **Module 11:** its "disk full" problem only happens on the VMs — in a container `/data` sits on your own
+  computer's disk, and filling it would fill yours. A test runs every break and catch-up as if in a container and
+  fails if anything could fill a disk.
+- For people working on it: check_the_checks and the walk tools work on the container lab too.
+
 ### 2026.12.23.1
 - **More "On Rocky/Alma" notes**, where the Red Hat family does something differently and the lesson didn't say:
   the full vim is `vim-enhanced` (Module 3); cron is `cronie` / `crond` (Module 8); shellcheck and restic come

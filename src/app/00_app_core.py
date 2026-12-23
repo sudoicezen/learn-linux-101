@@ -292,7 +292,7 @@ class LearnLinuxApp(App):
     def reload(self) -> None:
         self.cfg, self.prog = load_cfg(), load_progress()
         self.mod_problems = []
-        self.mods = load_modules(problems=self.mod_problems)
+        self.mods = [for_lab(m, self.cfg) for m in load_modules(problems=self.mod_problems)]
 
     def result(self, title: str, ok: bool, text: str) -> None:
         self.push_screen(TextModal(("✅ " if ok else "⚠️ ") + title, text))

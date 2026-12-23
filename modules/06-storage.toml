@@ -5,6 +5,8 @@ title = "Storage: disks, partitions, filesystems, fstab, LVM, swap, ZFS and Btrf
 time = "about 3 hours (a save point before ZFS lets you split it)"
 systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 requires = "2026.12.12.3"
+labs = ["vm"]                     # a container has no disks of its own
+vm_only = "real disks to partition, format and mount — a container has none"
 about = "lsblk and by-id names, parted, mkfs, mounts and fstab by UUID, a swap file, LVM with a live resize, a ZFS mirror with snapshots and a disk replacement, Btrfs subvolumes."
 intro = '''
 Everything you've made so far lives on one disk. Real servers have several, and how you split, format and mount

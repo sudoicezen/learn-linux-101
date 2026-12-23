@@ -72,6 +72,7 @@ steps = '''
         exit "$problems"
 
      $((…)) is arithmetic: problems + 1. grep -w matches whole words only (sudo, not sudoers).
+     (📦 In the container lab, leave out the ZFS line: a container has no pool. That still leaves ten checks.)
 
   2. Runnable:
 
@@ -142,6 +143,8 @@ steps = '''
 
 There are seven problems. Two of them have no ticket. (Your health check may count more: one broken thing
 can fail two lines — no app, so "the app answers via nginx" fails too.)
+(📦 In the container lab there are five: the two disk problems — ticket 1, and a ZFS one — only happen on the
+VMs, because in a container /data is a folder on your own computer's disk, and there's no pool.)
 '''
 hint = "1) a big hidden file in /data (sudo du -ah /data | sort -h | tail). 2) lab-app's unit has a typo (systemctl status lab-app; sudoedit the unit, daemon-reload, restart). 3) maria isn't in the group sudo. 4) the ufw rule for port 80 from the client is gone. 5) /var/www/shop/reports is 700. 6) a ZFS disk is offline (zpool status). 7) the backup timer is disabled."
 solution = '''
@@ -162,10 +165,12 @@ done = "Seven problems, found by symptoms and by a health check — the two sile
 [exercise.break]
 server = '''
 set -e
-# 1. /data full
-mkdir -p /data/.cache
-avail=$(df --output=avail -B1M /data | tail -n 1 | tr -d ' ')
-[ "$avail" -gt 20 ] && fallocate -l $(( avail - 1 ))M /data/.cache/old-export.bin
+# 1. /data full — the VMs only: in a container /data is a folder on the learner's own disk, which this would fill
+if ! systemd-detect-virt -cq; then
+    mkdir -p /data/.cache
+    avail=$(df --output=avail -B1M /data | tail -n 1 | tr -d ' ')
+    [ "$avail" -gt 20 ] && fallocate -l $(( avail - 1 ))M /data/.cache/old-export.bin
+fi
 # 2. a typo in the app's unit
 sed -i 's|^ExecStart=/usr/bin/python3 |ExecStart=/usr/bin/pyhton3 |' /etc/systemd/system/lab-app.service
 systemctl daemon-reload
@@ -177,8 +182,8 @@ ufw delete allow from {client_ip} to any port 80 proto tcp >/dev/null 2>&1 || tr
 ufw delete allow from {client_ip} to any port 80 >/dev/null 2>&1 || true
 # 5. the reports folder
 chmod 700 /var/www/shop/reports
-# 6. a ZFS disk offline (silent)
-zpool offline tank virtio-spare4 || true
+# 6. a ZFS disk offline (silent) — the VMs only
+systemd-detect-virt -cq || zpool offline tank virtio-spare4 || true
 # 7. the backup timer off (silent)
 systemctl disable --now lab-backup.timer
 '''
@@ -197,6 +202,7 @@ systemctl enable --now lab-backup.timer
 '''
 [[exercise.check]]
 vm = "server"
+labs = ["vm"]
 run = "test \"$(df --output=pcent /data | tail -n 1 | tr -d ' %')\" -lt 90"
 says = "1. /data has room again"
 hint = 'sudo du -ah /data | sort -h | tail shows the biggest files — hidden ones (a . in front) too. Remove only that one.'
@@ -222,6 +228,7 @@ says = "5. the reports page opens"
 hint = "namei -l /var/www/shop/reports/index.html, then sudo chmod 755 on the folder that's closed."
 [[exercise.check]]
 vm = "server"
+labs = ["vm"]
 run = "zpool status -x 2>/dev/null | grep -q 'all pools are healthy'"
 says = "6. ZFS is healthy (no ticket for this one)"
 hint = 'zpool status tank shows a disk OFFLINE: sudo zpool online tank virtio-spare4'
@@ -232,6 +239,7 @@ says = "7. the nightly backup is on (no ticket for this one)"
 hint = 'systemctl list-timers --all: sudo systemctl enable --now lab-backup.timer'
 [[exercise.watch]]
 vm = 'server'
+labs = ["vm"]
 run = 'mountpoint -q /data && ! test -f /data/reports/q4-report.txt'
 says = "/data/reports/q4-report.txt is gone — that was real data; only the big hidden file had to go. Get it back from Module 9's backup: restic restore latest --target ~/restore-restic --include /data/reports, then sudo cp it back into /data/reports."
 example = 'mv /data/reports/q4-report.txt /root/q4-report.txt.away'
@@ -296,6 +304,7 @@ check "maria may use sudo"       "id -nG maria | grep -qw sudo"
 echo "$problems problem(s)"
 exit "$problems"
 EOF
+systemd-detect-virt -cq && sed -i '/ZFS is healthy/d' $S/healthcheck.sh    # no pool in a container (the lesson says so)
 chmod 755 $S/healthcheck.sh; chown -R lab:lab $S
 rm -f /data/.cache/old-export.bin
 sed -i 's|^ExecStart=/usr/bin/pyhton3 |ExecStart=/usr/bin/python3 |' /etc/systemd/system/lab-app.service

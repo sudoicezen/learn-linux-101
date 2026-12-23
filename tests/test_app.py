@@ -26,8 +26,8 @@ def app_env(ll, tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(ll, "run_on", lambda vm, s, cfg=None, timeout=60: (calls.append((vm, s)), (0, ""))[1])
     monkeypatch.setattr(ll, "lab_vms", lambda cfg=None: [fake_vm(v) for v in ll.VMS])
-    monkeypatch.setattr(ll, "network_state", lambda: "active")
-    monkeypatch.setattr(ll, "preflight", lambda: [])
+    monkeypatch.setattr(ll, "network_state", lambda cfg=None: "active")
+    monkeypatch.setattr(ll, "preflight", lambda cfg=None: [])
     monkeypatch.setattr(ll, "virsh", lambda *a, timeout=30: (0, "ok"))
     monkeypatch.setattr(ll, "open_terminal", lambda cmd, title="": True)
     monkeypatch.setattr(ll, "open_screen", lambda vm: True)
@@ -321,3 +321,32 @@ def test_every_button_inside_every_window(app_env):
     inside = [p for p in pressed if len(p) > 2]
     print(f"{len(pressed)} presses, {len(inside)} inside windows")
     assert len(inside) > 20, "the walk got into the windows"
+
+
+def test_a_vm_only_exercise_is_a_note_in_the_container_lab(app_env):
+    """Container lab, Module 6 (disks): the lesson says it needs the VM lab, runs no check, hides 💥, and ⏭ Skip
+    moves on without asking."""
+    cfg = LL.load_cfg()
+    cfg["kind"] = "container"
+    LL.save_cfg(cfg)
+    calls = app_env
+
+    async def go():
+        app = LL.LearnLinuxApp()
+        async with app.run_test(size=(170, 50)) as pilot:
+            await settle(app, pilot)
+            m6 = next(m for m in app.mods if m["number"] == 6)
+            app.open_module(m6, 0)
+            await settle(app, pilot)
+            await close_modals(app, pilot)
+            assert "needs the VM lab" in str(app.query_one("#lesson-body").render())
+            assert "Not checked in the container lab" in str(app.query_one("#lesson-checks").render())
+            calls.clear()
+            app.lesson_tick(force=True)
+            await settle(app, pilot)
+            assert not [c for c in calls if c[0] != "terminal"]            # no check ran in a container
+            app.do_lesson_skip()
+            await settle(app, pilot)
+            assert LL.ex_key(m6, m6["exercise"][0]) in LL.load_progress()["done"]
+            assert not app.screen_stack[1:]                               # no "Skip this exercise?" window
+    run(go())

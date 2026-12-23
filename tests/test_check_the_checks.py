@@ -261,6 +261,9 @@ class FakeApp:
     def load_cfg(self):
         return {}
 
+    def lab_kind(self, cfg):
+        return "vm"
+
     def reachable(self, vm, cfg):
         return self.up
 

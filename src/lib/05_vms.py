@@ -25,6 +25,8 @@ def virsh(*args: str, timeout: int = 30) -> tuple[int, str]:
 def vm_info(vm: str, cfg: dict | None = None) -> dict:
     """{vm, name, exists, state, mem_mb, vcpus, ip, snapshots: [names], disks: [paths]}."""
     cfg = cfg if cfg is not None else load_cfg()
+    if lab_kind(cfg) == "container":
+        return ct_info(vm, cfg)
     info = {"vm": vm, "name": dom(vm), "exists": False, "state": "not built", "mem_mb": None, "vcpus": None,
             "ip": ip_of(vm), "snapshots": [], "disks": []}
     rc, out = virsh("dominfo", dom(vm), timeout=15)
@@ -53,7 +55,9 @@ def lab_vms(cfg: dict | None = None) -> list[dict]:
     return [vm_info(vm, cfg) for vm in VMS]
 
 
-def network_state() -> str:
+def network_state(cfg: dict | None = None) -> str:
+    if lab_kind(cfg) == "container":
+        return ct_network_state()
     rc, out = virsh("net-info", NET_NAME, timeout=15)
     if rc != 0:
         return "missing"
@@ -63,15 +67,19 @@ def network_state() -> str:
 VM_ACTIONS = {"start": ("start",), "shutdown": ("shutdown",), "force-off": ("destroy",), "reboot": ("reboot",)}
 
 
-def vm_action(vm: str, action: str) -> tuple[bool, str]:
+def vm_action(vm: str, action: str, cfg: dict | None = None) -> tuple[bool, str]:
+    if lab_kind(cfg) == "container":
+        return ct_action(vm, action)
     rc, out = virsh(*VM_ACTIONS[action], dom(vm))
     if action == "start" and rc != 0 and "already active" in out:
         return True, f"{dom(vm)} is already running."
     return rc == 0, out or "done"
 
 
-def set_resources(vm: str, mem_mb: int, vcpus: int) -> tuple[bool, str]:
+def set_resources(vm: str, mem_mb: int, vcpus: int, cfg: dict | None = None) -> tuple[bool, str]:
     """Memory and CPUs, for the next start (the VM must be switched off)."""
+    if lab_kind(cfg) == "container":
+        return False, "Containers share this computer's memory and CPUs: there's nothing to set."
     kib = str(mem_mb * 1024)
     for args in (("setmaxmem", dom(vm), kib, "--config"), ("setmem", dom(vm), kib, "--config"),
                  ("setvcpus", dom(vm), str(vcpus), "--config", "--maximum"),
@@ -106,6 +114,8 @@ def _zvols(vm: str, cfg: dict) -> list[str]:
 
 
 def save_points(vm: str, cfg: dict) -> list[str]:
+    if lab_kind(cfg) == "container":
+        return ct_save_points(vm)
     if cfg.get("store_kind") == "zvol":
         names = _zfs_names("-t", "snapshot", "-s", "creation", f"{cfg['store']}/{dom(vm)}") or []
         return [x.split("@", 1)[1] for x in names if "@" in x]
@@ -162,6 +172,8 @@ def set_clock(vm: str, cfg: dict, wait: int = 90) -> bool:
 
 def save_point(vm: str, name: str, cfg: dict, what: str) -> tuple[bool, str]:
     """libvirt snapshots (qcow2 disks): create keeps a running VM's memory too, so going back resumes it."""
+    if lab_kind(cfg) == "container":
+        return ct_save_point(vm, name, cfg, what)
     if what == "create":
         eject_discs(vm)
         rc, out = virsh("snapshot-create-as", dom(vm), name, "--description", "learn-linux-101 save point",
@@ -202,6 +214,8 @@ REMOTE_RUNNER = "sudo bash -c " + shlex.quote('t=$(mktemp) && cat > "$t" && bash
 
 def run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
     """Run a bash script as root on a VM (the lab user has sudo). → (exit code, output)."""
+    if lab_kind(cfg) == "container":
+        return ct_run_on(vm, script, cfg, timeout)
     try:
         r = subprocess.run(ssh_base(cfg) + [f"lab@{ip_of(vm)}", REMOTE_RUNNER], input=fill(script),
                            capture_output=True, text=True, timeout=timeout)
@@ -219,6 +233,9 @@ def reachable(vm: str, cfg: dict | None = None) -> bool:
 def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
     """Run modules' catch-up scripts in order: the VMs then look as if those modules were done."""
     for m in mods:
+        if not runs_here(m, cfg):         # a VM-only module (disks) in the container lab: nothing to catch up
+            say(f"Module {m['number']} — needs the VM lab, skipped")
+            continue
         cu = m.get("catchup") or {}
         for vm in dict.fromkeys([*(cu.get("order") or []), *VMS]):   # "order" first (e.g. the client), then the rest
             if cu.get(vm):

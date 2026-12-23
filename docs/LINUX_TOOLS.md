@@ -16,6 +16,20 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
 - **systemd-nspawn [m]**: real systemd inside, several users, its own network with root setup. Could host a
   "light lab" for most modules except disks (6) and ufw (firewall rules live in the shared kernel). Untested.
 
+## podman (the container lab) [v this machine, podman 4.9.3 rootless, netavark, cgroups v2]
+
+- A rootless network (`podman network create --subnet 192.168.124.0/24`) lives in the user's own network
+  namespace: the containers reach each other, the host can't reach them (publish a port: `-p 127.0.0.1:2210:22`).
+- `--systemd=always` with `/sbin/init`: systemd runs as PID 1 ("running" once the image is right).
+- The official ubuntu image is "minimized" (`man` says so; `unminimize` puts the pages back) and has
+  /usr/sbin/policy-rc.d, which stops packages from starting services (nginx installed but "inactive").
+- Without extra capabilities: ping "Operation not permitted" (NET_RAW), ufw "iptables … Permission denied (you must
+  be root)" (NET_ADMIN), units with sandboxing fail 226/NAMESPACE (SYS_ADMIN: DynamicUser=yes, systemd-resolved).
+  With them, ufw filters inside the container only; the host's rules are untouched.
+- podman's /etc/hosts is a bind mount: `sed -i` fails ("cannot rename … Device or resource busy"). `--no-hosts` →
+  the container's own file. `systemd-detect-virt -c` says "podman"; /run/.containerenv exists.
+- Storage: see MISTAKES — only `--root/--runroot` moves it.
+
 ## libvirt (building the lab)
 
 - **Storage pool to make a folder without sudo [v laptop, libvirt 10.0]**: a member of the `libvirt` group can

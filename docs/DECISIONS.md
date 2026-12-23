@@ -4,6 +4,26 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
+## 2026-12-23 — A second kind of lab: two rootless podman containers (owner: "move forward", test on the laptop)
+- **Why:** not every computer can run two VMs (no KVM, little memory, a VM itself). The owner asked for a light lab
+  with nspawn or docker/podman.
+- **Chosen: rootless podman.** No sudo and no daemon; the containers run as the learner's own user, so even with
+  the three capabilities the lab needs (NET_ADMIN for ufw, NET_RAW for ping, SYS_ADMIN for systemd's sandboxing —
+  DynamicUser in Module 4, resolved) they can't touch the host's firewall, disks or other users. nspawn needs root
+  to run; Docker's group is root-equivalent and systemd in Docker needs more privilege — Docker maybe later.
+- **Same addresses as the VMs** (192.168.124.10/.20, on a podman network that lives in the user's own network
+  namespace, so it can't clash with libvirt's): every module's text and checks stay as they are.
+- **Like the VMs:** systemd as PID 1, sshd, the lab user with password-free sudo, a plain /etc/hosts (--no-hosts,
+  or sed -i can't replace podman's mounted one), manual pages back (the base image is "minimized"), services start
+  when installed (the image's policy-rc.d removed). Login: ./lab-ssh.sh over a port published on 127.0.0.1 only.
+  Checks: `podman exec` (no SSH). Save points: `podman commit`; going back = the container made again from it.
+- **What a container can't do:** disks (Module 6; ZFS in 9 and 11) and netplan (Module 7's DNS: podman runs the
+  DNS there). Those are marked VM-only (`labs`); the container lab shows them as "needs the VM lab", doesn't run
+  their checks, and catch-ups skip them.
+- **Prototype measured (2026-12-23, this machine):** check_the_checks clean on Modules 1–5 in containers; Module
+  7 needed the plain hosts file; 8–11 to measure once built.
+- **Feature freeze:** an exception — the owner asked for it, and it lets more people do the modules.
+
 ## 2026-12-23 — Rocky/Alma: mentions in the lessons, a real path later (owner's call)
 - **Asked:** test the modules on Rocky/Alma too? Owner: "nah" — a later roadmap. For now, mention the differences
   in the lessons (dnf instead of apt), without the learner running them.

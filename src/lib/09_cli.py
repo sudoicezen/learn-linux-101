@@ -107,6 +107,14 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
     if e.get("intro"):
         print(reflow(fill(e["intro"])) + "\n")
     print(fill(e["steps"]).rstrip() + "\n")
+    note = vm_only_note(m, e, cfg)
+    if note:
+        print(f"{Y}📦 {reflow(note)}{X}")
+        try:
+            a = input("Enter when you've read it — it's skipped (q: quit). ")
+        except EOFError:
+            a = "q"
+        return "quit" if a.strip().lower() in ("q", "quit") else "done"
     if e.get("kind") == "breakfix":
         if key in prog["broken"]:
             print(f"{Y}💥 Still broken from last time — find out what's wrong and fix it.{X}")
@@ -205,6 +213,7 @@ def cli_start(want: str | None = None) -> int:
 def _cli_start(want: str | None = None) -> int:
     cfg, prog, mods = load_cfg(), load_progress(), load_modules()
     m = _cli_pick(want, mods, prog)
+    m = for_lab(m, cfg) if m is not None else None
     if m is None:
         if want is None:
             print(f"{G}You've finished every installed module. 🎉{X}  ./learn-linux-101.py modules lists them all; "

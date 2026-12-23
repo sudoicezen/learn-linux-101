@@ -188,12 +188,14 @@ example_undo = "sed -i '/^{client_ip} www$/d' /etc/hosts && sed -i 's/^{server_i
 vm = 'server'
 run = 'test "$(hostname)" != server'
 says = "The server's name changed. This lesson only ADDS the name www in /etc/hosts: the lab finds the machine as server. Put it back: sudo hostnamectl set-hostname server"
-example = 'hostnamectl set-hostname www'
-example_undo = 'hostnamectl set-hostname server'
+example = 'hostnamectl set-hostname www 2>/dev/null || hostname www'      # (a container's name is podman's)
+example_undo = 'hostnamectl set-hostname server 2>/dev/null || hostname server'
 
 [[exercise]]
 id = "dns"
 title = "DNS servers, set safely with netplan"
+labs = ["vm"]
+vm_only = "in a container, podman answers the DNS questions, so there's nothing for netplan to set"
 unreachable = "netplan try puts the old settings back by itself after 120 seconds if you don't press Enter: wait two minutes. Pressed Enter? Fix 60-dns.yaml from the server's own screen (📺 Screen on the Lab VMs page, or virt-viewer -c qemu:///system ll-server): log in there as lab, password {password}, then sudo netplan apply."
 where = "server"
 intro = '''
@@ -650,15 +652,17 @@ server = '''
 set -e
 grep -qw www /etc/hosts || sed -i 's/^{server_ip}[[:space:]]\+server$/{server_ip} server www/' /etc/hosts
 grep -qw www /etc/hosts || echo "{server_ip} www" >> /etc/hosts
-nic=$(ip -o -4 addr show | awk '/{server_ip}/{print $2; exit}')
-N=$(mktemp)
-printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' "$nic" > $N
-if ! cmp -s $N /etc/netplan/60-dns.yaml; then
-    install -m 600 $N /etc/netplan/60-dns.yaml
-    netplan apply
+if ! systemd-detect-virt -cq; then     # the DNS exercise is VM-only: a container's DNS is podman's
+    nic=$(ip -o -4 addr show | awk '/{server_ip}/{print $2; exit}')
+    N=$(mktemp)
+    printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' "$nic" > $N
+    if ! cmp -s $N /etc/netplan/60-dns.yaml; then
+        install -m 600 $N /etc/netplan/60-dns.yaml
+        netplan apply
+    fi
+    rm -f $N
+    chmod 600 /etc/netplan/60-dns.yaml
 fi
-rm -f $N
-chmod 600 /etc/netplan/60-dns.yaml
 command -v ufw >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq ufw; }
 ufw allow OpenSSH >/dev/null
 ufw allow from {client_ip} to any port 80 proto tcp >/dev/null

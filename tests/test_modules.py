@@ -73,6 +73,23 @@ def test_the_walk_types_a_familys_note_only_on_that_family():
     assert [w.family_of(i) for i in ("ubuntu-26.04", "debian-13", "alma-9", "")] == ["ubuntu", "debian", "rocky", "ubuntu"]
 
 
+def test_the_walk_treats_a_pipe_into_less_as_a_pager_and_drops_the_container_lines():
+    """nginx -T | less: nginx's stderr lands on less's ':' prompt, so the walk didn't see a pager and typed the next
+    commands into less (container walk, 2026-12-23). And Module 11's 📦 note: the health check without its ZFS line."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("walk_lesson", ROOT / "tools" / "walk_lesson.py")
+    w = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(w)
+    assert w.Walk.fullscreen("sudo nginx -T | less")
+    assert w.Walk.fullscreen("journalctl -u ssh |  more")
+    assert not w.Walk.fullscreen("ls -l | grep less")
+    m11 = next(m for m in MODS if m["number"] == 11)
+    hc = next(e for e in m11["exercise"] if e["id"] == "healthcheck")
+    files = [c for _, cmd, c in w.commands(hc["steps"], hc.get("where", "server"), w.LINES.get(11, {}), "healthcheck") if c]
+    zfs = [x for c in files for x in c if any(d in x for d in w.CONTAINER_DROP[11])]
+    assert zfs, "the ZFS line moved: update CONTAINER_DROP so the container walk still leaves it out"
+
+
 def test_no_check_compares_two_command_outputs():
     """test "$(cmd A)" = "$(cmd B)" passes when both commands fail and print nothing — on a fresh VM, before the
     learner did anything (found by check_the_checks in Module 2's hard-link check, 2026-12-20). Use test A -ef B,

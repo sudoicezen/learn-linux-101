@@ -247,6 +247,10 @@ def not_answering(e: dict, start: str) -> str:
     """What to say when the checks can't reach a VM. Off → how to start it (start: the app's or the CLI's way).
     Running but silent → the learner may have locked SSH out (a firewall, sshd's settings): the exercise's own
     `unreachable` text says how to get back in. libvirt not answering → the old advice."""
+    if lab_kind() == "container":    # checks use podman exec, not SSH: silent means a container isn't running
+        off = [vm for vm in VMS if ct_info(vm)["state"] != "running"]
+        return (f"The {' and '.join(off) or 'lab'} container{'s' if len(off) != 1 else ''} "
+                f"{'are' if len(off) != 1 else 'is'}n't running. {start}")
     states = {}
     for vm in VMS:
         rc, out = virsh("domstate", dom(vm), timeout=15)

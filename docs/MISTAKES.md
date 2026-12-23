@@ -105,6 +105,15 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
   then the install and the step again, indented (walked on that family only — test_modules
   `test_the_walk_types_a_familys_note_only_on_that_family`).
 
+- **Trusting a tool's settings file to move its data.** Rootless podman keeps its first storage folder in its own
+  database: `CONTAINERS_STORAGE_CONF` (and a storage.conf under another XDG_CONFIG_HOME) were IGNORED, and a test
+  build landed in the owner's own podman storage on a nearly full disk (2026-12-23; removed again, only what the
+  test made). Only `podman --root … --runroot …` moves it. Check where it went (`podman info`) BEFORE the build.
+
+- **Planting a fault in a module while check_the_checks runs it.** A test plant (Module 11's container guard
+  removed for a few seconds, 2026-12-23) overlapped a background check run: had it loaded the file then, the
+  break would have filled the drive. Nothing ran that time. Plant only when no run is going (or plant in a copy).
+
 ## Working with the owner
 
 - **Running root or host-changing things yourself.** No sudo here: write the script, the owner runs it. Lab

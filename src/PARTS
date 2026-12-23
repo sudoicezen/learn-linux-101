@@ -5,6 +5,7 @@ lib/02_modules.py	# --- LAB MODULES: one TOML file each (format: modules/README.
 lib/03_images.py	# --- 💿 OS IMAGES: the cloud images the VMs are made from, downloaded once into a cache and checked ---
 lib/04_lab_scripts.py	# --- 🏗 THE LAB'S SCRIPTS: plain bash (lab-up.sh, lab-down.sh, lab-ssh.sh) you can read and run without the app ---
 lib/05_vms.py	# --- 🖥 THE LAB'S VMs: state, start/stop, save points, memory & CPUs, logging in, running checks ---
+lib/05c_containers.py	# --- 📦 THE CONTAINER LAB: two rootless podman containers instead of VMs (no KVM, no sudo) ---
 lib/05w_watch.py	# --- 👀 WATCHING THE LESSON: hints when the learner goes off track (the app and the plain terminal share this) ---
 lib/06_updates.py	# --- ⬆ UPDATES: a newer learn-linux-101 from GitHub (and newer versions of installed modules) ---
 lib/07_dialogs.py	# --- DIALOGS: forms, menus, confirmations, text ---

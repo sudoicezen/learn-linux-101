@@ -198,6 +198,10 @@ echo "STATE=$state"
 '''
 
 
+# 📦 "leave out the ZFS line" (module 11's health check): lines a learner leaves out of a file in the container lab
+CONTAINER_DROP = {11: ("zpool",)}
+
+
 PASTE = "\x00:set paste"          # marks content whose step says ":set paste" first
 EDITOR_CMD = re.compile(r"^(sudo\s+)?(\w+=\S+\s+)*(vim?|nano|sudoedit|visudo)\b")
 
@@ -340,6 +344,8 @@ class Walk:
     @staticmethod
     def fullscreen(cmd: str) -> bool:
         """A command that opens a pager or an editor: a still screen there means it waits for keys."""
+        if re.search(r"\|\s*(less|more)\b", cmd):      # piped into a pager: stderr can hide its ':' prompt
+            return True
         w = cmd.split()
         while w and (w[0] in ("sudo", "sudoedit") or "=" in w[0] or w[0].startswith("-")):
             if w[0] == "sudoedit":
@@ -453,6 +459,10 @@ def main() -> int:
     cfg = ll.load_cfg()
     mods = sorted(ll.load_modules([REPO / "modules"], []), key=lambda m: m["number"])
     mod = next(m for m in mods if m["number"] == a.n)
+    container = ll.lab_kind(cfg) == "container"
+    if container:                                     # what the lesson page shows in a container lab
+        notes = {e["id"]: ll.vm_only_note(mod, e, cfg) for e in mod["exercise"]}
+        mod = ll.for_lab(mod, cfg)
     fh = open(a.out, "w") if a.out else None
 
     def log(s: str) -> None:
@@ -480,6 +490,9 @@ def main() -> int:
         if not going:
             continue
         log(f"\n━━━━ {e['id']}: {e['title']} ━━━━")
+        if container and notes.get(e["id"]):
+            log("(📦 a note in the container lab, skipped as the lesson says)")
+            continue
         if e.get("kind") == "breakfix":
             for vm, s in e.get("break", {}).items():
                 rc, out = ll.run_on(vm, ll.fill(s), cfg, timeout=180)
@@ -490,6 +503,8 @@ def main() -> int:
         last_vm = "client" if e.get("where", "server").startswith("client") else "server"
         for vm, cmd, content in commands(e.get("steps", ""), e.get("where", "server"), LINES.get(a.n, {}), e["id"],
                                          family_of(cfg.get("image", ""))):
+            if container and content:                 # the 📦 notes: leave out the lines a container can't have
+                content = [x for x in content if not any(d in x for d in CONTAINER_DROP.get(a.n, ()))]
             w.run(vm, cmd, content)
             last_vm = vm
         if e.get("kind") == "breakfix":

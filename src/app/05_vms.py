@@ -6,7 +6,7 @@
 
     @work(thread=True, exclusive=True, group="vms")
     def vm_worker(self) -> None:
-        rows, net = lab_vms(self.cfg), network_state()
+        rows, net = lab_vms(self.cfg), network_state(self.cfg)
         self.call_from_thread(self._vm_show, rows, net)
 
     def _vm_show(self, rows: list[dict], net: str) -> None:
@@ -17,10 +17,17 @@
             t.add_row(r["name"], f"{self.state_icon(r['state'])} {r['state']}", r["ip"] if r["exists"] else "—",
                       f"{r['mem_mb']} MB" if r["mem_mb"] else "—", str(r["vcpus"] or "—"),
                       ", ".join(r["snapshots"]) or "—")
-        if not shutil.which("virsh"):
-            msg = "[yellow]libvirt isn't installed here.[/yellow] 🏗 Lab Setup says what to install."
+        ct = lab_kind(self.cfg) == "container"
+        if not shutil.which("podman" if ct else "virsh"):
+            msg = (f"[yellow]{'podman' if ct else 'libvirt'} isn't installed here.[/yellow] 🏗 Lab Setup says what "
+                   "to install.")
         elif not any(r["exists"] for r in rows):
-            msg = "The lab's VMs aren't built yet — 🏗 Lab Setup › ▶ Build / Start the lab."
+            msg = f"The lab's {'containers' if ct else 'VMs'} aren't built yet — 🏗 Lab Setup › ▶ Build / Start the lab."
+        elif ct:
+            msg = (f"Lab network {NET_NAME}: {net} · system: {IMAGES.get(self.cfg.get('image', DEFAULT_IMAGE), {}).get('name', '?')} "
+                   "· two containers (rootless podman)\n"
+                   "[dim]Only the lab's own containers are shown and changed. Enter on one for everything you can "
+                   "do.[/dim]")
         else:
             kind = {"zvol": "ZFS zvols", "btrfs": "a Btrfs subvolume", "dir": "a folder"}.get(
                 self.cfg.get("store_kind", ""), "?")
@@ -57,7 +64,7 @@
 
     @work(thread=True, group="vm-action")
     def vm_action_worker(self, vm: str, action: str) -> None:
-        ok, msg = vm_action(vm, action)
+        ok, msg = vm_action(vm, action, self.cfg)
         self.call_from_thread(self.notify, f"{dom(vm)}: {msg}" if not ok else
                               f"{dom(vm)}: " + {"start": "starting", "shutdown": "shutting down",
                                                 "force-off": "switched off", "reboot": "rebooting"}[action],
@@ -90,7 +97,7 @@
     @work(thread=True, group="vm-action")
     def vm_start_all_worker(self) -> None:
         virsh("net-start", NET_NAME)
-        out = [f"{dom(vm)}: {vm_action(vm, 'start')[1]}" for vm in VMS]
+        out = [f"{dom(vm)}: {vm_action(vm, 'start', self.cfg)[1]}" for vm in VMS]
         self.call_from_thread(self.notify, "\n".join(out), timeout=6)
         time.sleep(2)
         self.call_from_thread(self.refresh_vms)
@@ -102,7 +109,11 @@
 
     def do_vm_screen(self) -> None:
         r = self.vm_selected()
-        if r and not open_screen(r["vm"]):
+        if r and lab_kind(self.cfg) == "container":
+            self.result("📺 Screen", False, "A container has no screen. When SSH doesn't let you in (a firewall rule, "
+                        f"sshd stopped), this gets you a root shell inside it anyway:\n\n  podman exec -it {r['name']} "
+                        "bash\n\n(Leave it with exit.)")
+        elif r and not open_screen(r["vm"]):
             self.result("📺 Screen", False, "virt-viewer isn't installed, or there's no desktop here. Other ways to "
                         f"see its screen:\n\n  virt-manager  (double-click {r['name']})\n  virsh -c qemu:///system "
                         f"console {r['name']}   (a text console; leave it with Ctrl+])\n\nInstall virt-viewer:  sudo "
@@ -208,7 +219,7 @@
 
         def go(v: dict | None) -> None:
             if v:
-                ok, msg = set_resources(r["vm"], int(v["mem"]), int(v["cpus"]))
+                ok, msg = set_resources(r["vm"], int(v["mem"]), int(v["cpus"]), self.cfg)
                 self.notify(msg, severity="information" if ok else "error", timeout=8)
                 self.refresh_vms()
         self.push_screen(FormModal(f"⚙ {r['name']}: memory & CPUs", [

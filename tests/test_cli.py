@@ -152,3 +152,18 @@ def test_start_warns_when_the_lab_runs_another_system(lab, monkeypatch, capsys):
     typed(monkeypatch, "q\n")
     ll.cli_start()
     assert "your lab runs Rocky Linux 9" in capsys.readouterr().out
+
+
+def test_start_shows_a_vm_only_exercise_as_a_note_in_the_container_lab(lab, monkeypatch, capsys):
+    ll, calls, _state = lab
+    cfg = ll.load_cfg()
+    cfg["kind"] = "container"
+    ll.save_cfg(cfg)
+    m6file = next(m for m in MODS if m["number"] == 6)["_file"]
+    (ll.MODULES_DIR / "06.toml").write_bytes(open(m6file, "rb").read())
+    typed(monkeypatch, "n\n\nq\n")              # no catch-up; Enter at the note (skipped); quit
+    ll.cli_start("6")
+    out = capsys.readouterr().out
+    assert "needs the VM lab" in out and "real disks" in out
+    m6 = next(m for m in ll.load_modules() if m["number"] == 6)
+    assert ll.ex_key(m6, m6["exercise"][0]) in ll.load_progress()["done"]

@@ -116,7 +116,15 @@ there to look around: the lessons have "On Rocky/Alma" notes, but a lesson warns
     "view-setup": """
 # 🏗 Lab Setup
 
-Where the lab's VMs go and what they run:
+Two kinds of lab:
+
+- **Two VMs** (libvirt/KVM) — every module. Needs KVM and asks for sudo to build.
+- **Two containers** (rootless podman) — no KVM and no sudo; about 1 GB. The same names, users and addresses, so
+  the lessons read the same. A container has no disks and no netplan: module 6, the ZFS parts of 9 and 11 and the
+  DNS exercise of 7 say "needs the VM lab", aren't checked there, and ⏭ Skip moves on. The containers run as your
+  own user: even their firewall rules (ufw) stay inside them.
+
+For the VMs, where they go and what they run:
 
 - **The lab folder** holds the lab's plain bash scripts (`lab-up.sh`, `lab-down.sh`, `lab-ssh.sh`) and its SSH key.
   You can read and run the scripts without this app.

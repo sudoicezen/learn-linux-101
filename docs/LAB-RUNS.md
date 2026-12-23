@@ -36,6 +36,25 @@ Ubuntu 26.04.1 (2026-12-22): check_the_checks clean for 1–11 and every module 
 
 ## Runs
 
+### 2026-12-22 (evening) — every module on Debian 13 (app 2026.12.22.3 before release)
+Debian 13 lab built (lab-down, image debian-13, lab-up, fresh save point on both).
+- **check_the_checks 2–11, first run:** Modules 2–5 clean; Module 6's catch-up stopped: `parted: command not found`.
+  A survey of every command the modules use: missing parted, LVM, Btrfs tools, ZFS (contrib), ufw, tracepath,
+  cron, lsof, rsync (and restic, shellcheck, tmux, which lessons already install). Package lists empty until the
+  first apt update; only `main` on.
+- ZFS from contrib timed by hand on the server: 197 s (headers + zfs-dkms build for 6.12 cloud kernel) → 2.3.9.
+- Fixes: "On Debian" notes with typed commands (Modules 6, 7, 8, 9); catch-ups install what's missing.
+- **Second run 6–11:** 1 finding — Module 7's YAML watcher couldn't see its example: Debian's netplan 1.1.2 says
+  "Invalid YAML" but exits 0. Both YAML watchers now read the message too. Module 7 again: clean.
+- **Walks:** 7 and 8 all pass first time. 6 and 9: the walk tool sat 10 minutes at zfs-dkms's licence page
+  (a debconf page with one <Ok>; in a real terminal it waits) — the tool now presses Enter on such a page, and the
+  lesson names the page and what it means. 9 also found a real lesson bug: `ssh -t lab@client sudo apt install
+  rsync` → "Unable to locate package" (the client never ran apt update) — the note now runs apt update there first.
+  Then: 6 10/10, 9 11/11. Modules 2 16/16, 4 11/11, 5 11/11, 10 10/10, 11 8/8; module3_keys 11/11 (it now
+  installs its own tmux, as walk_lesson does). Module 1 walked there on 2026-12-21 (15/15).
+- **Back on Ubuntu 24.04** (rebuilt, new `fresh`): check_the_checks 6–9 clean; walks 6 10/10, 7 12/12, 8 8/8,
+  9 11/11, no Debian line typed.
+
 ### 2026-12-22 — every module on Ubuntu 26.04.1 (app 2026.12.22.1 before release)
 - Lab built with lab-up.sh, `fresh` save point. check_the_checks 1–11: **5 findings**, then 0 after the fixes.
 - **Module 5:** the setuid check wanted /usr/bin/sudo — a link on 26.04 (sudo-rs), skipped by `find -type f`;

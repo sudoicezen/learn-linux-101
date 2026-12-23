@@ -3,7 +3,7 @@ id = "08-processes-and-scheduling"
 number = 8
 title = "Processes and scheduling: ps, top, signals, jobs, tmux, cron and timers"
 time = "1–2 hours"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 about = "ps and top, signals and priorities, background jobs and tmux, cron, systemd timers, and finding what fills a disk."
 intro = '''
 Every running program is a PROCESS, with a number (its PID), an owner and a parent. In this module you'll see
@@ -290,6 +290,12 @@ steps = '''
 
         crontab -l
 
+     On Debian, "crontab: command not found": Debian's cloud image has no cron — systemd timers (below) do
+     its jobs. Install it, then the step again:
+
+        sudo apt install cron
+        crontab -l
+
      → "no crontab for lab".
 
   2. Edit it. It opens in EDITOR — vim, since module 3. (The first time some systems ask you to choose an
@@ -488,6 +494,11 @@ steps = '''
 
         sudo lsof +L1
 
+     On Debian, "lsof: command not found": install it, then the step again:
+
+        sudo apt install lsof
+        sudo lsof +L1
+
      Look for big.bin (deleted), held by tail, with its SIZE: 524288000 bytes. Other lines are often programs
      still holding an old copy of a file an update replaced (unattended-upgrades, after updates) — they let
      go when they restart.
@@ -595,6 +606,8 @@ du -xh -d 1 / 2>/dev/null | sort -h | tail -n 5 > $P/biggest.txt || true
 chown -R lab:lab $P
 ps -u lab -o args= | grep -qx 'sleep 99999' || runuser -u lab -- bash -c 'nohup nice -n 19 sleep 99999 >/dev/null 2>&1 &'
 command -v tmux >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq tmux
+command -v crontab >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq cron
+command -v lsof >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq lsof
 runuser -u lab -- tmux has-session -t work 2>/dev/null || runuser -l lab -c 'tmux new -d -s work'
 crontab -l -u lab 2>/dev/null | grep -q cron.log || { (crontab -l -u lab 2>/dev/null || true; echo '*/5 * * * * date >> /home/lab/practice/cron.log') | crontab -u lab -; }
 [ -s $P/cron.log ] || { date > $P/cron.log; chown lab:lab $P/cron.log; }

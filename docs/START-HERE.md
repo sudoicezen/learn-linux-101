@@ -14,14 +14,15 @@ Read this first after a break (yours or Claude's). Update it at the end of every
 - Module 4's lab-app: DynamicUser=yes (DECISIONS 2026-12-21).
 - Ubuntu 26.04: all 11 modules clean and walked (2026-12-22); fixes for ZFS 2.4 and sudo-rs.
   Every module now lists both Ubuntus; a lesson warns when the lab runs another system (DECISIONS 2026-12-22).
+- Debian 13: all 11 modules clean and walked (2026-12-22, evening); listed in every module's systems.
 - Releases up to 2026.12.22.2 are pushed. Later ones: see git log; ask before pushing.
 
 ## What's next, in order
 
 1. Walk a module again after every lesson change (walk_lesson.py N --out …), and read the record.
-2. ✅ 2026-12-22: every module checked and walked on Ubuntu 26.04 (LAB-RUNS). Still open: Modules 2–11 on
-   Debian 13 (ufw, tmux, LVM, ZFS tools are missing there — the lessons would need "On Debian" notes), and the
-   Rocky/Alma notes walked on a Rocky lab.
+2. ✅ 2026-12-22: every module checked and walked on Ubuntu 26.04 and on Debian 13 ("On Debian" notes,
+   DECISIONS 2026-12-22). Still open: the Rocky/Alma notes walked on a Rocky lab (they're sentences now: dnf,
+   firewalld, SELinux — they'd need the same typed-commands shape and a Rocky catch-up path).
 3. From the backupmanager lessons — ✅ 2026-12-22: the shuffled run (5 seeds) and each file alone, the messy-home
    run (also from a learner-like home), the bubblewrap sandbox (every escape planted and blocked), the weekly
    GitHub run (run once on GitHub with practice = true on 2026-12-22: both test steps passed, issue #1

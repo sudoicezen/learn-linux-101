@@ -3,7 +3,7 @@ id = "06-storage"
 number = 6
 title = "Storage: disks, partitions, filesystems, fstab, LVM, swap, ZFS and Btrfs"
 time = "about 3 hours (a save point before ZFS lets you split it)"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 requires = "2026.12.12.3"
 about = "lsblk and by-id names, parted, mkfs, mounts and fstab by UUID, a swap file, LVM with a live resize, a ZFS mirror with snapshots and a disk replacement, Btrfs subvolumes."
 intro = '''
@@ -120,6 +120,12 @@ steps = '''
 
   3. A new GPT partition table. -s = don't ask; this ERASES whatever was on the disk:
 
+        sudo parted -s $D mklabel gpt
+
+     On Debian, "parted: command not found": Debian's cloud image leaves it out. Install it, then the step
+     again:
+
+        sudo apt install parted
         sudo parted -s $D mklabel gpt
 
   4. First partition, about 700 MB, for files:
@@ -360,6 +366,12 @@ steps = '''
 
         sudo pvcreate /dev/disk/by-id/virtio-spare-part2
 
+     On Debian, "pvcreate: command not found": the LVM tools aren't installed there. Install them, then the
+     step again:
+
+        sudo apt install lvm2
+        sudo pvcreate /dev/disk/by-id/virtio-spare-part2
+
   2. A volume group called labvg, made of it:
 
         sudo vgcreate labvg /dev/disk/by-id/virtio-spare-part2
@@ -480,6 +492,23 @@ steps = '''
         sudo apt install zfsutils-linux
 
      ("Waiting for cache lock"? Background updates — apt waits for them, as in module 1.)
+
+     On Debian, "Unable to locate package zfsutils-linux": ZFS's licence (the CDDL) doesn't fit Linux's (the
+     GPL), so Debian keeps it in a section called contrib, which isn't turned on, and builds the kernel part
+     on YOUR machine with DKMS (it compiles a module that fits the running kernel). Three steps instead:
+     turn contrib on (it adds the word to the Components: lines), read the package lists again, install the
+     kernel headers (what DKMS compiles against), the module and the tools — this takes a few minutes:
+
+        sudo sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources
+        sudo apt update
+        sudo apt install linux-headers-cloud-amd64 zfs-dkms zfsutils-linux
+
+     A blue page comes up: "Licenses of OpenZFS and Linux are incompatible". It's a notice, not a question —
+     building and using them together on your own machine is fine; handing out the built files together is
+     what the two licences don't allow. Enter (<Ok>), and the install goes on. Then load the module that was
+     just built:
+
+        sudo modprobe zfs
 
   2. A pool called tank, a mirror of spare2 and spare3 — by their stable names, so the pool always finds
      them:
@@ -841,6 +870,10 @@ set -e
 test -e /dev/disk/by-id/virtio-spare4 || { echo "The server has no extra disks: rebuild it (Lab VMs › rebuild server), then catch up again."; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 A="apt-get -o DPkg::Lock::Timeout=300 install -y -qq"
+# tools some images leave out (Debian's cloud image: parted, the LVM tools)
+need() { command -v "$1" >/dev/null || { [ -n "${UPD:-}" ] || { apt-get update -qq; UPD=1; }; $A "$2"; }; }
+need parted parted
+need pvcreate lvm2
 D=/dev/disk/by-id/virtio-spare
 if [ ! -e ${D}-part3 ]; then
     parted -s $D mklabel gpt mkpart data ext4 1MiB 700MiB mkpart lvm 700MiB 1400MiB mkpart btrfs 1400MiB 100%
@@ -877,7 +910,17 @@ fi
 [ -d /mnt/btr/data ] || btrfs subvolume create /mnt/btr/data >/dev/null
 [ -e /mnt/btr/data/note.txt ] || echo "btrfs version 1" > /mnt/btr/data/note.txt
 [ -d /mnt/btr/data-snap1 ] || btrfs subvolume snapshot -r /mnt/btr/data /mnt/btr/data-snap1 >/dev/null
-command -v zpool >/dev/null || $A zfsutils-linux
+if ! command -v zpool >/dev/null; then
+    . /etc/os-release
+    if [ "$ID" = debian ]; then   # ZFS is in contrib, built by DKMS (see the lesson)
+        sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources
+        apt-get update -qq
+        $A linux-headers-cloud-amd64 zfs-dkms zfsutils-linux
+        modprobe zfs
+    else
+        $A zfsutils-linux
+    fi
+fi
 zpool list tank >/dev/null 2>&1 || zpool create -f tank mirror /dev/disk/by-id/virtio-spare2 /dev/disk/by-id/virtio-spare4
 zfs set compression=lz4 tank
 zfs list tank/projects >/dev/null 2>&1 || zfs create tank/projects

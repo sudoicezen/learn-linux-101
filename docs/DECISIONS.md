@@ -4,7 +4,21 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
-## 2026-12-22 — Modules list Ubuntu 24.04 and 26.04; a lesson warns on any other system
+## 2026-12-22 — Debian 13 joins the tested systems: "On Debian" notes, not a prepared image
+- **Why:** Debian 13's cloud image leaves out tools every module after 5 uses (parted, LVM, ufw, tracepath, cron,
+  lsof, rsync) and has ZFS only in contrib, built by DKMS. Two ways: install them in the lab's cloud-init so
+  Debian looks like Ubuntu, or let the lesson say so where it happens.
+- **Chosen:** the lesson says so. At the step where a tool is first missing, an "On Debian" note shows the error
+  the learner sees, then the install and the step again (indented, so tools/walk_lesson.py types them on a Debian
+  lab and skips them elsewhere). ZFS gets the whole story: contrib, apt update, headers + zfs-dkms + zfsutils-linux,
+  the licence page, modprobe. Catch-ups install what's missing (a no-op on Ubuntu). `debian-13` added to every
+  module's `systems` after check_the_checks and a walk of all 11 modules there.
+- **Why not the prepared image:** "when a command differs between families the lesson says so" (the owner's
+  brief). A real Debian server doesn't have ufw either; finding out and fixing it is the lesson. The lab stays
+  stock.
+- **Given up:** a few minutes on Debian (ZFS builds for ~3½ minutes, twice: Modules 6 and 9) and some longer steps.
+- **Rocky/Alma** stay unlisted: their notes are sentences (dnf, firewalld), not walked; the lesson warns there.
+
 - **Why:** every module passed check_the_checks AND a learner's walk on 26.04 (LAB-RUNS 2026-12-22), with notes
   where 26.04 differs. The app still said "written for Ubuntu 24.04" only — and said nothing when a learner built
   the lab with Debian/Rocky/Alma, where whole steps fail (no ufw, no apt, no ZFS).

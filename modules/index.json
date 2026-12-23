@@ -9,12 +9,13 @@
       "about": "You have two Linux machines: \"server\" and \"client\".",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 9,
       "file": "01-introduction.toml",
-      "sha256": "a5da4d4a65917842c6242138badfbe0edc29cc62cb4b116211914381c172c846"
+      "sha256": "73108815155f01508ba73e6780fb30291c32293842976c633193c6e71422b362"
     },
     {
       "id": "02-files-and-text",
@@ -24,12 +25,13 @@
       "about": "Almost everything on a Linux server is a text file: settings, logs, lists of users.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 9,
       "file": "02-files-and-text.toml",
-      "sha256": "e51385b815098bb86fc10e5ac25ca5d1c7cd5e1233bb3acc809460cec60a41c4"
+      "sha256": "702896742c87eae0dbe9b79bdcae8dc7870449bfd7fab136f078cc1d4031372b"
     },
     {
       "id": "03-vi-and-vim",
@@ -39,12 +41,13 @@
       "about": "Modes, moving around, changing text, search and replace, visual blocks, several files, sudoedit and your own .vimrc.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 8,
       "file": "03-vi-and-vim.toml",
-      "sha256": "de1b91ae0c1b6d1c29468686d228f2f588e82e8e460c187eb06bc60ac34435bd"
+      "sha256": "8e088d38ee4beb115a8b2b39401332310f55cfb46365ff841ac4d09681b2142d"
     },
     {
       "id": "04-software-and-services",
@@ -54,12 +57,13 @@
       "about": "apt in depth (search, install, remove, updates, holds), systemctl, journalctl, safe config changes with nginx -t and reload, and your own service.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 7,
       "file": "04-software-and-services.toml",
-      "sha256": "6fe52ed62ae61db29512c2878708fce390e9854628e3ff67ee7d5b26fb8c4f77"
+      "sha256": "07bd289a723385a02640999b279846a84f1610016975046cee6f29bb94cbd384"
     },
     {
       "id": "05-users-and-security",
@@ -69,12 +73,13 @@
       "about": "Narrow sudo rules with visudo, password ageing and locked accounts, SSH keys, hardening sshd, reading who logged in, setuid files and AppArmor.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 7,
       "file": "05-users-and-security.toml",
-      "sha256": "d1cdc7b34908574dfc5fbedef2b415452f14b1d188ef86b5a86d0e6887851fef"
+      "sha256": "88e1aea4818808b188e8fa7dfce5677b29b880de2b908c71336610bf47782dad"
     },
     {
       "id": "06-storage",
@@ -84,12 +89,13 @@
       "about": "lsblk and by-id names, parted, mkfs, mounts and fstab by UUID, a swap file, LVM with a live resize, a ZFS mirror with snapshots and a disk replacement, Btrfs subvolumes.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "2026.12.12.3",
       "exercises": 8,
       "file": "06-storage.toml",
-      "sha256": "658d64c9780c5c0751eac5a54edb1bf4439088d7670f76be574cdde54a123114"
+      "sha256": "6ac81e247cd51812a8471a4cf5ff7bc905af68676f03c304b08947f3eb045532"
     },
     {
       "id": "07-networking",
@@ -99,12 +105,13 @@
       "about": "ip addr and routes, hostnames and /etc/hosts, DNS with resolvectl and netplan try, listening ports with ss, a ufw firewall, and a troubleshooting ladder.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 7,
       "file": "07-networking.toml",
-      "sha256": "b48bde45946f37c930da6ce5ad45cf1cc17700d6d13dae58875f17dbdc8ce279"
+      "sha256": "0e157dee00e86ed596b850edf462303135266ab8255bf13cdb072eaaafcb38a4"
     },
     {
       "id": "08-processes-and-scheduling",
@@ -114,12 +121,13 @@
       "about": "ps and top, signals and priorities, background jobs and tmux, cron, systemd timers, and finding what fills a disk.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 7,
       "file": "08-processes-and-scheduling.toml",
-      "sha256": "e010392bf3c4c4ae8b17044d41db56b8c13b582bced331e152a0db1a1faac54a"
+      "sha256": "61a09dc690fc9f7043ecc200a5eb8c14b2d438ef62fe73e6309c270624dd18bf"
     },
     {
       "id": "09-scripting-and-backups",
@@ -129,12 +137,13 @@
       "about": "Scripts with variables, arguments, if and for, set -euo pipefail and shellcheck; the 3-2-1 rule, rsync over SSH, restic, ZFS send/receive, and a backup run by a timer — with restore tests.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 8,
       "file": "09-scripting-and-backups.toml",
-      "sha256": "856e048faa3d6ab47d2415a8db7f94cdfac9f4ff128bed8c7973a4148dd9f3df"
+      "sha256": "aa0b11bc2d42a0ec0a13bd03f3d320c57a7bbd3b3680c362a044afd237fda3c6"
     },
     {
       "id": "10-web-server",
@@ -144,12 +153,13 @@
       "about": "A second nginx site chosen by name, reading access logs with awk, a self-signed HTTPS certificate, fixing a 403 with namei, and nginx as a proxy in front of an app — and its 502.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 6,
       "file": "10-web-server.toml",
-      "sha256": "2fce31fea5395232e595e8bdd52ece8080c7835a7e21362f808d351987f4b4e3"
+      "sha256": "8c7410573a1844caa0db4f619ebdffaf7b8a5b2e015c04c3c6c9127961a16007"
     },
     {
       "id": "11-capstone",
@@ -159,12 +169,13 @@
       "about": "Write a health-check script for the whole server, then find and fix seven problems at once — some of them reported, some silent.",
       "systems": [
         "ubuntu-24.04",
-        "ubuntu-26.04"
+        "ubuntu-26.04",
+        "debian-13"
       ],
       "requires": "",
       "exercises": 2,
       "file": "11-capstone.toml",
-      "sha256": "b56885deb682e84227598b41d0a81f067dcab3e4cfff0910b39be0b1ee56dc2c"
+      "sha256": "8a3a684099cf499921a48e0c3d00c6faca1ada8f23061236c30540bc6f49f6a0"
     }
   ]
 }

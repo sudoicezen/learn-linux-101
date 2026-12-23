@@ -56,6 +56,23 @@ def test_every_step_has_its_command_on_a_line_of_its_own(m):
         assert not bad, (e["id"], bad)
 
 
+def test_the_walk_types_a_familys_note_only_on_that_family():
+    """Commands under an "On Debian…" note are Debian's: walk_lesson types them on a Debian lab and skips them on
+    Ubuntu (2026-12-22: Module 6's ZFS steps from contrib would fail on Ubuntu). The next step ends the note."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("walk_lesson", ROOT / "tools" / "walk_lesson.py")
+    w = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(w)
+    steps = ("── On: server · as: lab ──\n\n  1. Tools:\n\n        sudo apt install a\n\n"
+             "     On Debian, it's elsewhere:\n\n        sudo apt install b\n\n"
+             "     (On Rocky/Alma: dnf.)\n\n        sudo dnf install c\n\n  2. Next:\n\n        ls\n")
+    got = {f: [c for _, c, _ in w.commands(steps, "server", {}, "x", f)] for f in ("ubuntu", "debian", "rocky")}
+    assert got["ubuntu"] == ["sudo apt install a", "ls"]
+    assert got["debian"] == ["sudo apt install a", "sudo apt install b", "ls"]
+    assert got["rocky"] == ["sudo apt install a", "sudo dnf install c", "ls"]
+    assert [w.family_of(i) for i in ("ubuntu-26.04", "debian-13", "alma-9", "")] == ["ubuntu", "debian", "rocky", "ubuntu"]
+
+
 def test_no_check_compares_two_command_outputs():
     """test "$(cmd A)" = "$(cmd B)" passes when both commands fail and print nothing — on a fresh VM, before the
     learner did anything (found by check_the_checks in Module 2's hard-link check, 2026-12-20). Use test A -ef B,

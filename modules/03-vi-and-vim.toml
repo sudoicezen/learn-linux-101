@@ -3,7 +3,7 @@ id = "03-vi-and-vim"
 number = 3
 title = "vi and vim: the editor on every server"
 time = "1–2 hours"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 about = "Modes, moving around, changing text, search and replace, visual blocks, several files, sudoedit and your own .vimrc."
 intro = '''
 vi is on almost every Linux and Unix machine ever made — including tiny rescue systems and a server's

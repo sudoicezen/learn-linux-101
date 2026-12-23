@@ -3,7 +3,7 @@ id = "04-software-and-services"
 number = 4
 title = "Software and services: packages, updates, systemd and logs"
 time = "1–2 hours"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 about = "apt in depth (search, install, remove, updates, holds), systemctl, journalctl, safe config changes with nginx -t and reload, and your own service."
 intro = '''
 A server is software that runs all the time. In this module you'll learn where that software comes from and how

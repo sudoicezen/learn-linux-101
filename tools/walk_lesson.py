@@ -188,6 +188,8 @@ while [ $SECONDS -lt $end ]; do
   if [[ $last =~ \[[Yy]/[Nn]\]\ ?$|\(y\|n\)\?\ ?$|\(y,N\)\ ?$ ]]; then state=yn; break; fi
   if [[ $last =~ \[\]:$|^Enter\ file\ in\ which|passphrase.*:$ ]]; then state=field; break; fi
   if [[ $last =~ \(yes/no.*\)\?$ ]]; then state=yesno; break; fi
+  # a package's question page (debconf's dialog, e.g. zfs-dkms's licence notice on Debian): one <Ok> button
+  if [ $same -ge 4 ] && [[ $p == *"<Ok>"* ]] && [[ $p != *"<Cancel>"* ]] && [[ $p != *"<No>"* ]]; then state=okpage; break; fi
   # a pager (less, man, systemctl) or an editor (nano, vim) — a slow, silent command is NOT a screen
   if [ $same -ge 4 ] && { [ %(full)d = 1 ] || [[ $last =~ ^:$|\(END\)|Manual\ page|^lines\ [0-9]|\^X\ Exit|^~|--\ INSERT ]]; }; then state=screen; break; fi
 done
@@ -200,18 +202,34 @@ PASTE = "\x00:set paste"          # marks content whose step says ":set paste" f
 EDITOR_CMD = re.compile(r"^(sudo\s+)?(\w+=\S+\s+)*(vim?|nano|sudoedit|visudo)\b")
 
 
-def commands(steps: str, where: str, skip: dict, ex: str = "") -> list[tuple[str, str, list[str]]]:
+FAMILY_NOTE = re.compile(r"^\s*\(?On (Debian|Rocky|Alma)\b")
+
+
+def family_of(image: str) -> str:
+    """ubuntu-24.04 → ubuntu, debian-13 → debian, rocky-9 / alma-9 → rocky (the lessons' "On Rocky/Alma")."""
+    f = (image or "ubuntu").split("-")[0]
+    return "rocky" if f in ("rocky", "alma") else f
+
+
+def commands(steps: str, where: str, skip: dict, ex: str = "", family: str = "ubuntu") -> list[tuple[str, str, list[str]]]:
     """(vm, command, content) for each 8-space-indented line of the steps, following the '── On: X' headings.
     `skip` (LINES) is looked up as "exercise:line" first, then "line". After an editor command, the indented
     lines right below it (until the text goes on) are what the learner TYPES into the file: they become
-    `content`, not commands."""
+    `content`, not commands. Commands under an "On Debian…" / "On Rocky/Alma…" note (until the next step or
+    heading) are that family's: typed only when the lab runs it (`family`)."""
     vm = "client" if where.startswith("client") else "server"
     out = []
     lines = steps.splitlines()
+    note = None
     i = 0
     while i < len(lines):
         line = lines[i]
         i += 1
+        if re.match(r"^ {0,3}\d+\.", line) or line.startswith("──"):
+            note = None
+        n = FAMILY_NOTE.match(line)
+        if n and not line.startswith("        "):
+            note = family_of(n.group(1).lower())
         m = re.match(r"── On: (server|client)", line)
         if m:
             vm = m.group(1)
@@ -223,6 +241,8 @@ def commands(steps: str, where: str, skip: dict, ex: str = "") -> list[tuple[str
         if not m:
             continue
         cmd = m.group(1).rstrip()
+        if note and note != family:
+            continue
         key = f"{ex}:{cmd}" if f"{ex}:{cmd}" in skip else cmd
         if key in skip:
             cmd = skip[key]
@@ -379,6 +399,10 @@ class Walk:
             elif state == "yesno":
                 notes.append("⌨ answered yes to: " + screen.splitlines()[-1].strip())
                 self.keys(vm, ["yes", "K:Enter"])
+            elif state == "okpage":
+                title = re.search(r"┤ (.+?) ├", screen)
+                notes.append("⌨ Enter (<Ok>) on the page: " + (title.group(1) if title else "?"))
+                self.keys(vm, ["K:Enter"])
             elif state == "field":
                 notes.append("⌨ Enter at: " + screen.splitlines()[-1].strip())
                 self.keys(vm, ["K:Enter"])
@@ -464,7 +488,8 @@ def main() -> int:
                 time.sleep(1)
         w.ex = e["id"]
         last_vm = "client" if e.get("where", "server").startswith("client") else "server"
-        for vm, cmd, content in commands(e.get("steps", ""), e.get("where", "server"), LINES.get(a.n, {}), e["id"]):
+        for vm, cmd, content in commands(e.get("steps", ""), e.get("where", "server"), LINES.get(a.n, {}), e["id"],
+                                         family_of(cfg.get("image", ""))):
             w.run(vm, cmd, content)
             last_vm = vm
         if e.get("kind") == "breakfix":

@@ -98,6 +98,12 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
   links, so "setuid.txt has /usr/bin/sudo" could never pass. Match what every system has (a name pattern).
 - **A watcher that waits for one program's message.** sudo-rs's visudo -c never says "bad permissions" (it
   accepts 640), and it logs only what it ran, not refusals. Watchers look at the thing itself (the file's mode).
+- **A watcher that trusts a tool's exit code.** Debian 13's netplan 1.1.2 prints "Invalid YAML" for `netplan get`
+  and still exits 0 (Ubuntu's exits 1), so Module 7's YAML watcher never fired there. Look at what it SAYS too.
+- **A family note with its commands in a sentence.** walk_lesson types only 8-space-indented lines; "sudo apt install
+  parted" inside a sentence is never typed, so the walk can't prove the note. Notes for one family have the error,
+  then the install and the step again, indented (walked on that family only — test_modules
+  `test_the_walk_types_a_familys_note_only_on_that_family`).
 
 ## Working with the owner
 

@@ -217,9 +217,9 @@ def test_lesson_shows_watcher_hints_and_drops_them_when_done(app_env, monkeypatc
 
 
 def test_lesson_warns_when_the_lab_runs_another_system(app_env):
-    """The lab was built with Debian 13; the modules are tested on Ubuntu: the lesson says so (and still works)."""
+    """The lab was built with Rocky Linux 9; the modules are tested on Ubuntu and Debian: the lesson says so (and still works)."""
     cfg = LL.load_cfg()
-    cfg["image"] = "debian-13"
+    cfg["image"] = "rocky-9"
     LL.save_cfg(cfg)
 
     async def go():
@@ -230,7 +230,7 @@ def test_lesson_warns_when_the_lab_runs_another_system(app_env):
             await settle(app, pilot)
             await close_modals(app, pilot)
             body = str(app.query_one("#lesson-body").render())
-            assert "your lab runs Debian 13" in body
+            assert "your lab runs Rocky Linux 9" in body
             cfg["image"] = "ubuntu-26.04"
             app.cfg = cfg
             app.render_lesson()

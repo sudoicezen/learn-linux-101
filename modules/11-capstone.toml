@@ -3,7 +3,7 @@ id = "11-capstone"
 number = 11
 title = "Capstone: a health check, then Monday morning"
 time = "1–2 hours"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 about = "Write a health-check script for the whole server, then find and fix seven problems at once — some of them reported, some silent."
 intro = '''
 This is the last module, and it's different: almost no step-by-step help. First you'll write a HEALTH CHECK — one

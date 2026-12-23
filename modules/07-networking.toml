@@ -3,7 +3,7 @@ id = "07-networking"
 number = 7
 title = "Networking: addresses, names, DNS, ports, the firewall and troubleshooting"
 time = "1–2 hours"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 about = "ip addr and routes, hostnames and /etc/hosts, DNS with resolvectl and netplan try, listening ports with ss, a ufw firewall, and a troubleshooting ladder."
 intro = '''
 Your two machines talk over a network: the server answers web pages, the client asks for them. In this module
@@ -59,6 +59,11 @@ Your prompt should end in  lab@server:~/practice$ .  If it doesn't:  cd ~/practi
 
   5. The way there, hop by hop (each router on the way answers):
 
+        tracepath -n 1.1.1.1
+
+     On Debian, "tracepath: command not found": install it, then the step again:
+
+        sudo apt install iputils-tracepath
         tracepath -n 1.1.1.1
 
      The first lines are your own network (192.168.124.1, then your home router). Further out, many routers
@@ -290,13 +295,13 @@ example = 'chmod 644 /etc/netplan/60-dns.yaml'
 example_undo = 'chmod 600 /etc/netplan/60-dns.yaml'
 [[exercise.watch]]
 vm = 'server'
-run = 'test -f /etc/netplan/60-dns.yaml && ! timeout 20 netplan get >/dev/null 2>&1'
+run = 'test -f /etc/netplan/60-dns.yaml && { ! e=$(timeout 20 netplan get 2>&1 >/dev/null) || printf "%s" "$e" | grep -qiE "invalid|error|failed"; }'
 says = "60-dns.yaml isn't valid YAML, so netplan can't use it (sudo netplan try names the line). Most often the indentation: two spaces per level, no Tabs. In vim, :set paste before i — or vim adds its own indentation to yours."
 example = "printf 'network:\n    version: 2\n        ethernets:\n              enp1s0:\n' > /etc/netplan/60-dns.yaml && chmod 600 /etc/netplan/60-dns.yaml"
 example_undo = "printf 'network:\n  version: 2\n  ethernets:\n    enp1s0:\n      nameservers:\n        addresses: [1.1.1.1, 9.9.9.9]\n' > /etc/netplan/60-dns.yaml && chmod 600 /etc/netplan/60-dns.yaml"
 [[exercise.watch]]
 vm = 'server'
-run = "test -f /etc/netplan/60-dns.yaml && timeout 20 netplan get >/dev/null 2>&1 && for n in $(grep -oE '^    [A-Za-z0-9_.-]+:' /etc/netplan/60-dns.yaml | tr -d ' :'); do ip link show \"$n\" >/dev/null 2>&1 || exit 0; done; exit 1"
+run = "test -f /etc/netplan/60-dns.yaml && e=$(timeout 20 netplan get 2>&1 >/dev/null) && ! printf '%s' \"$e\" | grep -qiE 'invalid|error|failed' && for n in $(grep -oE '^    [A-Za-z0-9_.-]+:' /etc/netplan/60-dns.yaml | tr -d ' :'); do ip link show \"$n\" >/dev/null 2>&1 || exit 0; done; exit 1"
 says = "60-dns.yaml names a network card this server doesn't have, so netplan ignores it. ip -br a lists the cards: use that name (enp1s0 here) in place of the one in the file."
 example = "sed -i 's/^    enp1s0:/    eth0:/' /etc/netplan/60-dns.yaml"
 example_undo = "sed -i 's/^    eth0:/    enp1s0:/' /etc/netplan/60-dns.yaml"
@@ -402,6 +407,11 @@ steps = '''
         sudo ufw status
 
      → inactive: everything may come in.
+     On Debian, "ufw: command not found": Debian doesn't install a firewall tool. Install it, then the step
+     again:
+
+        sudo apt install ufw
+        sudo ufw status
 
   3. FIRST, keep SSH open:
 
@@ -649,6 +659,7 @@ if ! cmp -s $N /etc/netplan/60-dns.yaml; then
 fi
 rm -f $N
 chmod 600 /etc/netplan/60-dns.yaml
+command -v ufw >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq ufw; }
 ufw allow OpenSSH >/dev/null
 ufw allow from {client_ip} to any port 80 proto tcp >/dev/null
 ufw delete deny from {client_ip} to any port 80 proto tcp >/dev/null 2>&1 || true

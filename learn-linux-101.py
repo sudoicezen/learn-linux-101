@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.22.2"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.22.3"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -465,7 +465,8 @@ def system_warning(m: dict, cfg: dict) -> str:
     img, systems = cfg.get("image") or "", module_systems(m)
     if not img or img in systems:
         return ""
-    names = " and ".join(IMAGES.get(s, {}).get("name", s) for s in systems)
+    names = [IMAGES.get(s, {}).get("name", s) for s in systems]
+    names = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
     return (f"Module {m['number']} is written and tested for {names}; your lab runs "
             f"{IMAGES.get(img, {}).get('name', img)}. Some steps and checks may not work there (other tools, other "
             f"package names). To follow it as written, rebuild the lab with "
@@ -675,7 +676,7 @@ IMAGES: dict[str, dict] = {
     "debian-13": {"name": "Debian 13", "osinfo": "debian13", "file": "debian-13.qcow2",
                   "url": "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
                   "sums": "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
-                  "note": "Ubuntu's parent: apt and netplan too, but no ufw, tmux or ZFS out of the box"},
+                  "note": "Ubuntu's parent: apt and netplan too; every module is tested here (the lessons add the tools it leaves out)"},
     "rocky-9": {"name": "Rocky Linux 9", "osinfo": "rocky9", "file": "rocky-9.qcow2",
                 "url": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2",
                 "sums": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2.CHECKSUM",
@@ -2119,8 +2120,9 @@ The cache folder must be one libvirt can read, so it's outside your home folder
 (`/var/lib/libvirt/images/ll101-images` unless you change it). It's made once with sudo, owned by you, so
 downloads don't need sudo after that.
 
-The modules are written and tested for **Ubuntu 24.04** and **Ubuntu 26.04**; the other systems are there to look
-around or for modules that say they support them (a lesson warns when your lab runs one it isn't tested on).
+The modules are written for **Ubuntu 24.04** and tested on it, **Ubuntu 26.04** and **Debian 13** (Debian leaves
+some tools out — parted, ufw, cron, rsync, ZFS — and the lessons say how to add them there). Rocky and Alma are
+there to look around: the lessons have "On Rocky/Alma" notes, but a lesson warns that its checks aren't tested there.
 """,
     "view-setup": """
 # 🏗 Lab Setup

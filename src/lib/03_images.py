@@ -17,7 +17,7 @@ IMAGES: dict[str, dict] = {
     "debian-13": {"name": "Debian 13", "osinfo": "debian13", "file": "debian-13.qcow2",
                   "url": "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
                   "sums": "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
-                  "note": "Ubuntu's parent: apt and netplan too, but no ufw, tmux or ZFS out of the box"},
+                  "note": "Ubuntu's parent: apt and netplan too; every module is tested here (the lessons add the tools it leaves out)"},
     "rocky-9": {"name": "Rocky Linux 9", "osinfo": "rocky9", "file": "rocky-9.qcow2",
                 "url": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2",
                 "sums": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2.CHECKSUM",

@@ -3,7 +3,7 @@ id = "09-scripting-and-backups"
 number = 9
 title = "Scripting and backups: bash scripts, rsync, restic, ZFS send and a scheduled backup"
 time = "about 2 hours"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 about = "Scripts with variables, arguments, if and for, set -euo pipefail and shellcheck; the 3-2-1 rule, rsync over SSH, restic, ZFS send/receive, and a backup run by a timer — with restore tests."
 intro = '''
 Two things every admin does: write small SCRIPTS so the same job is done the same way every time, and make
@@ -343,6 +343,16 @@ steps = '''
 
         rsync -av --dry-run ~/practice/ lab@client:backups/practice/
 
+     On Debian, "rsync: command not found" — or "rsync: not found" from the other end: rsync runs on BOTH
+     machines, and Debian's cloud image has it on neither. Install it here, then on the client — whose
+     package lists are still empty: it has never run apt update (-t lets sudo there ask for a password if it
+     needs one) — then the step again:
+
+        sudo apt install rsync
+        ssh -t lab@client sudo apt update
+        ssh -t lab@client sudo apt install rsync
+        rsync -av --dry-run ~/practice/ lab@client:backups/practice/
+
   5. Now for real:
 
         rsync -av ~/practice/ lab@client:backups/practice/
@@ -527,6 +537,16 @@ steps = '''
   2. ZFS on the client:
 
         sudo apt install zfsutils-linux
+
+     On Debian, "Unable to locate package": the same steps as in module 6 — contrib on, the lists again, the
+     headers, the module and the tools, then load it:
+
+        sudo sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources
+        sudo apt update
+        sudo apt install linux-headers-cloud-amd64 zfs-dkms zfsutils-linux
+        sudo modprobe zfs
+
+     (During the install the licence page comes up again: Enter.)
 
   3. A pool called backup on its spare disk (no mirror — it's the second copy already):
 
@@ -815,10 +835,15 @@ example = 'restic init'
 order = ["client", "server"]
 client = '''
 set -e
+A="apt-get -o DPkg::Lock::Timeout=300 install -y -qq"
+export DEBIAN_FRONTEND=noninteractive
 if ! command -v zpool >/dev/null; then
+    . /etc/os-release
+    [ "$ID" != debian ] || sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources
     apt-get -o DPkg::Lock::Timeout=300 -o Acquire::Lock::Timeout=300 update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq zfsutils-linux
+    if [ "$ID" = debian ]; then $A linux-headers-cloud-amd64 zfs-dkms zfsutils-linux; modprobe zfs; else $A zfsutils-linux; fi
 fi
+command -v rsync >/dev/null || $A rsync
 zpool list backup >/dev/null 2>&1 || zpool create -f backup /dev/disk/by-id/virtio-spare
 runuser -u lab -- mkdir -p /home/lab/backups
 '''
@@ -828,6 +853,7 @@ export DEBIAN_FRONTEND=noninteractive
 A="apt-get -o DPkg::Lock::Timeout=300 install -y -qq"
 command -v shellcheck >/dev/null || $A shellcheck
 command -v restic >/dev/null || $A restic
+command -v rsync >/dev/null || $A rsync
 L() { runuser -u lab -- env HOME=/home/lab "$@"; }
 S=/home/lab/scripts; L mkdir -p $S /home/lab/backups
 [ -f $S/hello.sh ] || printf '#!/bin/bash\n# hello.sh NAME\nname=${1:-world}\necho "Hello, $name!"\necho "This is $(hostname), up $(uptime -p)."\n' > $S/hello.sh

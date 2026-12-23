@@ -3,7 +3,7 @@ id = "02-files-and-text"
 number = 2
 title = "Files, text and the shell: variables, find, grep, pipes, links and archives"
 time = "about 2 hours"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 intro = '''
 Almost everything on a Linux server is a text file: settings, logs, lists of users. In this module you'll get to
 know the shell you type into (history, variables, quotes, exit codes), FIND files, SEARCH inside them, send a

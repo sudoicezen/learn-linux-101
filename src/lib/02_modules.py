@@ -91,7 +91,8 @@ def system_warning(m: dict, cfg: dict) -> str:
     img, systems = cfg.get("image") or "", module_systems(m)
     if not img or img in systems:
         return ""
-    names = " and ".join(IMAGES.get(s, {}).get("name", s) for s in systems)
+    names = [IMAGES.get(s, {}).get("name", s) for s in systems]
+    names = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
     return (f"Module {m['number']} is written and tested for {names}; your lab runs "
             f"{IMAGES.get(img, {}).get('name', img)}. Some steps and checks may not work there (other tools, other "
             f"package names). To follow it as written, rebuild the lab with "

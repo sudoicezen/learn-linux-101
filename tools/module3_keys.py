@@ -105,6 +105,14 @@ def main() -> int:
         time.sleep(3)
     ok, msg = ll.catch_up([mods["01-introduction"], mods["02-files-and-text"]], cfg, lambda s: None)
     print("catch-up 1–2:", "ok" if ok else msg)
+    # the tool's own terminal: Debian 13's cloud image has no tmux. Not part of the lesson.
+    rc, out = ll.run_on("server", "command -v tmux >/dev/null || { export DEBIAN_FRONTEND=noninteractive; "
+                        "apt-get -o DPkg::Lock::Timeout=300 install -y -qq tmux >/dev/null 2>&1 || "
+                        "{ apt-get update -qq && apt-get -o DPkg::Lock::Timeout=300 install -y -qq tmux >/dev/null; }; }; "
+                        "command -v tmux", cfg, timeout=600)
+    if rc != 0:
+        print("couldn't install tmux on the server:", out.strip()[-300:])
+        return 1
     bad = 0
     for ex, setup, runs, after in STEPS:
         e = next(x for x in m3["exercise"] if x["id"] == ex)

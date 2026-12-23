@@ -3,7 +3,7 @@ id = "01-introduction"
 number = 1
 title = "Introduction: your way around, help, users, groups and permissions"
 time = "about 2 hours"
-systems = ["ubuntu-24.04", "ubuntu-26.04"]
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
 intro = '''
 You have two Linux machines: "server" and "client". In this module you'll learn to find your way around on the
 command line, make and edit files, look things up in the manual, make user accounts and groups, decide who may

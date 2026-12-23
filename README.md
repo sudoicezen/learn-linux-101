@@ -87,7 +87,7 @@ must be able to read it) so they're downloaded once:
 |---|---|
 | Ubuntu 24.04 LTS | what the modules are written for (and tested on) |
 | Ubuntu 26.04 LTS | the newest LTS; every module is tested there too |
-| Debian 13 | Ubuntu's parent (the lessons warn: they're written for Ubuntu) |
+| Debian 13 | Ubuntu's parent; every module is tested here ("On Debian" notes add the tools it leaves out) |
 | Rocky Linux 9, AlmaLinux 9 | the Red Hat family: dnf, firewalld, SELinux |
 
 ## Modules
@@ -118,6 +118,20 @@ module files, the lab scripts, the image cache, installing and removing modules,
 CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
+
+### 2026.12.22.3
+- **Every module tried on Debian 13**, typed step by step as a learner: all checks pass there, and every module
+  now lists Debian 13 next to the two Ubuntus.
+- **"On Debian" notes in Modules 6–9.** Debian's cloud image leaves out tools the lessons use (parted, the LVM tools,
+  ufw, tracepath, cron, lsof, rsync). Where one is first needed, the lesson shows the "command not found" you'll
+  see, then the install and the step again. Why not install them in the lab for you: a real Debian server doesn't
+  have them either, and finding out is part of learning it.
+- **ZFS on Debian** (Modules 6 and 9) is in a section called contrib and is built on your machine (DKMS, about
+  3–4 minutes). The lesson walks through it, including the licence page that comes up and what it means.
+- **Module 7:** the "isn't valid YAML" hint now works on Debian too (its netplan reports the error but doesn't
+  fail).
+- For people working on it: the walk tool types a family's note commands only on that family, and presses Enter
+  on a package's <Ok> page.
 
 ### 2026.12.22.2
 - **Every module now says it's written and tested for Ubuntu 24.04 and Ubuntu 26.04** (the module details and the

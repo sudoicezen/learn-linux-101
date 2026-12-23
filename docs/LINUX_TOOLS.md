@@ -134,6 +134,13 @@ server's four spare disks (serials spare…spare4) are there on each.
   tmux, lsof, parted, LVM, ZFS (contrib), Btrfs tools, tracepath, tree. Home folders drwx------ (Ubuntu:
   drwxr-x---). adduser asks the same questions; no "To run a command as administrator" note. Module 1 walked:
   all 15 checks pass.
+  2026-12-22, Modules 2–11 checked there: also missing cron (crontab), rsync, restic, shellcheck, figlet, at,
+  dig, bzip2, unzip, strace; `last` (wtmpdb). Package lists are EMPTY until the first apt update, and only the
+  `main` section is on. ZFS: turn on contrib (`Components: main contrib` in /etc/apt/sources.list.d/
+  debian.sources), apt update, `apt install linux-headers-cloud-amd64 zfs-dkms zfsutils-linux` (DKMS builds the
+  module for the cloud kernel 6.12: 197 s on the lab's 2 vCPUs), `modprobe zfs` → ZFS 2.3.9; /dev/zfs is
+  crw-rw-rw- (anyone may look, unlike 26.04). netplan 1.1.2: `netplan get` on invalid YAML prints "Invalid YAML"
+  and exits 0; `netplan generate` exits 1.
 - **Ubuntu 26.04.1 [v lab]:** sudo is sudo-rs 0.2.13: refusing sam it says "I'm sorry sam. I'm afraid I can't do
   that" WITHOUT asking for his password; maria's prompt is "[sudo: authenticate] Password:"; no "To run a command
   as administrator" note at login. coreutils are rust-coreutils: `test -w DIR` as a user who may write there

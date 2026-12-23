@@ -411,4 +411,8 @@ def test_a_lesson_warns_when_the_lab_runs_a_system_the_module_isnt_tested_on():
     assert LL.system_warning(m, {}) == ""
     w = LL.system_warning(m, {"image": "debian-13"})
     assert "Module 6" in w and "Debian 13" in w and "Ubuntu 24.04 LTS and Ubuntu 26.04 LTS" in w
+    w3 = LL.system_warning({"number": 2, "systems": ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]}, {"image": "rocky-9"})
+    assert "Ubuntu 24.04 LTS, Ubuntu 26.04 LTS and Debian 13; your lab runs Rocky Linux 9" in w3
+    assert LL.system_warning({"number": 2, "systems": ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]},
+                             {"image": "debian-13"}) == ""
     assert "Ubuntu 24.04" in LL.system_warning({"number": 1}, {"image": "ubuntu-26.04"})   # no systems: 24.04 only

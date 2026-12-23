@@ -109,8 +109,9 @@ The cache folder must be one libvirt can read, so it's outside your home folder
 (`/var/lib/libvirt/images/ll101-images` unless you change it). It's made once with sudo, owned by you, so
 downloads don't need sudo after that.
 
-The modules are written and tested for **Ubuntu 24.04** and **Ubuntu 26.04**; the other systems are there to look
-around or for modules that say they support them (a lesson warns when your lab runs one it isn't tested on).
+The modules are written for **Ubuntu 24.04** and tested on it, **Ubuntu 26.04** and **Debian 13** (Debian leaves
+some tools out — parted, ufw, cron, rsync, ZFS — and the lessons say how to add them there). Rocky and Alma are
+there to look around: the lessons have "On Rocky/Alma" notes, but a lesson warns that its checks aren't tested there.
 """,
     "view-setup": """
 # 🏗 Lab Setup

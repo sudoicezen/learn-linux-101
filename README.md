@@ -119,6 +119,13 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.23.1
+- **More "On Rocky/Alma" notes**, where the Red Hat family does something differently and the lesson didn't say:
+  the full vim is `vim-enhanced` (Module 3); cron is `cronie` / `crond` (Module 8); shellcheck and restic come
+  from EPEL (Module 9); nginx sites live in `conf.d`, firewalld opens HTTPS, and SELinux can cause a 502 behind
+  the proxy (Module 10). They're mentions to read, not steps to type: the modules are still tested on Ubuntu and
+  Debian only.
+
 ### 2026.12.22.3
 - **Every module tried on Debian 13**, typed step by step as a learner: all checks pass there, and every module
   now lists Debian 13 next to the two Ubuntus.

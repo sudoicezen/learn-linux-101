@@ -94,6 +94,10 @@ steps = '''
  10. Now the name just works:
 
         curl http://shop.lab
+
+On Rocky/Alma: nginx has no sites-available or sites-enabled — each site is a file ending in .conf in
+/etc/nginx/conf.d/ (on as soon as it's there; rename it to switch it off), and nginx runs as the user nginx,
+not www-data.
 '''
 hint = "/etc/nginx/sites-available/shop with server_name shop.lab and root /var/www/shop, symlinked into sites-enabled, nginx -t, reload. On the client, shop.lab on the server's line in /etc/hosts."
 solution = '''
@@ -290,6 +294,9 @@ steps = '''
  10. -v shows the encrypted connection being set up (TLS, the certificate's name):
 
         curl -kv https://shop.lab
+
+On Rocky/Alma: firewalld opens HTTPS with sudo firewall-cmd --add-service=https --permanent, then
+sudo firewall-cmd --reload.
 '''
 hint = "openssl req -x509 … -keyout /etc/ssl/private/shop.key -out /etc/ssl/certs/shop.crt -subj \"/CN=shop.lab\", the four lines in the shop's server block, nginx -t, reload, and ufw allow from {client_ip} to any port 443 proto tcp."
 solution = '''
@@ -476,6 +483,10 @@ steps = '''
   9. From outside, through nginx — the only way in:
 
         curl http://shop.lab/app/
+
+On Rocky/Alma: a 502 there can also be SELinux, even with the app running — by default it doesn't let the web
+server open connections onward. /var/log/nginx/error.log says "Permission denied" while connecting; the switch
+for it is sudo setsebool -P httpd_can_network_connect 1 (-P keeps it after a restart).
 '''
 hint = "location /app/ { proxy_pass http://127.0.0.1:8000/; } inside the shop's server block, nginx -t, reload — and lab-app running (sudo systemctl start lab-app)."
 solution = '''

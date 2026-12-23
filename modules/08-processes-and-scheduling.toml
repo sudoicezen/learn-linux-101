@@ -323,6 +323,9 @@ steps = '''
   6. System jobs, from packages, live in files:
 
         ls /etc/cron.d /etc/cron.daily
+
+On Rocky/Alma: cron is the package cronie and its service is crond (Ubuntu and Debian: the package and the
+service are both called cron); crontab -e works the same.
 '''
 hint = "crontab -e, a line like  * * * * * date >> /home/lab/practice/cron.log  — full path, and >> to add to the file. Wait a minute for the first line."
 solution = '''

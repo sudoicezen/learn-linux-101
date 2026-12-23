@@ -47,7 +47,7 @@
       "requires": "",
       "exercises": 8,
       "file": "03-vi-and-vim.toml",
-      "sha256": "8e088d38ee4beb115a8b2b39401332310f55cfb46365ff841ac4d09681b2142d"
+      "sha256": "551e72bc7e85c0fd808f53a792da625d573833b3ed53ec8900f698a32e32030f"
     },
     {
       "id": "04-software-and-services",
@@ -127,7 +127,7 @@
       "requires": "",
       "exercises": 7,
       "file": "08-processes-and-scheduling.toml",
-      "sha256": "61a09dc690fc9f7043ecc200a5eb8c14b2d438ef62fe73e6309c270624dd18bf"
+      "sha256": "6286cda9f95def5dd4a6cf051cb3976c7eb01d6615f0d95f4c71f9a4aec8ac77"
     },
     {
       "id": "09-scripting-and-backups",
@@ -143,7 +143,7 @@
       "requires": "",
       "exercises": 8,
       "file": "09-scripting-and-backups.toml",
-      "sha256": "aa0b11bc2d42a0ec0a13bd03f3d320c57a7bbd3b3680c362a044afd237fda3c6"
+      "sha256": "aadef99cd02508b5cf3ab6ba49aab8f2e4c1ffb0386b1ba62bc263013ab61602"
     },
     {
       "id": "10-web-server",
@@ -159,7 +159,7 @@
       "requires": "",
       "exercises": 6,
       "file": "10-web-server.toml",
-      "sha256": "8c7410573a1844caa0db4f619ebdffaf7b8a5b2e015c04c3c6c9127961a16007"
+      "sha256": "be2adecf51f32ec120f40f691734222c9e048b9e1f1fe26bafbdb978afe6c8dd"
     },
     {
       "id": "11-capstone",

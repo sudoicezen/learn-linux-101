@@ -4,6 +4,18 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
+## 2026-12-23 — Rocky/Alma: mentions in the lessons, a real path later (owner's call)
+- **Asked:** test the modules on Rocky/Alma too? Owner: "nah" — a later roadmap. For now, mention the differences
+  in the lessons (dnf instead of apt), without the learner running them.
+- **Done:** "On Rocky/Alma" sentences where a lesson differed and said nothing: Module 3 (vim-enhanced), 8 (cronie,
+  crond), 9 (EPEL for shellcheck/restic, OpenZFS repo), 10 (conf.d instead of sites-*, user nginx, firewalld for
+  https, SELinux's httpd_can_network_connect behind a 502). Sentences, not indented commands: never typed.
+- **dnf on Ubuntu (owner's idea):** it installs (dnf 4.14 in universe on 24.04, checked on the lab), but it keeps
+  its own RPM database, doesn't see what apt installed, and has no repositories; pointing it at Rocky's would pull
+  libraries built for another system into Ubuntu. It would teach the syntax and risk the system — not a lesson.
+  **For the roadmap instead:** a Rocky container (podman is in Ubuntu's main): the real dnf on a real Rocky,
+  throw-away, in seconds, no third VM.
+
 ## 2026-12-22 — Debian 13 joins the tested systems: "On Debian" notes, not a prepared image
 - **Why:** Debian 13's cloud image leaves out tools every module after 5 uses (parted, LVM, ufw, tracepath, cron,
   lsof, rsync) and has ZFS only in contrib, built by DKMS. Two ways: install them in the lab's cloud-init so

@@ -57,6 +57,8 @@ steps = '''
         vim --version
 
      "command not found"? Install it:  sudo apt install vim
+     (On Rocky/Alma, vi is there — a small vim — but the full vim is a package called vim-enhanced:
+     sudo dnf install vim-enhanced .)
 
   4. Start a new file:
 

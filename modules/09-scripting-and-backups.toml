@@ -280,6 +280,10 @@ steps = '''
   9. Find the warning in the journal:
 
         sudo journalctl -t checkdisk -n 5
+
+On Rocky/Alma: shellcheck isn't in the distribution itself but in EPEL, an extra repository the Fedora project
+keeps for Red Hat's family — sudo dnf install epel-release first, then sudo dnf install ShellCheck (that's its
+name there).
 '''
 hint = "checkdisk.sh needs the line set -euo pipefail, a logger -t checkdisk line, and shellcheck ~/scripts/checkdisk.sh must say nothing."
 solution = '''
@@ -477,6 +481,9 @@ steps = '''
 
      No output: the backup works. (export only lasts for this login — the backup script will set the
      variables itself.)
+
+On Rocky/Alma: restic comes from EPEL too (sudo dnf install epel-release, then sudo dnf install restic); the
+restic commands themselves are the same everywhere.
 '''
 hint = "RESTIC_REPOSITORY=sftp:lab@client:/home/lab/restic-repo and RESTIC_PASSWORD_FILE=~/.config/restic/password (export both), restic init, restic backup ~/practice /data, then restic restore latest --target ~/restore-restic"
 solution = '''
@@ -585,6 +592,9 @@ steps = '''
  10. And the file — version 2:
 
         cat /backup/projects/plan.txt
+
+On Rocky/Alma: ZFS comes from the OpenZFS project's own repository (see module 6); zfs send and receive work
+the same once it's there.
 '''
 hint = "Client: zpool create backup on virtio-spare. Server: zfs snapshot @send1, zfs send | ssh lab@client sudo zfs receive backup/projects, then @send2 sent with -i @send1 and receive -F."
 solution = '''

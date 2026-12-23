@@ -19,7 +19,8 @@
             img = IMAGES.get(c.get("image", DEFAULT_IMAGE), {})
             lines += [f"Lab folder:   {esc(str(lab_dir(c)))}   [dim](the scripts, the Containerfile and the SSH key)[/dim]",
                       "Kind:         two containers (rootless podman) — the disk and netplan exercises need the VMs",
-                      f"System:       {img.get('name', '?')}", ""]
+                      f"System:       {img.get('name', '?')}",
+                      f"Storage:      {esc(str(ct_store(c)))}   [dim](the lab's own podman images — not yours)[/dim]", ""]
         elif not c.get("store"):
             lines += ["Not set up yet. [b]🏗 Set up the lab…[/b] asks where the VMs go and what they run, and writes "
                       "the lab's scripts.", ""]
@@ -65,6 +66,9 @@
              "options": [(v, k) for k, v in LAB_KINDS.items()]},
             {"kind": "input", "id": "dir", "label": "Lab folder (its scripts and SSH key):",
              "value": str(lab_dir(c))},
+            {"kind": "input", "id": "ct_store", "label": "Containers only — their storage (blank: in the lab folder; "
+                                                     "not on an encrypted home or a network disk):",
+             "value": c.get("ct_store", ""), "placeholder": "/var/tmp/ll101-podman"},
             {"kind": "select", "id": "image", "label": "System in the VMs:", "value": c.get("image", DEFAULT_IMAGE),
              "options": img_opts},
             {"kind": "select", "id": "store", "label": "VMs only — where their disks go (there's no default — pick one):",
@@ -83,6 +87,11 @@
             if not os.path.expanduser(v["dir"]).startswith("/"):
                 return "The lab folder: a full path, please."
             if v["kind"] == "container":
+                st = os.path.expanduser(v.get("ct_store", "").strip())
+                if st and not st.startswith("/"):
+                    return "The containers' storage: a full path, please (or leave it blank)."
+                if st and Path(st).is_dir() and not (Path(st) / STORE_MARK).exists() and any(Path(st).iterdir()):
+                    return f"{st} isn't empty: pick a new or empty folder for the containers' storage."
                 if v["image"] not in container_images():
                     return (f"{IMAGES[v['image']]['name']} has no container lab — pick " +
                             ", ".join(x["name"] for x in container_images().values()) + ".")
@@ -115,6 +124,8 @@
                            image=v["image"])
                 if not ct:
                     new.update(store_kind=kind, store=where)
+                else:
+                    new["ct_store"] = os.path.expanduser(v.get("ct_store", "").strip()).rstrip("/")
                 try:                     # the scripts first: the settings are saved only when that worked
                     d = write_lab(new)
                 except OSError as e:
@@ -140,8 +151,9 @@
             warn = []
             if built and v["kind"] != lab_kind(self.cfg):
                 warn.append(f"Your lab is built as {'containers' if lab_kind(self.cfg) == 'container' else 'VMs'}. "
-                            "New scripts for the other kind can't remove those any more — 🧹 Remove the lab first, "
-                            "then set it up again.")
+                            "New scripts for the other kind can't remove those any more, and both kinds use the same "
+                            "addresses (podman won't make its network while the VMs' is there) — 🧹 Remove the lab "
+                            "first, then set it up again.")
             if free is not None and free < 10 * 1024 ** 3:
                 warn.append(f"Only {human(free)} is free there — the lab wants at least 10 GB.")
             new_dir = os.path.expanduser(v["dir"]).rstrip("/")

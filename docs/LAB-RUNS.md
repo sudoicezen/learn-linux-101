@@ -36,6 +36,21 @@ Ubuntu 26.04.1 (2026-12-22): check_the_checks clean for 1–11 and every module 
 
 ## Runs
 
+### 2026-12-23 (afternoon) — the container lab on the test bed (app 2026.12.23.3 before release)
+podman 4.9.3 installed on the laptop by the owner. Its home is eCryptfs. Container lab with its own settings
+(`~/ll101-ct`, XDG_CONFIG_HOME) beside the VM lab.
+- **lab-up, first try:** `subnet 192.168.124.0/24 is already used on the host` — the VM lab's libvirt network.
+  lab-up.sh now explains; VMs shut down and `ll101` stopped for the container runs, started again after.
+- **check_the_checks 1–11:** clean (VM-only parts skipped). **Walks:** Module 1 failed one check — maria's
+  plan.txt got group maria in the setgid folder. Cause: podman's storage on eCryptfs → fuse-overlayfs, which ignores
+  setgid (tested by hand: native overlay on ext4 → team, fuse-overlayfs → maria). Every other walk clean.
+- **Fix:** the lab's own podman storage (`--root`, folder in Lab Setup), a setgid test in lab-up.sh, a preflight
+  warning for encrypted/network disks. Real runs: storage on eCryptfs → both warnings; `lab-down.sh --all` emptied
+  it; storage in /var/tmp (ext4) still got fuse-overlayfs — podman's cached "overlay-false" in the shared runroot.
+  One runroot per storage → native overlay, no warning.
+- **After the fix:** check_the_checks 1–11 clean; walks 1 (15/15), 2 (16/16), 4 (11/11), 5 (11/11), 7 (11/11),
+  8 (8/8), 9 (10/10), 10 (10/10), 11 (6/6), Module 3's keys all pass. Containers kept (stopped) in /var/tmp.
+
 ### 2026-12-23 — the container lab (rootless podman, Ubuntu 24.04 image; app 2026.12.23.2 before release)
 Run on the development machine (the laptop has no podman yet), storage on a data drive through a `--root` wrapper
 (MISTAKES 2026-12-23). Lab built by the app's own lab-up.sh; fresh save points = `podman commit` images.

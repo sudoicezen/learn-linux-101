@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.23.2"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.23.3"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -1177,7 +1177,7 @@ def write_lab(cfg: dict) -> Path:
     """Write the lab's scripts into its folder, from the settings."""
     d = lab_dir(cfg)
     d.mkdir(parents=True, exist_ok=True)
-    files = ct_lab_files(cfg.get("image", DEFAULT_IMAGE)) if lab_kind(cfg) == "container" else \
+    files = ct_lab_files(cfg.get("image", DEFAULT_IMAGE), str(ct_store(cfg))) if lab_kind(cfg) == "container" else \
         lab_files(cfg["store_kind"], cfg["store"], int(cfg.get("ram", 1536)), cfg.get("image", DEFAULT_IMAGE),
                   str(image_cache(cfg)))
     for name, text in files.items():
@@ -1192,7 +1192,7 @@ def write_lab(cfg: dict) -> Path:
 def preflight(cfg: dict | None = None) -> list[str]:
     """What's missing on this computer for the lab (empty: all good)."""
     if lab_kind(cfg) == "container":
-        return ct_preflight()
+        return ct_preflight(cfg)
     out = []
     missing = [t for t in ("virsh", "virt-install", "qemu-img", "curl", "ssh") if not shutil.which(t)]
     if missing:
@@ -1266,7 +1266,7 @@ def lab_vms(cfg: dict | None = None) -> list[dict]:
 
 def network_state(cfg: dict | None = None) -> str:
     if lab_kind(cfg) == "container":
-        return ct_network_state()
+        return ct_network_state(cfg)
     rc, out = virsh("net-info", NET_NAME, timeout=15)
     if rc != 0:
         return "missing"
@@ -1278,7 +1278,7 @@ VM_ACTIONS = {"start": ("start",), "shutdown": ("shutdown",), "force-off": ("des
 
 def vm_action(vm: str, action: str, cfg: dict | None = None) -> tuple[bool, str]:
     if lab_kind(cfg) == "container":
-        return ct_action(vm, action)
+        return ct_action(vm, action, cfg)
     rc, out = virsh(*VM_ACTIONS[action], dom(vm))
     if action == "start" and rc != 0 and "already active" in out:
         return True, f"{dom(vm)} is already running."
@@ -1324,7 +1324,7 @@ def _zvols(vm: str, cfg: dict) -> list[str]:
 
 def save_points(vm: str, cfg: dict) -> list[str]:
     if lab_kind(cfg) == "container":
-        return ct_save_points(vm)
+        return ct_save_points(vm, cfg)
     if cfg.get("store_kind") == "zvol":
         names = _zfs_names("-t", "snapshot", "-s", "creation", f"{cfg['store']}/{dom(vm)}") or []
         return [x.split("@", 1)[1] for x in names if "@" in x]
@@ -1496,8 +1496,9 @@ def open_screen(vm: str) -> bool:
 # =========================================================================================
 # --- 📦 THE CONTAINER LAB: two rootless podman containers instead of VMs (no KVM, no sudo) ---
 # =========================================================================================
-# Same names, users and addresses as the VMs (the podman network lives in the learner's own network namespace, so
-# 192.168.124.0/24 can't clash with libvirt's), so every module reads the same. What a container can't do — disks,
+# Same names, users and addresses as the VMs (the podman network lives in the learner's own network namespace), so
+# every module reads the same. But podman won't CREATE it while the computer uses the range — the VM lab's libvirt
+# network, found on the test bed 2026-12-23: lab-up.sh says so. What a container can't do — disks,
 # netplan — is marked VM-only in the modules (`labs`, see modules/README.md). Rootless: the containers run as the
 # learner's own user; their capabilities (NET_ADMIN for ufw, NET_RAW for ping, SYS_ADMIN for systemd's sandboxing)
 # reach no further than the learner's own user namespace. Only the lab's own containers are ever touched.
@@ -1510,6 +1511,37 @@ CT_CAPS = "NET_ADMIN,NET_RAW,SYS_ADMIN"
 def lab_kind(cfg: dict | None = None) -> str:
     cfg = cfg if cfg is not None else load_cfg()
     return "container" if cfg.get("kind") == "container" else "vm"
+
+
+STORE_MARK = ".learn-linux-101-storage"           # lab-down.sh --all empties a storage folder only with this in it
+
+
+def ct_store(cfg: dict | None = None) -> Path:
+    """The lab's OWN podman storage (podman --root): never the learner's own images. Default: in the lab folder.
+    Not on an encrypted home (eCryptfs) or a network disk: podman falls back to fuse-overlayfs there, where a
+    folder's setgid bit is ignored (Module 1's shared folder; found on the test bed, 2026-12-23)."""
+    cfg = cfg if cfg is not None else load_cfg()
+    s = (cfg.get("ct_store") or "").strip()
+    return Path(os.path.expanduser(s)) if s else lab_dir(cfg) / "podman"
+
+
+def ct_runroot(cfg: dict | None = None) -> str:
+    """podman's --runroot: its running state, in the user's runtime folder (memory; empty after a reboot). One per
+    storage folder: podman remembers there whether its own overlay works ("overlay-false"), and a runroot shared
+    with an earlier storage on an encrypted home made the next one use fuse-overlayfs too (test bed, 2026-12-23)."""
+    tag = hashlib.sha1(str(ct_store(cfg)).encode()).hexdigest()[:8]
+    return f"{os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'}/ll101-podman-{tag}"
+
+
+def ct_podman_cmd(cfg: dict | None = None) -> list[str]:
+    st = ct_store(cfg)
+    try:                     # a new or empty folder becomes the lab's (as lab-up.sh does), before podman fills it
+        if not st.exists() or not any(st.iterdir()):
+            st.mkdir(parents=True, exist_ok=True)
+            (st / STORE_MARK).touch()
+    except OSError:
+        pass
+    return ["podman", "--root", str(ct_store(cfg) / "root"), "--runroot", ct_runroot(cfg)]
 
 
 def container_images() -> dict[str, dict]:
@@ -1592,7 +1624,7 @@ def container_file(image: str) -> str:
         ""])
 
 
-def ct_lab_files(image: str = DEFAULT_IMAGE) -> dict[str, str]:
+def ct_lab_files(image: str = DEFAULT_IMAGE, store: str = "") -> dict[str, str]:
     """lab-up.sh, lab-down.sh, lab-ssh.sh and Containerfile for the container lab: plain files, no app needed."""
     image = image if image in container_images() else DEFAULT_IMAGE
     q = shlex.quote
@@ -1602,14 +1634,22 @@ def ct_lab_files(image: str = DEFAULT_IMAGE) -> dict[str, str]:
         "".join(f"{ip_of(vm)} {vm}\\n" for vm in VMS)
     common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\nVMS="{" ".join(VMS)}"\n'
               f'ip_of() {{ case "$1" in {ipcase} esac; }}\nport_of() {{ case "$1" in {portcase} esac; }}\n'
-              f"IMG={q(ct_image(image))}\nNETNAME={NET_NAME}\n")
+              f"IMG={q(ct_image(image))}\nNETNAME={NET_NAME}\n"
+              "# the lab's OWN podman storage (not your own images): set in the app's Lab Setup\n"
+              f'LAB_STORE=${{LAB_STORE:-{q(store) if store else '"$PWD/podman"'}}}\n'
+              'LAB_RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ll101-podman-$(printf %s "$LAB_STORE" | sha1sum | cut -c1-8)"\n'
+              'podman() { command podman --root "$LAB_STORE/root" --runroot "$LAB_RUN" "$@"; }\n')
     up = ("#!/usr/bin/env bash\n"
           "# learn-linux-101: build the two practice containers (or start them if they exist). Rootless podman:\n"
           "# no sudo, nothing outside your own user changes.\n"
           "#   ./lab-up.sh                      both\n"
           "#   ./lab-up.sh client               just that one\n"
           "#   LAB_FROM=IMAGE ./lab-up.sh server make it again from IMAGE (going back to a save point does this)\n"
-          ) + common + r'''command -v podman >/dev/null || { echo "Missing: podman. Install: sudo apt install podman"; exit 1; }
+          ) + common + r'''type -P podman >/dev/null || { echo "Missing: podman. Install: sudo apt install podman"; exit 1; }
+if [ -d "$LAB_STORE" ] && [ ! -f "$LAB_STORE/@@MARK@@" ] && [ -n "$(ls -A "$LAB_STORE")" ]; then
+    echo "$LAB_STORE isn't empty and isn't the lab's storage: pick a new or empty folder for it (Lab Setup)."; exit 1
+fi
+mkdir -p "$LAB_STORE"; touch "$LAB_STORE/@@MARK@@"
 podman info >/dev/null 2>&1 || { echo "podman doesn't work for your user yet:"; podman info 2>&1 | tail -n 3; exit 1; }
 ONLY=""
 for a in "$@"; do
@@ -1620,7 +1660,21 @@ if ! podman image exists "$IMG"; then
     echo ">>> Making the lab's image (once: a few minutes — it downloads about 300 MB)"
     podman build --pull=missing -t "$IMG" -f Containerfile . || { echo "Couldn't make the image (see above)."; exit 1; }
 fi
-podman network exists "$NETNAME" || podman network create --subnet @@NET@@.0/24 --gateway @@NET@@.1 "$NETNAME" >/dev/null
+if ! podman network exists "$NETNAME"; then
+    # podman refuses a range the computer already uses — often the VM lab's own libvirt network (same addresses)
+    if ! err=$(podman network create --subnet @@NET@@.0/24 --gateway @@NET@@.1 "$NETNAME" 2>&1 >/dev/null); then
+        echo "$err"
+        case "$err" in *"already used"*)
+            echo
+            echo "Your computer already uses @@NET@@.0/24, the lab's addresses. Usually that's the VM lab's own network"
+            echo "(virsh -c qemu:///system net-list shows ll101). Remove the VM lab first (./lab-down.sh --all in its"
+            echo "folder), or stop its network while you use containers: virsh -c qemu:///system net-destroy ll101"
+            echo "(the VMs then lose their network; net-start ll101 brings it back). If it's your home network,"
+            echo "the container lab can't run here: the lessons use these addresses." ;;
+        esac
+        exit 1
+    fi
+fi
 build_ct() {   # name
     local n=$1 ip port from
     ip=$(ip_of "$n"); port=$(port_of "$n"); from=${LAB_FROM:-$IMG}
@@ -1649,6 +1703,17 @@ for n in ${ONLY:-$VMS}; do
         # module 6 (VM-only) makes disks mounted on /data and /srv/lvweb; later modules use them: plain folders here
         if [ "$(hostname)" = server ] && [ ! -d /data ]; then mkdir -p /data /srv/lvweb; chown lab:lab /data; fi' < id_lab.pub
 done
+# A folder's setgid bit (Module 1's shared folder) must work on the containers' own disk. podman falls back to
+# fuse-overlayfs on an encrypted home or a network disk, and that ignores it.
+if podman container exists ll-server && ! podman exec ll-server bash -c 'd=$(mktemp -d /srv/.sgtest.XXXXXX)
+        chgrp users "$d"; chmod 2777 "$d"; su -s /bin/sh lab -c "touch $d/f"; g=$(stat -c %G "$d/f"); rm -rf "$d"
+        [ "$g" = users ]'; then
+    echo
+    echo "⚠ WARNING: on this storage a folder's setgid bit doesn't work inside the containers, so Module 1's shared"
+    echo "  folder won't behave as the lesson says. The lab's storage is in $LAB_STORE — on an encrypted home or a"
+    echo "  network disk podman has to use fuse-overlayfs. Pick a folder on another disk in Lab Setup (\"Containers'"
+    echo "  storage\"), say /var/tmp/ll101-$(id -un), then ./lab-down.sh --all and ./lab-up.sh again."
+fi
 SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
 for n in ${ONLY:-$VMS}; do
     for _ in $(seq 1 60); do "${SSHL[@]}" -p "$(port_of "$n")" lab@127.0.0.1 true 2>/dev/null && break; sleep 1; done
@@ -1659,7 +1724,7 @@ echo
 echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
 '''
     up = (up.replace("@@NET@@", NET).replace("@@CAPS@@", CT_CAPS).replace("@@HOSTS@@", hosts)
-          .replace("@@PW@@", PASSWORD))
+          .replace("@@PW@@", PASSWORD).replace("@@MARK@@", STORE_MARK))
     down = ("#!/usr/bin/env bash\n"
             "# learn-linux-101: remove the practice containers and their network. Nothing else.\n"
             "#   ./lab-down.sh              both containers, their save points and the lab network (the image stays)\n"
@@ -1668,7 +1733,7 @@ echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for
 for a in "$@"; do
     case "$a" in --all) ALL=1 ;; server|client) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-down.sh [--all] [server] [client]"; exit 1 ;; esac
 done
-command -v podman >/dev/null || { echo "podman isn't installed: there's nothing to remove."; exit 0; }
+type -P podman >/dev/null || { echo "podman isn't installed: there's nothing to remove."; exit 0; }
 for n in ${ONLY:-$VMS}; do
     podman rm -f -t 5 "ll-$n" >/dev/null 2>&1 || true
     for t in $(podman images --format '{{.Repository}}:{{.Tag}}' --filter "reference=@@SAVE@@$n" 2>/dev/null); do
@@ -1679,11 +1744,17 @@ for n in ${ONLY:-$VMS}; do
 done
 if [ -z "$ONLY" ]; then
     podman network rm "$NETNAME" >/dev/null 2>&1 || true
-    [ "$ALL" = 1 ] && { podman rmi "$IMG" >/dev/null 2>&1 || true; }
+    if [ "$ALL" = 1 ]; then              # the lab's own storage: everything in it (only with the lab's mark in it)
+        if [ -f "$LAB_STORE/@@MARK@@" ]; then podman system reset --force >/dev/null 2>&1 || true
+            # only podman's own folder in it (its files belong to the containers' users: podman unshare)
+            podman unshare rm -rf "$LAB_STORE/root" 2>/dev/null || rm -rf "$LAB_STORE/root" 2>/dev/null || true
+            rm -f "$LAB_STORE/@@MARK@@"; rmdir "$LAB_STORE" 2>/dev/null || true
+        else podman rmi "$IMG" >/dev/null 2>&1 || true; fi
+    fi
     rm -f known_hosts
     echo "The containers are gone.$([ "$ALL" = 1 ] || echo ' (The lab image is kept — ./lab-down.sh --all removes it too.)')"
 fi
-'''.replace("@@SAVE@@", f"localhost/{NET_NAME}-save-")
+'''.replace("@@SAVE@@", f"localhost/{NET_NAME}-save-").replace("@@MARK@@", STORE_MARK)
     ssh = ("#!/usr/bin/env bash\n# log in to a practice container:  ./lab-ssh.sh server|client [command]\n"
            'cd "$(dirname "$(readlink -f "$0")")"\n'
            f'port=$(case "${{1:-server}}" in {portcase} *) echo "" ;; esac)\n'
@@ -1691,15 +1762,22 @@ fi
            'shift || true\n'
            'exec ssh -i id_lab -p "$port" -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=accept-new '
            '-o LogLevel=ERROR -t lab@127.0.0.1 "$@"\n')
-    return {"lab-up.sh": up, "lab-down.sh": down, "lab-ssh.sh": ssh, "Containerfile": container_file(image)}
+    pm = ("#!/usr/bin/env bash\n# podman with the lab's own storage:  ./lab-podman.sh ps -a    "
+          "./lab-podman.sh exec -it ll-server bash\n"
+          + common.split("\n", 2)[2].replace('"$PWD/podman"', '"$(dirname "$(readlink -f "$0")")/podman"')
+          + 'podman "$@"\n')
+    return {"lab-up.sh": up, "lab-down.sh": down, "lab-ssh.sh": ssh, "lab-podman.sh": pm,
+            "Containerfile": container_file(image)}
 
 
 # ----- the running containers -----
-def podman(*args: str, timeout: int = 30) -> tuple[int, str]:
+def podman(*args: str, timeout: int = 30, cfg: dict | None = None) -> tuple[int, str]:
+    """podman with the lab's own storage."""
     if not shutil.which("podman"):
         return 127, "podman isn't installed"
     try:
-        r = subprocess.run(["podman", *args], capture_output=True, text=True, timeout=timeout, env=C_LOCALE)
+        r = subprocess.run([*ct_podman_cmd(cfg), *args], capture_output=True, text=True, timeout=timeout,
+                           env={**os.environ, "LC_ALL": "C"})
         return r.returncode, (r.stdout + r.stderr).strip()
     except subprocess.TimeoutExpired:
         return 124, "podman didn't answer in time"
@@ -1715,29 +1793,29 @@ def ct_info(vm: str, cfg: dict | None = None) -> dict:
     """Like vm_info, for a container: {vm, name, exists, state, mem_mb, vcpus, ip, snapshots, disks}."""
     info = {"vm": vm, "name": dom(vm), "exists": False, "state": "not built", "mem_mb": None, "vcpus": None,
             "ip": ip_of(vm), "snapshots": [], "disks": []}
-    rc, out = podman("inspect", "--type", "container", "-f", "{{.State.Status}}", dom(vm), timeout=15)
+    rc, out = podman("inspect", "--type", "container", "-f", "{{.State.Status}}", dom(vm), timeout=15, cfg=cfg)
     if rc != 0:
         return info
     info["exists"] = True
     info["state"] = CT_STATES.get(out.strip(), out.strip() or "?")
-    info["snapshots"] = ct_save_points(vm)
+    info["snapshots"] = ct_save_points(vm, cfg)
     return info
 
 
-def ct_network_state() -> str:
-    return "active" if podman("network", "exists", NET_NAME, timeout=15)[0] == 0 else "missing"
+def ct_network_state(cfg: dict | None = None) -> str:
+    return "active" if podman("network", "exists", NET_NAME, timeout=15, cfg=cfg)[0] == 0 else "missing"
 
 
-def ct_action(vm: str, action: str) -> tuple[bool, str]:
+def ct_action(vm: str, action: str, cfg: dict | None = None) -> tuple[bool, str]:
     args = {"start": ("start",), "shutdown": ("stop", "-t", "20"), "force-off": ("kill",),
             "reboot": ("restart", "-t", "20")}[action]
-    rc, out = podman(*args, dom(vm), timeout=60)
+    rc, out = podman(*args, dom(vm), timeout=60, cfg=cfg)
     return rc == 0, out or "done"
 
 
-def ct_save_points(vm: str) -> list[str]:
+def ct_save_points(vm: str, cfg: dict | None = None) -> list[str]:
     rc, out = podman("images", "--format", "{{.Tag}}", "--sort", "created", "--filter",
-                     f"reference={ct_save_image(vm)}", timeout=15)
+                     f"reference={ct_save_image(vm)}", timeout=15, cfg=cfg)
     return [t for t in reversed(out.split()) if t and t != "<none>"] if rc == 0 else []
 
 
@@ -1746,14 +1824,15 @@ def ct_save_point(vm: str, name: str, cfg: dict, what: str) -> tuple[bool, str]:
     from it, through lab-up.sh (LAB_FROM=…), so it's made exactly as lab-up.sh makes it."""
     img = f"{ct_save_image(vm)}:{name}"
     if what == "create":
-        rc, out = podman("commit", "-q", dom(vm), img, timeout=600)
+        rc, out = podman("commit", "-q", dom(vm), img, timeout=600, cfg=cfg)
         return rc == 0, "saved" if rc == 0 else out
     if what == "delete":
-        rc, out = podman("rmi", img, timeout=120)
+        rc, out = podman("rmi", img, timeout=120, cfg=cfg)
         return rc == 0, out or "done"
     d = lab_dir(cfg)
     try:
-        r = subprocess.run(["bash", str(d / "lab-up.sh"), vm], cwd=d, env={**os.environ, "LAB_FROM": img},
+        r = subprocess.run(["bash", str(d / "lab-up.sh"), vm], cwd=d,
+                           env={**os.environ, "LAB_FROM": img, "LAB_STORE": str(ct_store(cfg))},
                            capture_output=True, text=True, timeout=600)
     except (subprocess.TimeoutExpired, OSError) as e:
         return False, f"lab-up.sh didn't finish: {e}"
@@ -1768,7 +1847,7 @@ CT_RUNNER = ('t=$(mktemp) && cat > "$t" && bash "$t" < /dev/null; r=$?; rm -f "$
 def ct_run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) -> tuple[int, str]:
     """Run a bash script as root in a container. → (exit code, output); 255 = it isn't there or isn't running."""
     try:
-        r = subprocess.run(["podman", "exec", "-i", dom(vm), "bash", "-c", CT_RUNNER], input=fill(script),
+        r = subprocess.run([*ct_podman_cmd(cfg), "exec", "-i", dom(vm), "bash", "-c", CT_RUNNER], input=fill(script),
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return 124, "timed out"
@@ -1780,11 +1859,14 @@ def ct_run_on(vm: str, script: str, cfg: dict | None = None, timeout: int = 60) 
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
-def ct_preflight() -> list[str]:
+FUSE_ONLY_FS = ("ecryptfs", "nfs", "nfs4", "cifs", "smb3", "fuse")
+
+
+def ct_preflight(cfg: dict | None = None) -> list[str]:
     out = []
     if not shutil.which("podman"):
         return ["Missing: podman. Install:  sudo apt install podman"]
-    rc, msg = podman("info", "--format", "{{.Host.Security.Rootless}}", timeout=60)
+    rc, msg = podman("info", "--format", "{{.Host.Security.Rootless}}", timeout=60, cfg=cfg)
     if rc != 0:
         out.append(f"podman doesn't work for your user yet: {msg.splitlines()[-1] if msg else rc}")
     elif msg.strip() != "true":
@@ -1798,6 +1880,17 @@ def ct_preflight() -> list[str]:
         pass
     if not shutil.which("ssh"):
         out.append("Missing: ssh. Install:  sudo apt install openssh-client")
+    store = ct_store(cfg)
+    probe = next((p for p in (store, *store.parents) if p.exists()), Path("/"))
+    try:
+        fs = subprocess.run(["findmnt", "-n", "-o", "FSTYPE", "-T", str(probe)], capture_output=True, text=True,
+                            timeout=10, env={**os.environ, "LC_ALL": "C"}).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        fs = ""
+    if fs.startswith(FUSE_ONLY_FS):
+        out.append(f"The containers' storage ({store}) is on {fs}: podman has to use fuse-overlayfs there, and a "
+                   "folder's setgid bit doesn't work inside the containers (Module 1's shared folder). Pick a folder "
+                   f"on another disk for it, say /var/tmp/ll101-{getpass.getuser()}.")
     return out
 # --- 👀 WATCHING THE LESSON: hints when the learner goes off track (the app and the plain terminal share this) ---
 # Three senses, all hints only: none ticks anything off, blocks anything or changes the VMs' state.
@@ -2468,7 +2561,9 @@ Two kinds of lab:
 - **Two containers** (rootless podman) — no KVM and no sudo; about 1 GB. The same names, users and addresses, so
   the lessons read the same. A container has no disks and no netplan: module 6, the ZFS parts of 9 and 11 and the
   DNS exercise of 7 say "needs the VM lab", aren't checked there, and ⏭ Skip moves on. The containers run as your
-  own user: even their firewall rules (ufw) stay inside them.
+  own user: even their firewall rules (ufw) stay inside them. They keep their own podman storage (not your own
+  images); `lab-podman.sh` in the lab folder is podman with it. Not on an encrypted home or a network disk: podman
+  then uses fuse-overlayfs, where a folder's setgid bit (module 1) doesn't work — pick a folder on another disk.
 
 For the VMs, where they go and what they run:
 
@@ -4070,8 +4165,9 @@ class LearnLinuxApp(App):
         r = self.vm_selected()
         if r and lab_kind(self.cfg) == "container":
             self.result("📺 Screen", False, "A container has no screen. When SSH doesn't let you in (a firewall rule, "
-                        f"sshd stopped), this gets you a root shell inside it anyway:\n\n  podman exec -it {r['name']} "
-                        "bash\n\n(Leave it with exit.)")
+                        f"sshd stopped), this gets you a root shell inside it anyway (lab-podman.sh is podman with the "
+                        f"lab's own storage):\n\n  {lab_dir(self.cfg)}/lab-podman.sh exec -it {r['name']} bash\n\n"
+                        "(Leave it with exit.)")
         elif r and not open_screen(r["vm"]):
             self.result("📺 Screen", False, "virt-viewer isn't installed, or there's no desktop here. Other ways to "
                         f"see its screen:\n\n  virt-manager  (double-click {r['name']})\n  virsh -c qemu:///system "
@@ -4434,7 +4530,8 @@ class LearnLinuxApp(App):
             img = IMAGES.get(c.get("image", DEFAULT_IMAGE), {})
             lines += [f"Lab folder:   {esc(str(lab_dir(c)))}   [dim](the scripts, the Containerfile and the SSH key)[/dim]",
                       "Kind:         two containers (rootless podman) — the disk and netplan exercises need the VMs",
-                      f"System:       {img.get('name', '?')}", ""]
+                      f"System:       {img.get('name', '?')}",
+                      f"Storage:      {esc(str(ct_store(c)))}   [dim](the lab's own podman images — not yours)[/dim]", ""]
         elif not c.get("store"):
             lines += ["Not set up yet. [b]🏗 Set up the lab…[/b] asks where the VMs go and what they run, and writes "
                       "the lab's scripts.", ""]
@@ -4480,6 +4577,9 @@ class LearnLinuxApp(App):
              "options": [(v, k) for k, v in LAB_KINDS.items()]},
             {"kind": "input", "id": "dir", "label": "Lab folder (its scripts and SSH key):",
              "value": str(lab_dir(c))},
+            {"kind": "input", "id": "ct_store", "label": "Containers only — their storage (blank: in the lab folder; "
+                                                     "not on an encrypted home or a network disk):",
+             "value": c.get("ct_store", ""), "placeholder": "/var/tmp/ll101-podman"},
             {"kind": "select", "id": "image", "label": "System in the VMs:", "value": c.get("image", DEFAULT_IMAGE),
              "options": img_opts},
             {"kind": "select", "id": "store", "label": "VMs only — where their disks go (there's no default — pick one):",
@@ -4498,6 +4598,11 @@ class LearnLinuxApp(App):
             if not os.path.expanduser(v["dir"]).startswith("/"):
                 return "The lab folder: a full path, please."
             if v["kind"] == "container":
+                st = os.path.expanduser(v.get("ct_store", "").strip())
+                if st and not st.startswith("/"):
+                    return "The containers' storage: a full path, please (or leave it blank)."
+                if st and Path(st).is_dir() and not (Path(st) / STORE_MARK).exists() and any(Path(st).iterdir()):
+                    return f"{st} isn't empty: pick a new or empty folder for the containers' storage."
                 if v["image"] not in container_images():
                     return (f"{IMAGES[v['image']]['name']} has no container lab — pick " +
                             ", ".join(x["name"] for x in container_images().values()) + ".")
@@ -4530,6 +4635,8 @@ class LearnLinuxApp(App):
                            image=v["image"])
                 if not ct:
                     new.update(store_kind=kind, store=where)
+                else:
+                    new["ct_store"] = os.path.expanduser(v.get("ct_store", "").strip()).rstrip("/")
                 try:                     # the scripts first: the settings are saved only when that worked
                     d = write_lab(new)
                 except OSError as e:
@@ -4555,8 +4662,9 @@ class LearnLinuxApp(App):
             warn = []
             if built and v["kind"] != lab_kind(self.cfg):
                 warn.append(f"Your lab is built as {'containers' if lab_kind(self.cfg) == 'container' else 'VMs'}. "
-                            "New scripts for the other kind can't remove those any more — 🧹 Remove the lab first, "
-                            "then set it up again.")
+                            "New scripts for the other kind can't remove those any more, and both kinds use the same "
+                            "addresses (podman won't make its network while the VMs' is there) — 🧹 Remove the lab "
+                            "first, then set it up again.")
             if free is not None and free < 10 * 1024 ** 3:
                 warn.append(f"Only {human(free)} is free there — the lab wants at least 10 GB.")
             new_dir = os.path.expanduser(v["dir"]).rstrip("/")

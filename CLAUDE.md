@@ -68,8 +68,11 @@ writes, no shell injection, threads only through call_from_thread — and Python
   `vm_only` (module, exercise, check or watcher); `for_lab()` leaves VM-only checks/watchers out, `vm_only_note()`
   turns a VM-only exercise into a note, catch-ups skip VM-only modules and guard lines with
   `systemd-detect-virt -cq`. NEVER let a break fill a disk in a container (/data is on the learner's own disk):
-  test_containers `test_nothing_that_fills_a_disk_runs_in_a_container`. Testing it here: podman ignores storage.conf
-  — use `--root` (a wrapper on PATH), see MISTAKES.
+  test_containers `test_nothing_that_fills_a_disk_runs_in_a_container`. The lab has its OWN podman storage
+  (`ct_store`: `--root`, a runroot per storage; `lab-podman.sh`), never the learner's images; on an encrypted home it
+  must go on another disk (fuse-overlayfs breaks setgid — lab-up.sh tests it). Test bed container lab: settings in
+  `~/ll101-ct/xdg` (XDG_CONFIG_HOME, `. ~/ll101-ct/env.sh`), storage `/var/tmp/ll101-podman`; the VM lab's network
+  must be stopped meanwhile (same addresses).
 - Placeholders in VM user-data are `%%PUBKEY%%` / `%%PW%%` (NOT `@@…@@`: those are replaced in lab-up.sh itself).
 - Modules: `modules/NN-name.toml`, format in `modules/README.md`. `{server_ip}`, `{client_ip}`, `{password}` are
   filled by `fill()`. Checks are bash run as root on a VM (exit 0 = done). Optional `systems`, `requires`, `about`.

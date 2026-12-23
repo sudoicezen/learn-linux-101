@@ -29,8 +29,8 @@ Read this first after a break (yours or Claude's). Update it at the end of every
    opened and mentioned the owner, then closed so a real alert opens its own). And the walk inside the windows (test_app: 132 presses, 77 inside windows, a planted crash in
    the theme picker caught — it first missed the top bar). All clean.
 4. The container lab (owner, 2026-12-23: podman/Docker; DECISIONS 2026-12-23) — built in 2026.12.23.2 with rootless
-   podman: checked and walked here (LAB-RUNS). Next: run it on the laptop once podman is installed there
-   (`sudo apt install podman`, the owner); then the 26.04 and Debian 13 container images; Docker maybe later.
+   podman: checked and walked here and on the laptop (2026.12.23.3: its own storage, setgid on encrypted homes;
+   LAB-RUNS). Next: the 26.04 and Debian 13 container images; Docker maybe later.
 
 ## What to run first
 

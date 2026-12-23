@@ -15,7 +15,7 @@ def bash_ok(script: str) -> bool:
 @pytest.mark.parametrize("image", list(LL.container_images()))
 def test_container_lab_scripts(image):
     files = LL.ct_lab_files(image)
-    assert set(files) == {"lab-up.sh", "lab-down.sh", "lab-ssh.sh", "Containerfile"}
+    assert set(files) == {"lab-up.sh", "lab-down.sh", "lab-ssh.sh", "lab-podman.sh", "Containerfile"}
     for name, text in files.items():
         if name.endswith(".sh"):
             assert bash_ok(text), name
@@ -29,7 +29,12 @@ def test_container_lab_scripts(image):
     # rootless: nothing runs with sudo (the only "sudo" is the install hint)
     assert not re.search(r"(^|[;&|]\s*)sudo\s", "\n".join(l for l in up.splitlines() if "Install:" not in l), re.M)
     down = files["lab-down.sh"]
-    assert 'podman rm -f -t 5 "ll-$n"' in down and "rm -rf" not in down and "prune" not in down
+    assert 'podman rm -f -t 5 "ll-$n"' in down and "prune" not in down
+    # the only rm -rf: podman's own folder inside the lab's storage, and only with the lab's mark there
+    assert {l.split("rm -rf")[1].split()[0] for l in down.splitlines() if "rm -rf" in l} == {'"$LAB_STORE/root"'}
+    for name in ("lab-up.sh", "lab-down.sh", "lab-podman.sh"):     # every podman call uses the lab's own storage
+        assert 'podman() { command podman --root "$LAB_STORE/root" --runroot "$LAB_RUN" "$@"; }' in files[name]
+        assert "command -v podman" not in files[name]              # a function named podman would always "exist"
     assert "-p \"$port\"" in files["lab-ssh.sh"] and "lab@127.0.0.1" in files["lab-ssh.sh"]
 
 
@@ -45,12 +50,20 @@ def test_ubuntu_images_lose_their_uid_1000_user_and_get_the_tools_the_cloud_imag
 
 
 FAKE_PODMAN = r'''#!/bin/bash
+root=none
+while [ "${1:-}" = --root ] || [ "${1:-}" = --runroot ]; do [ "$1" = --root ] && root=$2; shift 2; done
+echo "$root" >> "$LOG.root"
 echo "podman $*" >> "$LOG"
 case "$1 $2" in
     "info "*) echo true; exit 0 ;;
     "image exists") exit 1 ;;
     "network exists") exit 1 ;;
-    "container exists") exit 1 ;;
+    "network create") [ -n "${CLASH:-}" ] && { echo "Error: subnet 192.168.124.0/24 is already used on the host or by another config" >&2; exit 125; }; exit 0 ;;
+    "container exists") [ -n "${EXISTS:-}" ] && exit 0; exit 1 ;;
+    "inspect -f") echo true; exit 0 ;;
+    "exec ll-server") [ -n "${NO_SETGID:-}" ] && exit 1; exit 0 ;;
+    "system reset") exit 0 ;;
+    "unshare rm") shift; exec "$@" ;;
     "exec -i") cat > /dev/null; exit 0 ;;
 esac
 exit 0
@@ -59,6 +72,8 @@ exit 0
 
 def _fake_bin(tmp_path, ssh_rc=0):
     b = tmp_path / "bin"
+    if b.is_dir():
+        return b
     b.mkdir()
     (b / "podman").write_text(FAKE_PODMAN)
     (b / "ssh").write_text(f"#!/bin/bash\necho \"ssh $*\" >> \"$LOG\"\nexit {ssh_rc}\n")
@@ -84,6 +99,120 @@ def test_lab_up_builds_the_image_then_the_two_containers(tmp_path):
         assert f"--ip {LL.ip_of(vm)}" in run and f"-p 127.0.0.1:{port}:22" in run and "--no-hosts" in run
         assert any(c.startswith(f"podman exec -i ll-{vm} bash -c") for c in calls)
     assert (lab / "id_lab").exists() and "The lab is up" in r.stdout
+
+
+def test_lab_up_explains_when_the_computer_already_uses_the_labs_addresses(tmp_path):
+    """podman won't create the network while the VM lab's libvirt network (same range) is up — found on the test bed
+    2026-12-23. lab-up.sh stops there, says why and how to free the range, and starts no container."""
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    for name, text in LL.ct_lab_files("ubuntu-24.04").items():
+        (lab / name).write_text(text)
+    log = tmp_path / "log"
+    env = {**os.environ, "PATH": f"{_fake_bin(tmp_path)}:{os.environ['PATH']}", "LOG": str(log), "CLASH": "1"}
+    r = subprocess.run(["bash", "lab-up.sh"], cwd=lab, env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1
+    assert "already used" in r.stdout and "net-destroy ll101" in r.stdout and "lab-down.sh --all" in r.stdout
+    assert not any(c.startswith("podman run") for c in log.read_text().splitlines())
+
+
+def _lab(tmp_path, store=""):
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    for name, text in LL.ct_lab_files("ubuntu-24.04", store).items():
+        (lab / name).write_text(text)
+    return lab
+
+
+def _env(tmp_path, **kw):
+    return {**os.environ, "PATH": f"{_fake_bin(tmp_path)}:{os.environ['PATH']}", "LOG": str(tmp_path / "log"), **kw}
+
+
+def test_the_lab_uses_its_own_podman_storage_never_the_learners(tmp_path, ll, monkeypatch):
+    """--root on every call, from the scripts and from the app: the learner's own images are never touched, and the
+    storage can live on a disk where setgid works (2026-12-23)."""
+    lab = _lab(tmp_path)
+    r = subprocess.run(["bash", "lab-up.sh"], cwd=lab, env=_env(tmp_path), capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    roots = set((tmp_path / "log.root").read_text().split())
+    assert roots == {str(lab / "podman" / "root")}
+    assert (lab / "podman" / LL.STORE_MARK).exists()
+    (tmp_path / "log.root").unlink()
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("LOG", str(tmp_path / "log"))
+    cfg = {"kind": "container", "dir": str(lab), "ct_store": str(tmp_path / "elsewhere")}
+    LL.run_on("server", "true", cfg, timeout=20)
+    LL.ct_info("server", cfg)
+    LL.save_point("server", "fresh", cfg, "create")
+    assert set((tmp_path / "log.root").read_text().split()) == {str(tmp_path / "elsewhere" / "root")}
+
+
+def test_each_storage_has_its_own_runroot_and_the_scripts_agree_with_the_app(tmp_path):
+    """podman caches "its own overlay doesn't work" in the runroot: one shared by two storages carried an encrypted
+    home's answer over to a storage on ext4 (test bed, 2026-12-23). The scripts and the app must name the same one."""
+    a, b = {"kind": "container", "dir": str(tmp_path), "ct_store": "/var/tmp/x"}, {"kind": "container", "dir": str(tmp_path)}
+    assert LL.ct_runroot(a) != LL.ct_runroot(b)
+    pm = LL.ct_lab_files("ubuntu-24.04", "/var/tmp/x")["lab-podman.sh"]
+    out = subprocess.run(["bash", "-c", pm.replace('podman "$@"\n', "") + 'echo "$LAB_RUN"'], capture_output=True,
+                         text=True, env={**os.environ, "XDG_RUNTIME_DIR": "/run/user/77"}).stdout.strip()
+    old = os.environ.get("XDG_RUNTIME_DIR")
+    os.environ["XDG_RUNTIME_DIR"] = "/run/user/77"
+    try:
+        assert out == LL.ct_runroot(a)
+    finally:
+        if old is None:
+            os.environ.pop("XDG_RUNTIME_DIR")
+        else:
+            os.environ["XDG_RUNTIME_DIR"] = old
+
+
+def test_lab_down_all_empties_only_the_labs_own_storage(tmp_path):
+    """A storage folder the learner picked may hold other things: --all removes podman's folder in it and the mark,
+    nothing else. lab-up.sh refuses a folder that isn't empty and isn't the lab's."""
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / "mine.txt").write_text("keep me")
+    lab = _lab(tmp_path, str(store))
+    r = subprocess.run(["bash", "lab-up.sh"], cwd=lab, env=_env(tmp_path), capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "isn't empty" in r.stdout and not (store / LL.STORE_MARK).exists()
+    (store / "root" / "x").mkdir(parents=True)              # not marked: --all leaves it alone
+    r = subprocess.run(["bash", "lab-down.sh", "--all"], cwd=lab, env=_env(tmp_path), capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0 and (store / "root" / "x").is_dir()
+    assert "podman system reset --force" not in (tmp_path / "log").read_text()
+    (store / LL.STORE_MARK).write_text("")                  # the lab's own (made by lab-up.sh before)
+    r = subprocess.run(["bash", "lab-down.sh", "--all"], cwd=lab, env=_env(tmp_path), capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (store / "mine.txt").read_text() == "keep me" and not (store / "root").exists()
+    assert not (store / LL.STORE_MARK).exists()
+
+
+def test_lab_up_warns_when_setgid_doesnt_work_in_the_containers(tmp_path):
+    """fuse-overlayfs (podman's fallback on an encrypted home) ignores a folder's setgid bit: Module 1's shared
+    folder would go wrong (test bed, 2026-12-23). lab-up.sh tries it and says what to do."""
+    lab = _lab(tmp_path)
+    r = subprocess.run(["bash", "lab-up.sh"], cwd=lab, env=_env(tmp_path, EXISTS="1", NO_SETGID="1"),
+                       capture_output=True, text=True, timeout=60)
+    assert "setgid bit doesn't work" in r.stdout and "Lab Setup" in r.stdout
+    r = subprocess.run(["bash", "lab-up.sh"], cwd=lab, env=_env(tmp_path, EXISTS="1"), capture_output=True,
+                       text=True, timeout=60)
+    assert "setgid" not in r.stdout
+    up = LL.ct_lab_files("ubuntu-24.04")["lab-up.sh"]       # the stand-in can't run it: the test itself, as written
+    assert 'chmod 2777 "$d"' in up and 'g=$(stat -c %G "$d/f")' in up and '[ "$g" = users ]' in up
+
+
+def test_preflight_warns_about_storage_on_an_encrypted_home(tmp_path, ll, monkeypatch):
+    b = _fake_bin(tmp_path)
+    (b / "findmnt").write_text("#!/bin/bash\necho ecryptfs\n")
+    (b / "findmnt").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{b}:{os.environ['PATH']}")
+    monkeypatch.setenv("LOG", str(tmp_path / "log"))
+    cfg = {"kind": "container", "dir": str(tmp_path / "lab")}
+    assert any("fuse-overlayfs" in p and "setgid" in p for p in LL.preflight(cfg))
+    assert (tmp_path / "lab" / "podman" / LL.STORE_MARK).exists()   # the app's first podman call marks it (test bed)
+    (b / "findmnt").write_text("#!/bin/bash\necho ext4\n")
+    assert not any("fuse-overlayfs" in p for p in LL.preflight(cfg))
 
 
 def test_going_back_to_a_save_point_makes_the_container_again_from_it(tmp_path):

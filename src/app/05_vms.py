@@ -111,8 +111,9 @@
         r = self.vm_selected()
         if r and lab_kind(self.cfg) == "container":
             self.result("📺 Screen", False, "A container has no screen. When SSH doesn't let you in (a firewall rule, "
-                        f"sshd stopped), this gets you a root shell inside it anyway:\n\n  podman exec -it {r['name']} "
-                        "bash\n\n(Leave it with exit.)")
+                        f"sshd stopped), this gets you a root shell inside it anyway (lab-podman.sh is podman with the "
+                        f"lab's own storage):\n\n  {lab_dir(self.cfg)}/lab-podman.sh exec -it {r['name']} bash\n\n"
+                        "(Leave it with exit.)")
         elif r and not open_screen(r["vm"]):
             self.result("📺 Screen", False, "virt-viewer isn't installed, or there's no desktop here. Other ways to "
                         f"see its screen:\n\n  virt-manager  (double-click {r['name']})\n  virsh -c qemu:///system "

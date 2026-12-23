@@ -122,7 +122,9 @@ Two kinds of lab:
 - **Two containers** (rootless podman) — no KVM and no sudo; about 1 GB. The same names, users and addresses, so
   the lessons read the same. A container has no disks and no netplan: module 6, the ZFS parts of 9 and 11 and the
   DNS exercise of 7 say "needs the VM lab", aren't checked there, and ⏭ Skip moves on. The containers run as your
-  own user: even their firewall rules (ufw) stay inside them.
+  own user: even their firewall rules (ufw) stay inside them. They keep their own podman storage (not your own
+  images); `lab-podman.sh` in the lab folder is podman with it. Not on an encrypted home or a network disk: podman
+  then uses fuse-overlayfs, where a folder's setgid bit (module 1) doesn't work — pick a folder on another disk.
 
 For the VMs, where they go and what they run:
 

@@ -20,6 +20,14 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
 
 - A rootless network (`podman network create --subnet 192.168.124.0/24`) lives in the user's own network
   namespace: the containers reach each other, the host can't reach them (publish a port: `-p 127.0.0.1:2210:22`).
+- On an eCryptfs home podman uses fuse-overlayfs (`podman info`: GraphStatus "Native Overlay Diff:false",
+  `.has-mount-program` true), and a setgid folder's group is NOT inherited on the container's own disk (/tmp,
+  a tmpfs, is fine). Native overlay on ext4: inherited. [v test bed, podman 4.9.3, Mint 22.3, 2026-12-23]
+- podman caches that choice in the runroot (`$runroot/overlay/overlay-false`), not in the storage: a new `--root`
+  with an old `--runroot` gets the old answer. [v test bed, 2026-12-23]
+- But `network create` checks the HOST's routes first, rootless too: "subnet 192.168.124.0/24 is already used on
+  the host or by another config" while libvirt's ll101 network is up [v test bed, podman 4.9.3, 2026-12-23]. No flag
+  skips it.
 - `--systemd=always` with `/sbin/init`: systemd runs as PID 1 ("running" once the image is right).
 - The official ubuntu image is "minimized" (`man` says so; `unminimize` puts the pages back) and has
   /usr/sbin/policy-rc.d, which stops packages from starting services (nginx installed but "inactive").

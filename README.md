@@ -119,6 +119,20 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.23.3
+- **The container lab keeps its own podman storage** (in the lab folder, or a folder you pick in 🏗 Lab Setup), apart
+  from your own podman images: the lab never touches them, and 🧹 Remove (`./lab-down.sh --all`) empties only the
+  lab's own storage. `lab-podman.sh` in the lab folder is podman with that storage (`./lab-podman.sh ps -a`).
+- **Encrypted home folders:** there podman has to use fuse-overlayfs, which ignores a folder's setgid bit — Module 1's
+  shared folder went wrong (found on the test bed). Lab Setup warns when the storage is on an encrypted home or a
+  network disk, and lab-up.sh tries setgid in the containers and says what to do. Fix: storage on another disk
+  (say `/var/tmp/ll101-podman`).
+- **lab-up.sh explains** when your computer already uses the lab's addresses (192.168.124.x) — usually the VM lab's
+  own network: one kind of lab at a time.
+- If you built the container lab with 2026.12.23.2, its containers are in your own podman storage: remove them once
+  with `podman rm -f ll-server ll-client; podman network rm ll101`, then build again.
+- Checked and walked on the test bed in containers (encrypted home, storage on the system disk).
+
 ### 2026.12.23.2
 - **A second kind of lab: two containers** (rootless podman) instead of two VMs — for computers without KVM or
   with little memory. No sudo, about 1 GB, built in a minute or two. 🏗 Lab Setup asks which kind. The containers

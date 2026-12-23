@@ -57,7 +57,7 @@ def lab_vms(cfg: dict | None = None) -> list[dict]:
 
 def network_state(cfg: dict | None = None) -> str:
     if lab_kind(cfg) == "container":
-        return ct_network_state()
+        return ct_network_state(cfg)
     rc, out = virsh("net-info", NET_NAME, timeout=15)
     if rc != 0:
         return "missing"
@@ -69,7 +69,7 @@ VM_ACTIONS = {"start": ("start",), "shutdown": ("shutdown",), "force-off": ("des
 
 def vm_action(vm: str, action: str, cfg: dict | None = None) -> tuple[bool, str]:
     if lab_kind(cfg) == "container":
-        return ct_action(vm, action)
+        return ct_action(vm, action, cfg)
     rc, out = virsh(*VM_ACTIONS[action], dom(vm))
     if action == "start" and rc != 0 and "already active" in out:
         return True, f"{dom(vm)} is already running."
@@ -115,7 +115,7 @@ def _zvols(vm: str, cfg: dict) -> list[str]:
 
 def save_points(vm: str, cfg: dict) -> list[str]:
     if lab_kind(cfg) == "container":
-        return ct_save_points(vm)
+        return ct_save_points(vm, cfg)
     if cfg.get("store_kind") == "zvol":
         names = _zfs_names("-t", "snapshot", "-s", "creation", f"{cfg['store']}/{dom(vm)}") or []
         return [x.split("@", 1)[1] for x in names if "@" in x]

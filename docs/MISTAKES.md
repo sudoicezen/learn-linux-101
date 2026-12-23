@@ -105,6 +105,16 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
   then the install and the step again, indented (walked on that family only — test_modules
   `test_the_walk_types_a_familys_note_only_on_that_family`).
 
+- **"Can't clash" from a machine where the other thing wasn't there.** The container lab's notes said podman's
+  network couldn't clash with libvirt's — tested only where no VM lab existed. On the test bed, with the VM lab's
+  network up, `podman network create` refused the range (2026-12-23). Test a "these two can live side by side"
+  claim with both present; until then write "unverified".
+- **A cache that outlives the thing it describes.** podman caches "its own overlay doesn't work" in the RUNROOT
+  (`overlay/overlay-false`). One runroot for every storage folder carried an encrypted home's answer to a new
+  storage on ext4: fuse-overlayfs again, setgid broken again (test bed, 2026-12-23). One runroot per storage. When
+  a fix "doesn't work", look for state left by the run before it.
+- **A setting the app's own first call breaks.** lab-up.sh refused the storage folder as "not empty": the app's
+  preflight (`podman info`) had made it first. Whoever touches it first marks it (`ct_podman_cmd`).
 - **Trusting a tool's settings file to move its data.** Rootless podman keeps its first storage folder in its own
   database: `CONTAINERS_STORAGE_CONF` (and a storage.conf under another XDG_CONFIG_HOME) were IGNORED, and a test
   build landed in the owner's own podman storage on a nearly full disk (2026-12-23; removed again, only what the

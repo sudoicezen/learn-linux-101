@@ -12,7 +12,9 @@ The fourth change of the same behaviour goes to the owner, with both outcomes an
   DynamicUser in Module 4, resolved) they can't touch the host's firewall, disks or other users. nspawn needs root
   to run; Docker's group is root-equivalent and systemd in Docker needs more privilege — Docker maybe later.
 - **Same addresses as the VMs** (192.168.124.10/.20, on a podman network that lives in the user's own network
-  namespace, so it can't clash with libvirt's): every module's text and checks stay as they are.
+  namespace): every module's text and checks stay as they are. Corrected 2026-12-23: podman refuses
+  to create it while the computer uses the range (the VM lab's libvirt network, a home network) — lab-up.sh explains;
+  one lab kind at a time.
 - **Like the VMs:** systemd as PID 1, sshd, the lab user with password-free sudo, a plain /etc/hosts (--no-hosts,
   or sed -i can't replace podman's mounted one), manual pages back (the base image is "minimized"), services start
   when installed (the image's policy-rc.d removed). Login: ./lab-ssh.sh over a port published on 127.0.0.1 only.
@@ -22,6 +24,12 @@ The fourth change of the same behaviour goes to the owner, with both outcomes an
   their checks, and catch-ups skip them.
 - **Prototype measured (2026-12-23, this machine):** check_the_checks clean on Modules 1–5 in containers; Module
   7 needed the plain hosts file; 8–11 to measure once built.
+- **Its own podman storage (2026-12-23, after the test bed):** every podman call has `--root` (the lab folder, or a
+  folder picked in Lab Setup) and a runroot per storage. Why: on an encrypted home podman's storage needs
+  fuse-overlayfs, which breaks setgid (Module 1); the lab's storage can then go on another disk without touching
+  the learner's own podman setup, and Remove can empty it without going near the learner's images. Guarded: a
+  folder is the lab's only when it was new or empty (a mark file); `--all` removes only `root/` inside it.
+  lab-up.sh tests setgid itself (the behaviour, not the filesystem name) and warns — don't block.
 - **Feature freeze:** an exception — the owner asked for it, and it lets more people do the modules.
 
 ## 2026-12-23 — Rocky/Alma: mentions in the lessons, a real path later (owner's call)

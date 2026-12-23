@@ -36,6 +36,17 @@ Ubuntu 26.04.1 (2026-12-22): check_the_checks clean for 1–11 and every module 
 
 ## Runs
 
+### 2026-12-23 (evening) — container lab with Debian 13 and Ubuntu 26.04, test bed (app 2026.12.23.4 before release)
+Storage /var/tmp/ll101-podman (native overlay). VM lab shut down and its network stopped meanwhile, back after.
+- **Debian 13:** check_the_checks 1–11 clean, but Module 10's walk failed "client opens http://shop.lab"… then
+  passed: the learner's `curl http://shop.lab` (as lab) couldn't resolve, the check (root) could. /etc/hosts was
+  0700 — Debian's image has none; podman build leaves an empty 0700 one. lab-up.sh chmods it 644 (test_containers).
+  Rebuilt: check_the_checks clean; walks 1 (15/15), 2 (16/16), 4 (11/11), 5 (11/11), 7 (11/11), 8 (8/8), 9 (10/10),
+  10 (10/10), 11 (6/6), Module 3's keys pass; no "Could not resolve" left in any transcript.
+- **Ubuntu 26.04 (sudo-rs 0.2.13):** check_the_checks clean; walks all pass, same counts; Module 3's keys pass.
+  One walk warning (Module 4: no prompt in time after Ctrl+C in `sudo journalctl -f`): timed by hand, the prompt
+  comes back in 0.5 s — the tool's timing, not the lesson.
+
 ### 2026-12-23 (afternoon) — the container lab on the test bed (app 2026.12.23.3 before release)
 podman 4.9.3 installed on the laptop by the owner. Its home is eCryptfs. Container lab with its own settings
 (`~/ll101-ct`, XDG_CONFIG_HOME) beside the VM lab.

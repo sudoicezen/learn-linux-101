@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.23.3"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.23.4"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -1696,6 +1696,7 @@ for n in ${ONLY:-$VMS}; do build_ct "$n"; done
 for n in ${ONLY:-$VMS}; do
     podman exec -i "ll-$n" bash -c 'set -e
         grep -q " server$" /etc/hosts 2>/dev/null || printf "@@HOSTS@@" > /etc/hosts
+        chmod 644 /etc/hosts     # podman build leaves an empty 700 one where the image has none (Debian): lab must read it
         install -d -m 700 -o lab -g lab /home/lab/.ssh
         k=$(cat); grep -qxF "$k" /home/lab/.ssh/authorized_keys 2>/dev/null || echo "$k" >> /home/lab/.ssh/authorized_keys
         chown lab:lab /home/lab/.ssh/authorized_keys; chmod 600 /home/lab/.ssh/authorized_keys

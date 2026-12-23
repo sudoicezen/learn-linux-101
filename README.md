@@ -119,6 +119,13 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.23.4
+- **Container lab with Debian 13:** `/etc/hosts` was readable only by root (Debian's image has none, and podman's
+  build leaves an empty one, mode 700), so the learner couldn't look up `server`, `client` or `shop.lab` — though
+  every check (run as root) passed. lab-up.sh now makes it readable. If you built a Debian container lab, run
+  `./lab-down.sh` and `./lab-up.sh` once.
+- The container lab is now checked and walked with all three systems: Ubuntu 24.04, Ubuntu 26.04 and Debian 13.
+
 ### 2026.12.23.3
 - **The container lab keeps its own podman storage** (in the lab folder, or a folder you pick in 🏗 Lab Setup), apart
   from your own podman images: the lab never touches them, and 🧹 Remove (`./lab-down.sh --all`) empties only the

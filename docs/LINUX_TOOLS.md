@@ -25,6 +25,9 @@ Machines: **dev** = the development machine (Ubuntu 24.04 base, itself a VM); **
   a tmpfs, is fine). Native overlay on ext4: inherited. [v test bed, podman 4.9.3, Mint 22.3, 2026-12-23]
 - podman caches that choice in the runroot (`$runroot/overlay/overlay-false`), not in the storage: a new `--root`
   with an old `--runroot` gets the old answer. [v test bed, 2026-12-23]
+- Debian's official image has no /etc/hosts. `podman build` (buildah) leaves an empty one in the image, mode
+  0700 (it mounts its own there during RUN); with `--no-hosts` the container keeps it: only root can look names
+  up. Ubuntu's image ships an empty 0644 one. lab-up.sh chmods it. [v test bed, podman 4.9.3, 2026-12-23]
 - But `network create` checks the HOST's routes first, rootless too: "subnet 192.168.124.0/24 is already used on
   the host or by another config" while libvirt's ll101 network is up [v test bed, podman 4.9.3, 2026-12-23]. No flag
   skips it.

@@ -25,6 +25,9 @@ def test_container_lab_scripts(image):
     assert "policy-rc.d" in cf and "90-cloud-init-users" in cf and "50-cloud-init.conf" in cf
     assert "--systemd=always" in up and "--no-hosts" in up and f"--cap-add {LL.CT_CAPS}" in up
     assert '-p "127.0.0.1:$port:22"' in up                         # ssh only from this computer
+    # Debian's image has no /etc/hosts; podman build leaves an empty one, mode 700: only root could look names up
+    # (the checks, as root, passed; the learner's curl shop.lab failed — test bed, 2026-12-23)
+    assert "chmod 644 /etc/hosts" in up
     assert f"--subnet {LL.NET}.0/24" in up and LL.PASSWORD in up
     # rootless: nothing runs with sudo (the only "sudo" is the install hint)
     assert not re.search(r"(^|[;&|]\s*)sudo\s", "\n".join(l for l in up.splitlines() if "Install:" not in l), re.M)

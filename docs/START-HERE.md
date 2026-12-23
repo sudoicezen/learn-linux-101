@@ -30,7 +30,7 @@ Read this first after a break (yours or Claude's). Update it at the end of every
    the theme picker caught — it first missed the top bar). All clean.
 4. The container lab (owner, 2026-12-23: podman/Docker; DECISIONS 2026-12-23) — built in 2026.12.23.2 with rootless
    podman: checked and walked here and on the laptop (2026.12.23.3: its own storage, setgid on encrypted homes;
-   LAB-RUNS). Next: the 26.04 and Debian 13 container images; Docker maybe later.
+   LAB-RUNS); 2026-12-23 evening: the 26.04 and Debian 13 images too (Debian's /etc/hosts fix). Docker maybe later.
 
 ## What to run first
 

@@ -109,6 +109,10 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
   network couldn't clash with libvirt's — tested only where no VM lab existed. On the test bed, with the VM lab's
   network up, `podman network create` refused the range (2026-12-23). Test a "these two can live side by side"
   claim with both present; until then write "unverified".
+- **Checks run as root can't see what only the learner can't do.** In the Debian containers /etc/hosts was mode
+  700: every check (root) passed, the learner's `curl http://shop.lab` (as lab) said "Could not resolve host"
+  (2026-12-23). Only the walk, which types as lab, found it. Read a walk's output for errors even when its checks
+  pass; when a new system or lab kind arrives, walk it, don't only check it.
 - **A cache that outlives the thing it describes.** podman caches "its own overlay doesn't work" in the RUNROOT
   (`overlay/overlay-false`). One runroot for every storage folder carried an encrypted home's answer to a new
   storage on ext4: fuse-overlayfs again, setgid broken again (test bed, 2026-12-23). One runroot per storage. When

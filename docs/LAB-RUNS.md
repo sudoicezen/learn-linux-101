@@ -30,11 +30,27 @@ here. Plain facts, numbers counted from the logs.
 | 9 Scripting & backups | ✅ clean 2026-12-21, 21 watchers; walked |  |
 | 10 Web server | ✅ clean 2026-12-21, 17 watchers; walked | one run: the catch-up's requests raced nginx's reload (went to the old site); now waits for the shop's log |
 | 11 Capstone | ✅ clean 2026-12-21, 7 watchers; walked |  |
+| 12 Red Hat family (bonus) | ✅ clean 2026-12-24, 6 watchers; walked (Rocky VM 19/19, containers 16/16) | on the rocky machine; SELinux is VM-only |
 
 
 Ubuntu 26.04.1 (2026-12-22): check_the_checks clean for 1–11 and every module walked (Module 3 with its keys).
 
 ## Runs
+
+### 2026-12-24 (night) — Module 12 and the rocky machine (app 2026.12.23.6 before release)
+- **Rocky VM on the test bed** (`./lab-up.sh rocky`, Rocky 9.9 GenericCloud, 28 s): first second run hung 25 min —
+  `cloud-init status` as lab fails on Rocky once it's been up a while; lab-up.sh asks with `sudo -n` now. The old
+  client had no `rocky` in /etc/hosts: lab-up.sh adds it to server and client.
+- **check_the_checks 12 (VMs):** 1st run 38 findings — the tool's own runner never ran rocky's catch-up (fixed,
+  test). 2nd: 8 — the client's `fresh` save point predated rocky, so going back lost its hosts line: catch-up for the
+  client + a VM-only watcher, and the test bed's server/client `fresh` renewed with the line (as a new lab has
+  it). 3rd: clean.
+- **Walk 12 (VMs):** 19/19, text matched; fixed: no "BAD PASSWORD" appears, the first dnf downloads lists, EPEL's
+  CRB hint, htop needs keys of its own in the walk. Walked again: 19/19, no warnings.
+- **Container lab here** (own storage on the second disk): the Rocky image needed `--allowerasing` (curl-minimal),
+  /etc/shadow 0400 (unix_chkpwd refused every SSH login at 0000) and no pam_systemd (every login shares audit
+  session 1: logins collided and `su -l` hung — the first container walk lost its terminal at once).
+  check_the_checks 12 clean; walk 16/16, SELinux a 📦 note.
 
 ### 2026-12-23 (night) — checks as lab, the walk's error flag (Ubuntu 24.04 VMs, app 2026.12.23.5 before release)
 - 17 checks/watchers that look up a lab name now run as lab (runuser). check_the_checks 1, 2, 4, 7, 10, 11: clean.

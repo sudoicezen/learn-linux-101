@@ -233,7 +233,7 @@ def test_every_module_watch_is_well_formed():
                 where = (m["id"], e["id"], w.get("says", "")[:40])
                 assert w.get("says") and bool(w.get("run")) != bool(w.get("typed")), where
                 assert w.get("example"), (where, "every watcher needs an example of its mistake")
-                assert w.get("vm", "server") in LL.VMS, where
+                assert w.get("vm", "server") in LL.module_vms(m), where
                 if w.get("typed"):
                     user = (w.get("user") or "lab").split("|")[0]
                     hit = LL.typed_hints(entry(w["example"], 1, user), w.get("vm", "server"), {"watch": [w]})
@@ -312,3 +312,15 @@ def test_not_answering_says_whether_the_vms_are_off_or_locked_out(monkeypatch, s
     assert LL.not_answering({"unreachable": "Locked out?"}, "Start: X") == want
     if states and set(states.values()) == {"running"}:
         assert "give it a minute" in LL.not_answering({}, "Start: X")
+
+
+def test_not_answering_says_how_to_build_module_12s_machine(monkeypatch):
+    """rocky is built only when the learner asks: an exercise on it says how (lab-up.sh rocky, in the lab's folder)
+    when it isn't built or is off — not "start the VMs", which never builds it."""
+    info = {"exists": False, "state": "not built"}
+    monkeypatch.setattr(LL, "vm_info", lambda vm, cfg=None: dict(info, vm=vm))
+    msg = LL.not_answering({"where": "rocky"}, "Start: X")
+    assert "isn't built yet" in msg and "./lab-up.sh rocky" in msg and "Start: X" not in msg
+    info.update(exists=True, state="shut off")
+    assert "isn't running" in LL.not_answering({"where": "rocky, then client"}, "Start: X")
+    assert LL.extra_machine({"where": "server, then client"}) == ""

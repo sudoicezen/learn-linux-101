@@ -1,0 +1,755 @@
+# learn-linux-101 — Module 12 (bonus). The format is explained in modules/README.md.
+id = "12-red-hat-family"
+number = 12
+title = "Bonus: the Red Hat family — Rocky Linux, dnf, firewalld and SELinux"
+time = "1–2 hours"
+systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]
+requires = "2026.12.23.6"
+machines = ["rocky"]
+about = "A third machine running Rocky Linux: dnf and rpm, undoing an install, EPEL, the wheel group, nginx the Red Hat way, firewalld's zones and permanent rules, and an SELinux 403."
+intro = '''
+Everything so far ran on Ubuntu (or Debian). Many companies run the other big family instead: Red Hat Enterprise
+Linux and the systems rebuilt from it — Rocky Linux, AlmaLinux, CentOS Stream — with Fedora as its testing ground.
+The ideas you learned are the same there: users, permissions, services, logs, the shell. The tools around them
+differ, and the lessons have pointed that out in their "On Rocky/Alma" notes. Now you'll try it for real.
+
+This module has a machine of its own: rocky, a Rocky Linux 9 server at {rocky_ip}, built only now. On it you'll
+install software with dnf, undo an install, add an extra package source, give a user sudo the Red Hat way, run
+nginx, and meet two things Ubuntu doesn't have by default: firewalld and SELinux.
+
+Ubuntu → Rocky, the short version:
+
+    apt install / remove / search     →  dnf install / remove / search
+    dpkg -L, dpkg -S                  →  rpm -ql, rpm -qf
+    the sudo group                    →  the wheel group
+    ufw                               →  firewalld (firewall-cmd)
+    AppArmor                          →  SELinux
+    nginx: sites-available, www-data  →  nginx: conf.d, user nginx
+
+Every password in this lab is: {password}
+'''
+summary = '''
+You've used a Red Hat system: dnf and rpm, dnf history to undo, EPEL, the wheel group, nginx's layout there,
+firewalld's zones and its runtime vs permanent rules — and you've read an SELinux denial and fixed it with
+restorecon instead of switching SELinux off. The same skills carry over to RHEL, AlmaLinux, CentOS Stream and
+Fedora.
+'''
+
+[[exercise]]
+id = "meet-rocky"
+title = "A third machine: Rocky Linux"
+where = "your computer, then rocky"
+intro = '''
+The rocky machine isn't part of the lab until you build it. lab-up.sh — the script that built server and client —
+builds it from Rocky Linux's own system image. That's done on YOUR computer, not on a lab machine: open a terminal
+there (not one logged in to server or client).
+
+Then you'll log in and ask the system what it is. Every Linux has /etc/os-release, a small text file with its
+name and version — handy whenever you land on a machine you don't know.
+'''
+steps = '''
+── On: your computer · in a terminal of its own ─────────────────────────────
+
+  1. Go to the lab's folder:
+
+        cd {lab_dir}
+
+  2. Build the rocky machine (the first time it downloads Rocky's image, about 600 MB; then a minute):
+
+        ./lab-up.sh rocky
+
+     → it ends with "The lab is up". lab-up.sh also puts the name rocky in the server's and client's /etc/hosts.
+
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  3. Log in: in the app, the lesson's 🖥 Rocky terminal button; or, in the lab's folder:
+
+        ./lab-ssh.sh rocky
+
+     → the prompt looks a little different: [lab@rocky ~]$ — Rocky puts it in brackets.
+
+  4. Which system is this?
+
+        cat /etc/os-release
+
+  5. Red Hat systems have one more file, with just the name and version:
+
+        cat /etc/redhat-release
+
+  6. Save the PRETTY_NAME line in a file in your home (grep finds the line, > saves it — module 2):
+
+        grep PRETTY_NAME /etc/os-release > ~/os-name.txt
+'''
+hint = "On your own computer: cd into the lab's folder, ./lab-up.sh rocky. Then on rocky: grep PRETTY_NAME /etc/os-release > ~/os-name.txt"
+solution = '''
+# on your own computer, in the lab's folder
+./lab-up.sh rocky
+# rocky
+grep PRETTY_NAME /etc/os-release > ~/os-name.txt
+'''
+done = "/etc/os-release says which system a machine runs — on every Linux. Red Hat systems add /etc/redhat-release."
+[[exercise.check]]
+vm = "rocky"
+run = "grep -q 'Rocky Linux' /home/lab/os-name.txt"
+says = "~/os-name.txt on rocky names Rocky Linux"
+hint = "On rocky, in your home: grep PRETTY_NAME /etc/os-release > ~/os-name.txt"
+
+[[exercise]]
+id = "dnf"
+title = "dnf and rpm: installing software"
+where = "rocky"
+intro = '''
+Red Hat systems package software as RPM files, as Debian and Ubuntu use .deb files. dnf is to rpm what apt is to
+dpkg (module 4): dnf finds packages in the package sources, works out what else they need, and installs it all;
+rpm looks after single packages and the files they put on the disk.
+
+Two differences you'll notice at once: dnf refreshes its package lists by itself when they're old (there's no
+"dnf update" step before installing), and it asks "Is this ok [y/N]:" — the capital N means that just pressing
+Enter says no. Type y.
+
+Rocky's cloud image comes with the small vim (vim-minimal, the command vi). The full vim from module 3 is the
+package vim-enhanced.
+'''
+steps = '''
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  1. Search for a package (as apt search). The first dnf command of the day downloads the package lists first —
+     a few lines like "Rocky Linux 9 - BaseOS  14 MB/s", then the results:
+
+        dnf search tree
+
+  2. What it is — "Repository" says where it would come from (as apt show):
+
+        dnf info tree
+
+  3. Install it — answer y:
+
+        sudo dnf install tree
+
+  4. Is it installed? (as dpkg -l tree)
+
+        rpm -q tree
+
+  5. Which files did it put on the disk? (as dpkg -L tree)
+
+        rpm -ql tree
+
+  6. And the other way round: which package does a file belong to? (as dpkg -S)
+
+        rpm -qf /usr/bin/tree
+
+  7. Now the full vim of module 3:
+
+        sudo dnf install vim-enhanced
+
+     → after this, vim works as you know it.
+'''
+hint = "sudo dnf install tree, then sudo dnf install vim-enhanced — answer y (Enter alone means no)."
+solution = '''
+sudo dnf install -y tree vim-enhanced
+rpm -q tree vim-enhanced
+'''
+done = "dnf installs and removes (as apt), rpm asks about packages and their files (as dpkg). Enter alone at [y/N] means no."
+[[exercise.check]]
+vm = "rocky"
+run = "rpm -q tree"
+says = "tree is installed"
+hint = "sudo dnf install tree — and type y at Is this ok [y/N]: (Enter alone means no)"
+[[exercise.check]]
+vm = "rocky"
+run = "rpm -q vim-enhanced"
+says = "vim-enhanced (the full vim) is installed"
+hint = "sudo dnf install vim-enhanced"
+[[exercise.watch]]
+vm = "rocky"
+typed = '^(sudo\s+)?(apt|apt-get)\b'
+says = "Rocky has no apt: its package tool is dnf. sudo dnf install … does the same job."
+example = "sudo apt install tree"
+
+[[exercise]]
+id = "undo"
+title = "Undo an install with dnf history"
+where = "rocky"
+intro = '''
+dnf writes down every change it makes: what was installed or removed, when, and with which command. That list is
+dnf history — and dnf can UNDO any line of it, putting the packages back the way they were. apt has nothing
+quite like it.
+
+You'll install wget (a downloader, like curl), look at the history, and undo that install.
+'''
+steps = '''
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  1. Install wget — answer y:
+
+        sudo dnf install wget
+
+  2. The history: newest first, one line per change, each with an ID:
+
+        dnf history
+
+     → the top line is your wget install; below it tree and vim-enhanced from the last exercise.
+
+  3. Undo the last change — dnf shows what it will remove; answer y:
+
+        sudo dnf history undo last
+
+  4. wget is gone again:
+
+        rpm -q wget
+
+     → package wget is not installed
+
+  5. And the undo has a line of its own in the history:
+
+        dnf history
+
+     (Any line can be undone, not only the last: sudo dnf history undo ID, with the ID from the list.)
+'''
+hint = "sudo dnf install wget, then sudo dnf history undo last."
+solution = '''
+sudo dnf install -y wget
+sudo dnf history undo -y last
+'''
+done = "dnf history lists every change dnf made; dnf history undo puts one back."
+[[exercise.check]]
+vm = "rocky"
+run = "dnf history list 2>/dev/null | grep -q 'history undo'"
+says = "dnf history shows an undo"
+hint = "First sudo dnf install wget, then sudo dnf history undo last (answer y both times)."
+[[exercise.check]]
+vm = "rocky"
+run = "! rpm -q wget >/dev/null"
+says = "wget isn't installed any more"
+
+[[exercise]]
+id = "epel"
+title = "EPEL: an extra package source"
+where = "rocky"
+intro = '''
+Rocky's own package sources hold what Red Hat supports. Many everyday tools aren't in them: htop, shellcheck, restic
+(module 9). They're in EPEL, Extra Packages for Enterprise Linux, made by the Fedora project. On Ubuntu they're
+simply in its "universe" section; on Rocky you switch EPEL on first.
+
+Switching it on is just installing one package, epel-release: it adds EPEL's settings and its signing key (module 4:
+dnf checks every package's signature). The first time dnf installs something from EPEL, it asks whether to trust
+that key — it shows the key's name and fingerprint, and you answer y.
+'''
+steps = '''
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  1. The package sources dnf uses now:
+
+        dnf repolist
+
+     → appstream, baseos, extras.
+
+  2. Switch on EPEL — answer y:
+
+        sudo dnf install epel-release
+
+     → near the end it suggests "/usr/bin/crb enable" (another source, CodeReady Builder, that some EPEL
+       packages need). htop doesn't: leave it.
+
+  3. Now there's more:
+
+        dnf repolist
+
+     → epel is in the list (and epel-cisco-openh264, a video codec — you can ignore it).
+
+  4. Install htop, a friendlier top (module 8) from EPEL. dnf asks twice: y to install, then y to import EPEL's key
+     ("Fedora (epel9)"):
+
+        sudo dnf install htop
+
+  5. Where did it come from? "From repo" says:
+
+        dnf info --installed htop
+
+     → From repo    : epel
+
+  6. Try it — q leaves:
+
+        htop
+'''
+hint = "sudo dnf install epel-release, then sudo dnf install htop — y to install, y to the key."
+solution = '''
+sudo dnf install -y epel-release
+sudo dnf install -y htop
+'''
+done = "EPEL holds the extra tools Red Hat doesn't ship; installing epel-release switches it on."
+[[exercise.check]]
+vm = "rocky"
+run = "rpm -q epel-release"
+says = "EPEL is switched on (epel-release is installed)"
+hint = "sudo dnf install epel-release"
+[[exercise.check]]
+vm = "rocky"
+run = "dnf info --installed htop 2>/dev/null | grep -Eq 'From repo *: epel'"
+says = "htop is installed, from EPEL"
+hint = "sudo dnf install htop — and y when dnf asks to import the key"
+
+[[exercise]]
+id = "wheel"
+title = "Users and sudo: the wheel group"
+where = "rocky"
+intro = '''
+Users, passwords and groups work exactly as in module 1. One name differs: on Ubuntu, members of the group sudo
+may use sudo; on Red Hat systems that group is called wheel. The rule is in /etc/sudoers, the line starting
+%wheel.
+
+One more difference: useradd on Rocky makes the home folder by itself. (On Ubuntu, useradd needs -m for that, which
+is why the lessons used adduser there.)
+'''
+steps = '''
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  1. The rule that gives wheel its powers:
+
+        sudo grep wheel /etc/sudoers
+
+     → %wheel  ALL=(ALL)  ALL — members may run anything, after typing their own password. (The line starting
+       with # is a switched-off example: # makes a line a comment.)
+
+  2. A new user, maria:
+
+        sudo useradd maria
+
+  3. Her password — type {password} twice (nothing shows while you type):
+
+        sudo passwd maria
+
+     → passwd: all authentication tokens updated successfully.
+
+  4. Into wheel — -aG ADDS a group (module 1: without -a she'd lose her other groups):
+
+        sudo usermod -aG wheel maria
+
+  5. Check:
+
+        id maria
+
+     → groups=…(maria),10(wheel)
+
+  6. What may she do with sudo? (First come sudo's general settings, "Defaults".)
+
+        sudo -l -U maria
+
+     → at the end: User maria may run the following commands on rocky: (ALL) ALL
+'''
+hint = "sudo useradd maria, sudo passwd maria, sudo usermod -aG wheel maria."
+solution = '''
+sudo useradd maria
+echo 'maria:{password}' | sudo chpasswd
+sudo usermod -aG wheel maria
+'''
+done = "On Red Hat systems the sudo group is wheel."
+[[exercise.check]]
+vm = "rocky"
+run = "id -nG maria 2>/dev/null | tr ' ' '\\n' | grep -qx wheel"
+says = "maria is in the wheel group"
+hint = "sudo usermod -aG wheel maria (after sudo useradd maria)"
+[[exercise.check]]
+vm = "rocky"
+run = "passwd -S maria 2>/dev/null | grep -q 'Password set'"
+says = "maria has a password"
+hint = "sudo passwd maria — type the password twice"
+[[exercise.watch]]
+vm = "rocky"
+run = "id -nG maria 2>/dev/null | tr ' ' '\\n' | grep -qx sudo"
+says = "maria is in a group called sudo — on Rocky that's not the one sudo listens to. Take her out (sudo gpasswd -d maria sudo) and add her to wheel: sudo usermod -aG wheel maria"
+example = "groupadd -f sudo && usermod -aG sudo maria"
+example_undo = "gpasswd -d maria sudo >/dev/null && groupdel sudo"
+
+[[exercise]]
+id = "nginx"
+title = "nginx the Red Hat way"
+where = "rocky, then client"
+intro = '''
+nginx is the same program on every system; how it's packaged differs. On Rocky:
+
+  • nginx isn't installed, and a package's service isn't started when it's installed (Ubuntu starts it at once):
+    you start and enable it yourself (module 4: enable --now).
+  • its own pages are in /usr/share/nginx/html (Ubuntu: /var/www/html).
+  • there's no sites-available or sites-enabled: a site is a file ending in .conf in /etc/nginx/conf.d/.
+  • it runs as the user nginx (Ubuntu: www-data).
+'''
+steps = '''
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  1. Install it — answer y:
+
+        sudo dnf install nginx
+
+  2. Is it running? Not yet:
+
+        systemctl is-active nginx
+
+     → inactive
+
+  3. Start it now and at every boot:
+
+        sudo systemctl enable --now nginx
+
+  4. Who runs it? The main process is root's; the workers that answer visitors are nginx's:
+
+        ps -o user,pid,cmd -C nginx
+
+  5. Its folders — conf.d is where sites go:
+
+        ls /etc/nginx
+
+  6. Replace its front page with your own (tee writes it as root — module 2):
+
+        echo "Hello from rocky" | sudo tee /usr/share/nginx/html/index.html
+
+  7. Ask for it, from rocky itself:
+
+        curl http://localhost
+
+     → Hello from rocky
+
+── On: client · as: lab ─────────────────────────────────────────────────────
+
+  8. And from the client, by name:
+
+        curl http://rocky
+
+     → Hello from rocky. Nothing stops it yet: Rocky's cloud image has no firewall running. That's next.
+'''
+hint = "sudo dnf install nginx, sudo systemctl enable --now nginx, then echo \"Hello from rocky\" | sudo tee /usr/share/nginx/html/index.html"
+solution = '''
+sudo dnf install -y nginx
+sudo systemctl enable --now nginx
+echo "Hello from rocky" | sudo tee /usr/share/nginx/html/index.html
+'''
+done = "Rocky's nginx: enable it yourself, pages in /usr/share/nginx/html, sites in conf.d, workers run as nginx."
+[[exercise.check]]
+vm = "rocky"
+run = "systemctl is-active -q nginx && systemctl is-enabled -q nginx"
+says = "nginx runs on rocky, and starts at boot"
+hint = "sudo systemctl enable --now nginx"
+[[exercise.check]]
+vm = "client"
+run = "runuser -u lab -- curl -s --max-time 5 http://rocky | grep -q 'Hello from rocky'"
+says = "the client gets your page from http://rocky"
+hint = 'echo "Hello from rocky" | sudo tee /usr/share/nginx/html/index.html'
+[[exercise.watch]]
+vm = "client"
+labs = ["vm"]                 # containers: podman's own DNS answers for rocky anyway
+run = "! getent hosts rocky >/dev/null"
+says = "The client doesn't know the name rocky. lab-up.sh rocky adds it, but going back to an older save point takes it away. Add it on the client: echo '{rocky_ip} rocky' | sudo tee -a /etc/hosts"
+example = "sed -i '/ rocky$/d' /etc/hosts"
+example_undo = "echo '{rocky_ip} rocky' >> /etc/hosts"
+
+[[exercise]]
+id = "firewalld"
+title = "firewalld: zones, and runtime vs permanent"
+where = "rocky, then client"
+intro = '''
+Red Hat systems use firewalld instead of ufw (module 7). Two ideas are new:
+
+ZONES. firewalld sorts network connections into zones — public, home, work, trusted… — each with its own list of
+allowed services. A network card belongs to one zone; here eth0 is in public, the default zone.
+
+RUNTIME vs PERMANENT. A change to firewalld is, by default, for now only: it's gone after a reload or a reboot.
+--permanent writes it to the saved settings — which do nothing until the next reload. A rule only sticks when it's
+in both. Forgetting one of the two is the classic firewalld mistake.
+
+One more thing you'll see: ufw ignores a blocked visitor (the connection just waits until it times out); firewalld
+answers "no" at once.
+'''
+steps = '''
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  1. Install firewalld — answer y:
+
+        sudo dnf install firewalld
+
+  2. Start it now and at every boot:
+
+        sudo systemctl enable --now firewalld
+
+  3. Is it on?
+
+        sudo firewall-cmd --state
+
+     → running
+
+  4. Which zone is in use, for which network card?
+
+        sudo firewall-cmd --get-active-zones
+
+     → public, interfaces: eth0
+
+  5. Everything about that zone — services lists what's allowed in:
+
+        sudo firewall-cmd --list-all
+
+     → services: cockpit dhcpv6-client ssh. No http: the web page is shut out now.
+
+── On: client · as: lab ─────────────────────────────────────────────────────
+
+  6. Try the page:
+
+        curl http://rocky
+
+     → curl: (7) Failed to connect to rocky port 80 … Couldn't connect to server — at once, not after a wait.
+
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  7. Let web visitors in — for now:
+
+        sudo firewall-cmd --add-service=http
+
+  8. (On the client, curl http://rocky works now.) Reload firewalld, as a reboot would:
+
+        sudo firewall-cmd --reload
+
+  9. Look:
+
+        sudo firewall-cmd --list-services
+
+     → http is gone again: it was runtime only.
+
+ 10. Now permanently — the saved settings:
+
+        sudo firewall-cmd --permanent --add-service=http
+
+ 11. Saved, but not in force until a reload:
+
+        sudo firewall-cmd --reload
+
+ 12. Both agree now:
+
+        sudo firewall-cmd --list-services
+
+── On: client · as: lab ─────────────────────────────────────────────────────
+
+ 13. And the page opens again:
+
+        curl http://rocky
+'''
+hint = "sudo dnf install firewalld, sudo systemctl enable --now firewalld, then sudo firewall-cmd --permanent --add-service=http and sudo firewall-cmd --reload."
+solution = '''
+sudo dnf install -y firewalld
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+'''
+done = "firewalld: zones of allowed services. --permanent saves a rule, --reload puts the saved rules in force — a rule only sticks in both."
+unreachable = "firewalld keeps ssh open in the public zone. If you removed it: in the lab's folder on your computer, virsh -c qemu:///system console ll-rocky (VM lab) or ./lab-podman.sh exec -it ll-rocky bash (containers), then sudo firewall-cmd --permanent --add-service=ssh and sudo firewall-cmd --reload."
+[[exercise.check]]
+vm = "rocky"
+run = "systemctl is-active -q firewalld && systemctl is-enabled -q firewalld"
+says = "firewalld runs on rocky, and starts at boot"
+hint = "sudo dnf install firewalld, then sudo systemctl enable --now firewalld"
+[[exercise.check]]
+vm = "rocky"
+run = "firewall-cmd --permanent --list-services | grep -qw http"
+says = "http is allowed permanently"
+hint = "sudo firewall-cmd --permanent --add-service=http — without --permanent it's gone at the next reload"
+[[exercise.check]]
+vm = "client"
+run = "runuser -u lab -- curl -s --max-time 5 http://rocky | grep -q 'Hello from rocky'"
+says = "the client gets the page through the firewall"
+hint = "Saved but not in force? sudo firewall-cmd --reload"
+[[exercise.watch]]
+vm = "rocky"
+run = "firewall-cmd --state >/dev/null 2>&1 && firewall-cmd --list-services | grep -qw http && ! firewall-cmd --permanent --list-services | grep -qw http"
+says = "http is allowed for now, but not in the saved settings: the next reload or reboot shuts the page out again. Save it: sudo firewall-cmd --permanent --add-service=http"
+example = "firewall-cmd -q --permanent --remove-service=http"
+example_undo = "firewall-cmd -q --permanent --add-service=http"
+[[exercise.watch]]
+vm = "rocky"
+typed = '^(sudo\s+)?ufw\b'
+says = "Rocky has no ufw: its firewall is firewalld, run with firewall-cmd."
+example = "sudo ufw allow 80"
+
+[[exercise]]
+id = "selinux"
+title = "SELinux: a 403 the permissions don't explain"
+where = "rocky, then client"
+labs = ["vm"]
+vm_only = "SELinux belongs to the computer's own kernel, so it can't be switched on inside a container"
+intro = '''
+On top of the permissions you know (module 1), Red Hat systems run SELinux. Every file and every process has a
+LABEL — its SELinux context — and a rule book (the policy) says which labels may touch which. nginx runs as
+httpd_t, and may read files labelled httpd_sys_content_t; a file labelled as someone's home (user_home_t) is
+off limits to it, whatever its permissions say. So if a web server is broken into, it still can't read your
+home or the system's secrets.
+
+Ubuntu has a cousin, AppArmor, which works by program paths instead of labels and is much less strict.
+
+The classic way to meet SELinux: you make a file in your home and MOVE it into the web folder. mv keeps its label —
+user_home_t — and nginx is refused. (cp makes a new file, which gets the folder's label.) ls -Z shows labels;
+restorecon gives a file the label its place should have. And the denial is written to the audit log,
+/var/log/audit/audit.log.
+'''
+steps = '''
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  1. Is SELinux on? Enforcing means it blocks what the policy forbids:
+
+        getenforce
+
+     → Enforcing
+
+  2. The labels in the web folder (-Z adds them to ls):
+
+        ls -Z /usr/share/nginx/html
+
+     → …:httpd_sys_content_t:… on each file.
+
+  3. A new page, made in your home:
+
+        echo "About this lab" > ~/about.html
+
+  4. Move it into the web folder:
+
+        sudo mv ~/about.html /usr/share/nginx/html/
+
+── On: client · as: lab ─────────────────────────────────────────────────────
+
+  5. Ask for it:
+
+        curl http://rocky/about.html
+
+     → 403 Forbidden.
+
+── On: rocky · as: lab ──────────────────────────────────────────────────────
+
+  6. The permissions say everyone may read it:
+
+        ls -l /usr/share/nginx/html/about.html
+
+     → -rw-r--r--. (The dot at the end means: this file has an SELinux label.)
+
+  7. nginx's error log says it was refused anyway:
+
+        sudo tail -n 1 /var/log/nginx/error.log
+
+     → open() "/usr/share/nginx/html/about.html" failed (13: Permission denied)
+
+  8. The label tells why — it still says home:
+
+        ls -Z /usr/share/nginx/html/about.html
+
+     → unconfined_u:object_r:user_home_t:s0
+
+  9. SELinux wrote the refusal down — "denied { read }", by nginx (httpd_t), of a user_home_t file:
+
+        sudo grep denied /var/log/audit/audit.log | tail -n 1
+
+ 10. Give it the label its place should have:
+
+        sudo restorecon -v /usr/share/nginx/html/about.html
+
+     → Relabeled … from …user_home_t… to …httpd_sys_content_t…
+
+── On: client · as: lab ─────────────────────────────────────────────────────
+
+ 11. And it opens:
+
+        curl http://rocky/about.html
+
+     → About this lab
+
+⚠ Classic mistake: "fixing" it with sudo setenforce 0, which switches SELinux off (Permissive: it only logs).
+The page works — and the whole machine has lost its protection. Fix the label instead.
+Other things SELinux guards the same way: a web app behind nginx (module 10's proxy) needs the setting
+httpd_can_network_connect switched on — getsebool shows it, sudo setsebool -P switches it, for good.
+'''
+hint = "The file kept its home label when it was moved: sudo restorecon -v /usr/share/nginx/html/about.html"
+solution = '''
+echo "About this lab" > ~/about.html
+sudo mv ~/about.html /usr/share/nginx/html/
+sudo restorecon -v /usr/share/nginx/html/about.html
+'''
+done = "SELinux labels every file; mv keeps a label, restorecon puts the right one back. ls -Z shows them; denials are in the audit log."
+[[exercise.check]]
+vm = "rocky"
+run = "ls -Z /usr/share/nginx/html/about.html 2>/dev/null | grep -q httpd_sys_content_t"
+says = "about.html has the web folder's label (httpd_sys_content_t)"
+hint = "sudo restorecon -v /usr/share/nginx/html/about.html"
+[[exercise.check]]
+vm = "client"
+run = "runuser -u lab -- curl -s --max-time 5 http://rocky/about.html | grep -q 'About this lab'"
+says = "the client opens http://rocky/about.html"
+hint = "Is about.html in /usr/share/nginx/html? echo \"About this lab\" > ~/about.html, then sudo mv ~/about.html /usr/share/nginx/html/"
+[[exercise.check]]
+vm = "rocky"
+run = "[ \"$(getenforce)\" = Enforcing ]"
+says = "SELinux is still enforcing"
+hint = "Switch it back on: sudo setenforce 1 — and fix the label instead"
+[[exercise.watch]]
+vm = "rocky"
+run = "[ \"$(getenforce 2>/dev/null)\" = Permissive ]"
+says = "SELinux is switched off (Permissive): the page works, but the machine has lost its protection. Switch it back on — sudo setenforce 1 — and fix the label: sudo restorecon -v /usr/share/nginx/html/about.html"
+example = "setenforce 0"
+example_undo = "setenforce 1"
+
+[[exercise]]
+id = "breakfix"
+kind = "breakfix"
+title = "💥 The rocky page is gone"
+where = "rocky, then client"
+intro = '''
+A colleague "tidied up" rocky's firewall last night. Since then the client can't open http://rocky. They swear they
+didn't remove the web page from the firewall: "I can see http right there, in the settings."
+'''
+steps = '''
+Start on the client: what exactly does curl http://rocky say — at once, or after a wait? Then on rocky: is nginx
+running, does curl http://localhost work there? If rocky itself is fine, look at the firewall — and read the
+colleague's words carefully: which zone did they look at?
+'''
+hint = "sudo firewall-cmd --get-active-zones says which zone eth0 is in. sudo firewall-cmd --list-all-zones shows where http ended up."
+solution = '''
+sudo firewall-cmd --get-active-zones
+sudo firewall-cmd --list-all-zones | less
+sudo firewall-cmd --permanent --zone=work --remove-service=http
+sudo firewall-cmd --permanent --zone=public --add-service=http
+sudo firewall-cmd --reload
+'''
+done = "Rules live in zones: a service allowed in the wrong zone lets nobody in. --get-active-zones first."
+[exercise.break]
+rocky = "firewall-cmd -q --permanent --zone=public --remove-service=http; firewall-cmd -q --permanent --zone=work --add-service=http; firewall-cmd -q --reload"
+[exercise.undo]
+rocky = "firewall-cmd -q --permanent --zone=work --remove-service=http; firewall-cmd -q --permanent --zone=public --add-service=http; firewall-cmd -q --reload"
+[[exercise.check]]
+vm = "client"
+run = "runuser -u lab -- curl -s --max-time 5 http://rocky | grep -q 'Hello from rocky'"
+says = "the client opens http://rocky again"
+hint = "eth0 is in the public zone (sudo firewall-cmd --get-active-zones): http must be allowed there, permanently, then --reload."
+[[exercise.check]]
+vm = "rocky"
+run = "firewall-cmd --permanent --zone=public --list-services | grep -qw http"
+says = "http is allowed in the public zone, permanently"
+hint = "sudo firewall-cmd --permanent --zone=public --add-service=http, then sudo firewall-cmd --reload"
+
+[catchup]
+# lab-up.sh rocky adds the name; a client gone back to an older save point has lost it
+client = "grep -q ' rocky$' /etc/hosts || echo '{rocky_ip} rocky' >> /etc/hosts"
+order = ["rocky", "client"]
+rocky = '''
+set -e
+dnf -y -q install tree vim-enhanced >/dev/null
+echo 'PRETTY_NAME="Rocky Linux"' > /home/lab/os-name.txt; chown lab:lab /home/lab/os-name.txt
+# an undo in dnf's history: install wget and undo exactly that
+if ! dnf history list 2>/dev/null | grep -q 'history undo'; then
+    dnf -y -q remove wget >/dev/null 2>&1 || true
+    dnf -y -q install wget >/dev/null && dnf -y -q history undo last >/dev/null
+fi
+dnf -y -q install epel-release >/dev/null
+dnf -y -q install htop >/dev/null
+id maria >/dev/null 2>&1 || useradd maria
+echo 'maria:{password}' | chpasswd
+usermod -aG wheel maria
+dnf -y -q install nginx firewalld >/dev/null
+echo "Hello from rocky" > /usr/share/nginx/html/index.html
+systemctl enable -q --now nginx firewalld
+firewall-cmd -q --permanent --zone=public --add-service=http
+firewall-cmd -q --reload
+echo "About this lab" > /usr/share/nginx/html/about.html
+if ! systemd-detect-virt -cq; then restorecon /usr/share/nginx/html/index.html /usr/share/nginx/html/about.html; fi
+'''

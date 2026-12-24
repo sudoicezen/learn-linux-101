@@ -93,6 +93,8 @@
         t.append(f"{tag}: {e['title']}", style="bold")
         t.append("   ✅ done" if done else "", style="green")
         t.append(f"\n🖥 Do this on: {e.get('where', 'server')}", style="bold yellow")
+        self.query_one("#lesson-term-server", Button).label = \
+            f"🖥 {(extra_machine(e) or 'server').capitalize()} terminal"
         warn = system_warning(m, self.cfg)
         if warn:
             t.append(f"\n⚠ {warn}", style="yellow")
@@ -347,7 +349,7 @@
     def lesson_fault_worker(self, m: dict, e: dict, what: str) -> None:
         errors, done_on = [], []
         try:
-            for vm in VMS:
+            for vm in module_vms(m):
                 if (e.get(what) or {}).get(vm):
                     rc, out = run_on(vm, e[what][vm], self.cfg, timeout=120)
                     if rc != 0:
@@ -380,7 +382,7 @@
         self.render_lesson()
 
     def do_lesson_term_server(self) -> None:
-        self.ssh_into("server")
+        self.ssh_into(extra_machine(self.lesson_ex()) or "server")   # Module 12: the rocky machine instead
 
     def do_lesson_term_client(self) -> None:
         self.ssh_into("client")

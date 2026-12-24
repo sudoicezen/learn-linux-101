@@ -94,7 +94,7 @@ def ex_state(results: list[tuple[dict, str]]) -> str:
 
 def run_script(scripts: dict, run, order=None) -> tuple[bool, bool, str]:
     """A catch-up, break or undo ({vm: script}) → (worked, reached, message). Order: `order` first, then the rest."""
-    for vm in dict.fromkeys([*(order or []), "server", "client"]):
+    for vm in dict.fromkeys([*(order or []), "server", "client", *scripts]):   # + Module 12's rocky
         if scripts.get(vm):
             rc, out = run(vm, scripts[vm], T_CATCHUP if order is not None else T_FAULT)
             if rc in UNREACHABLE:
@@ -300,17 +300,20 @@ def main(argv=None) -> int:
         print("The modules didn't load:", *problems, sep="\n  ")
         return 2
     cfg = ll.load_cfg()
+    # the machines the checked modules use: server and client, and Module 12's rocky when it's among them
+    vms = list(dict.fromkeys(v for m in mods if m["number"] >= a.start and (a.stop is None or m["number"] <= a.stop)
+                             for v in ll.module_vms(m))) or list(ll.VMS)
     if a.save_point:
-        for vm in ll.VMS:
+        for vm in vms:
             ok, msg = ll.save_point(vm, a.save_point, cfg, "revert")
             print(f"{vm}: back to save point {a.save_point}: {'done' if ok else msg}")
             if not ok:
                 return 2
         for _ in range(30):                       # give SSH a moment after the VMs resume
-            if all(ll.reachable(vm, cfg) for vm in ll.VMS):
+            if all(ll.reachable(vm, cfg) for vm in vms):
                 break
             time.sleep(2)
-    for vm in ll.VMS:
+    for vm in vms:
         if not ll.reachable(vm, cfg):
             print(f"The {vm} VM isn't answering over SSH ({ll.ip_of(vm)}). Start the lab (🖥 Lab VMs) and try again.")
             return 2

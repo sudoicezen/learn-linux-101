@@ -47,7 +47,8 @@ writes, no shell injection, threads only through call_from_thread — and Python
   where they left off, current, broken); catalog cache `…/catalog.json`; installed modules
   `~/.local/share/learn-linux-101/modules/`; lab folder (scripts + SSH key) `~/learn-linux-101-lab`; image cache
   `/var/lib/libvirt/images/ll101-images` (made once with sudo, owned by the user, must be readable by libvirt).
-- Lab: network `ll101` 192.168.124.0/24, server .10, client .20, VMs `ll-server`/`ll-client`, password
+- Lab: network `ll101` 192.168.124.0/24, server .10, client .20 (+ Module 12's rocky .30, only when built:
+  `EXTRA_VMS`, `ALL_VMS`, `module_vms(m)`), VMs `ll-server`/`ll-client`, password
   `learnlinux`. Disk location (folder / ZFS zvol / Btrfs subvolume) is asked every time — no default.
   `lab-up.sh` copies the image from the cache to `base-<image>.img` next to the disks (refreshing the cache never
   breaks VMs). `lab-down.sh server` removes one VM (rebuild). Save points: libvirt snapshots (qcow2) or ZFS
@@ -150,6 +151,10 @@ family (`family_of`). Catch-ups install what an image leaves out.
    403 via namei, proxy /app/ → lab-app, 502. 💥 images dir 700 + lab-app stopped.
 11. ✅ Capstone (2026.12.12.3) — ~/scripts/healthcheck.sh (11 checks), then 7 faults at once (2 silent: ZFS disk
    offline, backup timer disabled).
+12. ✅ Bonus: the Red Hat family (2026.12.23.6) — on a third machine, `rocky` (Rocky 9, .30, `machines = ["rocky"]`,
+   built by `./lab-up.sh rocky` from Rocky's own image in either kind of lab): os-release, dnf/rpm, dnf history
+   undo, EPEL + htop, wheel, nginx (conf.d, /usr/share/nginx/html), firewalld (zones, runtime vs permanent; a
+   blocked visitor is refused at once), SELinux 403 after mv → restorecon (VM-only). 💥 http in the work zone.
 
 Each module needs: an intro, 6–8 exercises (idea before command, one command per step), checks on the result
 (not the command typed), a break-fix with `break` + `undo`, and an idempotent `catchup` so the next module can

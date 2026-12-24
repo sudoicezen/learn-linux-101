@@ -36,15 +36,15 @@ def test_every_snippet_is_valid_bash_and_text_is_filled(m):
             assert bash_ok(LL.fill(c["run"])), (e["id"], c["run"])
         for k in ("break", "undo"):
             for vm, s in (e.get(k) or {}).items():
-                assert vm in LL.VMS and bash_ok(LL.fill(s)), (e["id"], k)
+                assert vm in LL.module_vms(m) and bash_ok(LL.fill(s)), (e["id"], k)
         for k in ("intro", "steps", "hint", "solution", "done", "unreachable"):
             t = LL.fill(e.get(k, ""))
-            assert "{server_ip}" not in t and "{client_ip}" not in t and "{password}" not in t
+            assert not re.search(r"\{(server_ip|client_ip|rocky_ip|password|lab_dir)\}", t), (e["id"], k)
     for vm, s in m["catchup"].items():
         if vm == "order":                      # which VM's catch-up runs first
-            assert all(v in LL.VMS for v in s)
+            assert all(v in LL.module_vms(m) for v in s)
             continue
-        assert vm in LL.VMS and bash_ok(LL.fill(s))
+        assert vm in LL.module_vms(m) and bash_ok(LL.fill(s))
 
 
 @pytest.mark.parametrize("m", MODS, ids=lambda m: m["id"])

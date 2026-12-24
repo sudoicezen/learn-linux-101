@@ -60,6 +60,8 @@ LINES = {
         'safe-scripts:logger -t checkdisk "WARNING: $mnt is ${used}% full"': None},
     5: {x: None for x in ("%team ALL=(root) /usr/bin/systemctl reload nginx, /usr/bin/systemctl status nginx",
                           "PermitRootLogin no", "PasswordAuthentication no", "KbdInteractiveAuthentication no")},
+    12: {"./lab-ssh.sh rocky": None,           # logging in from the learner's computer: the tool is logged in
+         "htop": "&htop"},                     # it redraws all the time: never a still screen to wait for
 }
 # Keys a learner presses inside a full-screen program, per module: command (or "exercise:command") → [keys], or a
 # list of key lists, one per time the command comes. "K:x" = tmux key name x, "@" = note the screen here, anything
@@ -173,6 +175,7 @@ AFTER = {
     4: {"!sudo systemctl restart nginx": [("server", ["@", "K:C-c"])]},
     7: {"sudo netplan try": [("server", ["@", "K:Enter", "@"])]},
     8: {"jobs:sleep 300": [("server", ["K:C-z", "@"])], "jobs:fg": [("server", ["@", "K:C-c"])]},
+    12: {"htop": [("rocky", ["@", "q"])]},
 }
 
 WAIT = r'''
@@ -182,10 +185,11 @@ while [ $SECONDS -lt $end ]; do
   p=$(%(T)s capture-pane -p -t w 2>/dev/null) || { state=gone; break; }
   last=$(printf '%%s\n' "$p" | sed '/^[[:space:]]*$/d' | tail -n1)
   if [ "$p" = "$prev" ]; then same=$((same+1)); else same=0; prev=$p; fi
-  if [[ $last =~ ^[a-z]+@(server|client):.*[\$#]$ ]]; then state=prompt; break; fi
+  # Ubuntu/Debian: lab@server:~$   Rocky: [lab@rocky ~]$
+  if [[ $last =~ ^\[?[a-z]+@(server|client|rocky)[:\ ].*[\$#]$ ]]; then state=prompt; break; fi
   [ $same -ge 2 ] || continue
   if [[ $last =~ [Pp]assword[^:]*:$ ]]; then state=password; break; fi
-  if [[ $last =~ \[[Yy]/[Nn]\]\ ?$|\(y\|n\)\?\ ?$|\(y,N\)\ ?$ ]]; then state=yn; break; fi
+  if [[ $last =~ \[[Yy]/[Nn]\]:?\ ?$|\(y\|n\)\?\ ?$|\(y,N\)\ ?$ ]]; then state=yn; break; fi   # dnf: "Is this ok [y/N]: "
   if [[ $last =~ \[\]:$|^Enter\ file\ in\ which|passphrase.*:$ ]]; then state=field; break; fi
   if [[ $last =~ \(yes/no.*\)\?$ ]]; then state=yesno; break; fi
   # a package's question page (debconf's dialog, e.g. zfs-dkms's licence notice on Debian): one <Ok> button
@@ -238,7 +242,7 @@ def commands(steps: str, where: str, skip: dict, ex: str = "", family: str = "ub
     lines right below it (until the text goes on) are what the learner TYPES into the file: they become
     `content`, not commands. Commands under an "On Debian…" / "On Rocky/Alma…" note (until the next step or
     heading) are that family's: typed only when the lab runs it (`family`)."""
-    vm = "client" if where.startswith("client") else "server"
+    vm = next((v for v in ("client", "rocky") if where.startswith(v)), "server")
     out = []
     lines = steps.splitlines()
     note = None
@@ -251,7 +255,10 @@ def commands(steps: str, where: str, skip: dict, ex: str = "", family: str = "ub
         n = FAMILY_NOTE.match(line)
         if n and not line.startswith("        "):
             note = family_of(n.group(1).lower())
-        m = re.match(r"── On: (server|client)", line)
+        if line.startswith("── On: your computer"):    # lab-up.sh on the learner's own computer: the tool did it
+            vm = "host"
+            continue
+        m = re.match(r"── On: (server|client|rocky)", line)
         if m:
             vm = m.group(1)
             d = re.search(r"· in: (\S+)", line)         # "Your prompt should end in …: cd there first"
@@ -262,7 +269,7 @@ def commands(steps: str, where: str, skip: dict, ex: str = "", family: str = "ub
         if not m:
             continue
         cmd = m.group(1).rstrip()
-        if note and note != family:
+        if note and note != family or vm == "host":
             continue
         key = f"{ex}:{cmd}" if f"{ex}:{cmd}" in skip else cmd
         if key in skip:
@@ -411,7 +418,7 @@ class Walk:
         if repeat:
             special = special[1:]
         for _ in range(15):
-            state, screen = self.wait(vm, 600 if "apt" in cmd else 90, full=self.fullscreen(cmd))
+            state, screen = self.wait(vm, 600 if re.search(r"\b(apt|dnf)\b", cmd) else 90, full=self.fullscreen(cmd))
             if state == "prompt":
                 break
             if state == "password":
@@ -492,11 +499,11 @@ def main() -> int:
             fh.flush()
 
     if not a.no_reset:
-        for vm in ll.VMS:
+        for vm in ll.module_vms(mod):
             ok, msg = ll.save_point(vm, "fresh", cfg, "revert")
             log(f"{vm}: back to fresh: {'done' if ok else msg}")
         for _ in range(80):
-            if all(ll.reachable(vm, cfg) for vm in ll.VMS):
+            if all(ll.reachable(vm, cfg) for vm in ll.module_vms(mod)):
                 break
             time.sleep(3)
         before = [m for m in mods if m["number"] < a.n]
@@ -521,7 +528,7 @@ def main() -> int:
                 time.sleep(1)
         w.ex = e["id"]
         w.seen = []
-        last_vm = "client" if e.get("where", "server").startswith("client") else "server"
+        last_vm = next((v for v in ("client", "rocky") if e.get("where", "server").startswith(v)), "server")
         for vm, cmd, content in commands(e.get("steps", ""), e.get("where", "server"), LINES.get(a.n, {}), e["id"],
                                          family_of(cfg.get("image", ""))):
             if container and content:                 # the 📦 notes: leave out the lines a container can't have
@@ -531,7 +538,7 @@ def main() -> int:
         if e.get("kind") == "breakfix":
             log("\n(break-fix: running its solution as a learner would after finding the fault)")
             for line in e.get("solution", "").splitlines():
-                m = re.match(r"#\s*(client|server)\b", line.strip())
+                m = re.match(r"#\s*(client|server|rocky)\b", line.strip())
                 if m:                                 # "# client: …" — the next lines are for that VM
                     last_vm = m.group(1)
                     continue

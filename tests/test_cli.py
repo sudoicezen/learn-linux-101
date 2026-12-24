@@ -167,3 +167,19 @@ def test_start_shows_a_vm_only_exercise_as_a_note_in_the_container_lab(lab, monk
     assert "needs the VM lab" in out and "real disks" in out
     m6 = next(m for m in ll.load_modules() if m["number"] == 6)
     assert ll.ex_key(m6, m6["exercise"][0]) in ll.load_progress()["done"]
+
+
+def test_start_12_says_how_to_build_the_rocky_machine(lab, tmp_path, capsys):
+    """Module 12 needs rocky, built only on request: with server and client up but no rocky, the plain-terminal
+    lesson stops and says how to build it — not "start the VMs"."""
+    ll, calls, state = lab
+    m12 = next(m for m in MODS if m["id"] == "12-red-hat-family")
+    (tmp_path / "modules" / "12.toml").write_bytes(open(m12["_file"], "rb").read())
+    orig = ll.run_on
+    ll.run_on = lambda vm, s, cfg=None, timeout=60: (255, "") if vm == "rocky" else orig(vm, s, cfg, timeout)
+    try:
+        assert ll.cli_start("12") == 1
+    finally:
+        ll.run_on = orig
+    out = capsys.readouterr().out
+    assert "rocky machine isn't answering" in out and "./lab-up.sh rocky" in out

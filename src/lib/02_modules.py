@@ -34,15 +34,24 @@ def module_problems(m: dict) -> list[str]:
             out.append(f"exercise id '{e.get('id')}' is used twice")
         ids.add(e.get("id"))
         for c in e.get("check", []):
-            if c.get("vm") not in VMS or not c.get("run") or not c.get("says"):
-                out.append(f"exercise '{e.get('id')}': a check needs vm (server/client), run and says")
+            if c.get("vm") not in module_vms(m) or not c.get("run") or not c.get("says"):
+                out.append(f"exercise '{e.get('id')}': a check needs vm (server/client, or a machine the module "
+                           "lists in 'machines'), run and says")
         if e.get("kind") == "breakfix" and not (e.get("break") and e.get("undo")):
             out.append(f"exercise '{e.get('id')}': a break-fix needs 'break' and 'undo'")
+    if not isinstance(m.get("machines", []), list) or any(v not in EXTRA_VMS for v in m.get("machines", [])):
+        out.append(f"'machines' lists the extra machines a module needs: {', '.join(EXTRA_VMS)}")
     order = (m.get("catchup") or {}).get("order") if isinstance(m.get("catchup"), dict) else None
-    if order is not None and (not isinstance(order, list) or any(v not in VMS for v in order)
+    if order is not None and (not isinstance(order, list) or any(v not in module_vms(m) for v in order)
                               or len(set(order)) != len(order)):
         out.append("catchup.order must list VMs (server, client), each once")
     return out
+
+
+def module_vms(m: dict | None) -> list[str]:
+    """The machines a module uses: server and client, plus the extra ones it lists in `machines` (rocky)."""
+    extra = (m or {}).get("machines", [])
+    return [*VMS, *(v for v in extra if v in EXTRA_VMS)] if isinstance(extra, list) else list(VMS)
 
 
 def parse_module(data: bytes, name: str = "") -> tuple[dict | None, str]:
@@ -101,8 +110,11 @@ def system_warning(m: dict, cfg: dict) -> str:
 
 def fill(text: str) -> str:
     """Placeholders a module can use in its text and commands."""
-    for vm in VMS:
+    for vm in ALL_VMS:
         text = text.replace(f"{{{vm}_ip}}", ip_of(vm))
+    if "{lab_dir}" in text:                       # where lab-up.sh is, on the learner's own computer
+        text = text.replace("{lab_dir}", str(lab_dir()).replace(str(HOME), "~", 1)
+                            if str(lab_dir()).startswith(str(HOME) + "/") else str(lab_dir()))
     return text.replace("{password}", PASSWORD).replace("{net}", NET)
 
 

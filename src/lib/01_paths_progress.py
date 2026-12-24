@@ -11,6 +11,11 @@ MODULES_DIR = DATA_DIR / "modules"            # the installed lab modules (one .
 LAB_DIR_DEFAULT = HOME / "learn-linux-101-lab"
 NET_NAME, NET = "ll101", "192.168.124"
 VMS = {"server": 10, "client": 20}             # name → last part of its address
+# Machines only a module that names them (`machines`) needs, built only then (./lab-up.sh rocky), always from
+# their own system: Module 12's Rocky Linux, to try the Red Hat family for real.
+EXTRA_VMS = {"rocky": 30}
+EXTRA_IMAGE = {"rocky": "rocky-9"}
+ALL_VMS = {**VMS, **EXTRA_VMS}
 PASSWORD = "learnlinux"                        # one simple password for the whole lab (reachable only from here)
 UPDATE_REPO, UPDATE_BRANCH, SCRIPT_NAME = "sudoicezen/learn-linux-101", "main", "learn-linux-101.py"
 UPDATE_CHECK_INTERVAL = 20 * 3600             # automatic update checks at most about once a day
@@ -18,7 +23,7 @@ OFFLINE = os.environ.get("LL101_OFFLINE") == "1"   # tests: never touch the netw
 
 
 def ip_of(vm: str) -> str:
-    return f"{NET}.{VMS[vm]}"
+    return f"{NET}.{ALL_VMS[vm]}"
 
 
 def _read_json(p: Path) -> dict | None:

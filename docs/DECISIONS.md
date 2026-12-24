@@ -4,6 +4,17 @@ Each: what was chosen, why, what was given up, what it means for people already 
 commit as the change. Before a fix, search here and `git log`: was this fixed before, did a patch cause it?
 The fourth change of the same behaviour goes to the owner, with both outcomes and a recommendation.
 
+## 2026-12-23 — Rocky becomes bonus Module 12, on a third machine of its own (owner's choice)
+- **Why:** the owner put Rocky on the roadmap; a prototype showed dnf, EPEL, wheel, firewalld and nginx's layout all
+  work in a Rocky container, and SELinux only in a VM. Asked: bonus module, try-it sandbox, or later → bonus module.
+- **Chosen:** an extra machine `rocky` (EXTRA_VMS, .30), built only on request (`./lab-up.sh rocky`), always from
+  Rocky's own image whatever the lab's system is. A module names it with `machines = ["rocky"]`; `module_vms(m)`
+  is what catch-ups, faults, checks and the walk use. VM lab: a Rocky VM, so SELinux is real. Container lab: a Rocky
+  container, and the SELinux exercise is VM-only.
+- **Not chosen:** making rocky one of the always-built machines (a third VM for everyone, for one module), and a
+  module that runs a Rocky container *inside* the server VM (nested podman fails in the container lab).
+- The module doesn't depend on Modules 1–11's state; it builds on their ideas, and its catch-up is on rocky only.
+
 ## 2026-12-23 — A second kind of lab: two rootless podman containers (owner: "move forward", test on the laptop)
 - **Why:** not every computer can run two VMs (no KVM, little memory, a VM itself). The owner asked for a light lab
   with nspawn or docker/podman.

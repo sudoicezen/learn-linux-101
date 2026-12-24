@@ -37,7 +37,7 @@ disk_data() {   # NAME SIZE_GB: a blank extra disk
 disk_rm() { if [ "$STORE_KIND" = zvol ]; then $SUDO zfs destroy -r "$STORE/$1" 2>/dev/null; else $SUDO rm -f "$STORE/$1.qcow2"; fi; return 0; }
 store_destroy() {   # removes the lab's OWN files only — the folder may be shared with other VMs or files
     local n i
-    for n in $VMS; do disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done; done
+    for n in $ALLVMS; do disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done; done
     $SUDO rm -f "$IMGDIR"/base-*.img "$IMGDIR"/base-*.img.part
     $SUDO rmdir "$IMGDIR" 2>/dev/null
     case "$STORE_KIND" in
@@ -94,7 +94,7 @@ def storage_options() -> list[dict]:
 
 
 def user_data(vm: str) -> str:
-    hosts = "\n".join(f"      {ip_of(n)} {n}" for n in VMS)
+    hosts = "\n".join(f"      {ip_of(n)} {n}" for n in ALL_VMS)
     return "\n".join([
         # prefer_fqdn_over_hostname: on Rocky/Alma cloud-init otherwise wants a full domain name, finds none for
         # "server" and names the VM "localhost" (seen on the test bed, Rocky 9.9, 2026-12-21)
@@ -111,7 +111,7 @@ def user_data(vm: str) -> str:
 
 def network_xml() -> str:
     hosts = "".join(f"      <host mac='52:54:00:c1:01:{n:02x}' name='{vm}' ip='{NET}.{n}'/>\n"
-                    for vm, n in VMS.items())
+                    for vm, n in ALL_VMS.items())
     return (f"<network>\n  <name>{NET_NAME}</name>\n  <forward mode='nat'/>\n  <bridge name='virbr-{NET_NAME}' stp='on'/>\n"
             f"  <ip address='{NET}.1' netmask='255.255.255.0'>\n    <dhcp>\n      <range start='{NET}.100' "
             f"end='{NET}.200'/>\n{hosts}    </dhcp>\n  </ip>\n</network>\n")
@@ -122,14 +122,31 @@ def lab_files(store_kind: str, store: str, ram_mb: int = 1536, image: str = DEFA
     q = shlex.quote
     if store_kind not in ("dir", "zvol", "btrfs"):
         raise ValueError(f"unknown disk location kind: {store_kind!r}")
-    img = IMAGES.get(image) or IMAGES[DEFAULT_IMAGE]
+    image = image if image in IMAGES else DEFAULT_IMAGE
     imgdir = f"/var/lib/libvirt/images/{NET_NAME}-base" if store_kind == "zvol" else store
-    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
+    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in ALL_VMS)
+    # each machine: its MAC address byte and its system (the extra machines always have their own)
+    vmcase = " ".join(f"{vm}) MAC={n:02x}; IMAGE={EXTRA_IMAGE.get(vm, image)} ;;" for vm, n in ALL_VMS.items())
+    imgcase = "\n".join(
+        f"        {k}) NAME={q(IMAGES[k]['name'])}; URL={q(IMAGES[k]['url'])}; FILE={q(IMAGES[k]['file'])}; "
+        f"SUMS={q(IMAGES[k]['sums'])}; OSINFO={q(IMAGES[k]['osinfo'])} ;;"
+        for k in dict.fromkeys([image, *EXTRA_IMAGE.values()]))
     common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\nVIRSH="virsh -c qemu:///system"\n'
-              f'VMS="{" ".join(VMS)}"\nip_of() {{ case "$1" in {ipcase} esac; }}\n'
+              f'VMS="{" ".join(VMS)}"; EXTRA="{" ".join(EXTRA_VMS)}"; ALLVMS="$VMS $EXTRA"\n'
+              f'ip_of() {{ case "$1" in {ipcase} esac; }}\nvm_of() {{ case "$1" in {vmcase} esac; }}\n'
               f"STORE_KIND={store_kind}; STORE={q(store)}; IMGDIR={q(imgdir)}\n" + STORE_FUNCS)
-    builds = "\n".join(f"build_vm {vm} {n:02x}" for vm, n in VMS.items())
-    up = "#!/usr/bin/env bash\n# learn-linux-101: build the two practice VMs (or start them if they exist).\n" + common + r'''
+    up = ("#!/usr/bin/env bash\n# learn-linux-101: build the two practice VMs (or start them if they exist).\n"
+          "#   ./lab-up.sh            server and client (and starts rocky, if it was built)\n"
+          "#   ./lab-up.sh rocky      Module 12's Rocky Linux machine (built from its own system image)\n"
+          "#   ./lab-up.sh client     just that one\n") + common + r'''
+ONLY=""
+for a in "$@"; do
+    case " $ALLVMS " in *" $a "*) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-up.sh [server] [client] [rocky]"; exit 1 ;; esac
+done
+WANT=$ONLY
+if [ -z "$WANT" ]; then      # the usual two, and an extra machine only if it was built before
+    WANT=$VMS; for n in $EXTRA; do $VIRSH dominfo "ll-$n" >/dev/null 2>&1 && WANT="$WANT $n"; done
+fi
 for t in virsh virt-install qemu-img curl ssh-keygen ssh; do
     command -v "$t" >/dev/null || { echo "Missing: $t. Install: sudo apt install qemu-kvm libvirt-daemon-system virtinst qemu-utils curl"; exit 1; }
 done
@@ -141,8 +158,13 @@ store_prep || { echo "Couldn't prepare $STORE for the VMs' disks."; exit 1; }
 # The system image: from the image cache (the app's 💿 OS Images page fills it), downloaded into it if it isn't
 # there yet, then copied next to the disks — so refreshing the cache never touches VMs made from it.
 CACHE=@@CACHE@@
-CACHED="$CACHE/@@FILE@@"
-BASE="$IMGDIR/base-@@IMAGE@@.img"
+MAIN_IMAGE=@@IMAGE@@
+img_info() {   # an image's name, address, file, checksum list and virt-install system name
+    case "$1" in
+@@IMGCASE@@
+    esac
+    UPFILE=${URL##*/}
+}
 fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
     local s=""; [ -w "$(dirname "$2")" ] || s=sudo
     for ipv in "" -4 -4; do
@@ -154,8 +176,8 @@ fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
 }
 verify() {   # FILE: does it match the publisher's checksum list? (a damaged or changed download is deleted)
     local sums file re want got
-    file=@@UPFILE@@; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
-    sums=$(curl -fsSL --retry 3 --connect-timeout 20 "@@SUMS@@") || { echo "Couldn't read the checksum list @@SUMS@@ — without it the download can't be checked."; return 1; }
+    file=$UPFILE; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
+    sums=$(curl -fsSL --retry 3 --connect-timeout 20 "$SUMS") || { echo "Couldn't read the checksum list $SUMS — without it the download can't be checked."; return 1; }
     want=$(printf '%s\n' "$sums" | grep -E "(^|[ *(/])$re([ )]|$)" | grep -oE '[0-9a-f]{128}|[0-9a-f]{64}' | head -n 1)
     case ${#want} in
         128) got=$(sha512sum < "$1" | cut -d' ' -f1) ;;
@@ -167,33 +189,41 @@ verify() {   # FILE: does it match the publisher's checksum list? (a damaged or 
     fi
     echo "    checked: it matches the publisher's checksum."
 }
-if ! $SUDO test -f "$BASE"; then
-    if [ -n "${LAB_IMAGE:-}" ]; then
-        $SUDO cp "$LAB_IMAGE" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
-    else
-        if [ ! -f "$CACHED" ]; then
-            [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
-            echo ">>> Downloading @@NAME@@ into the image cache (once). Ctrl+C is safe: running this again resumes."
-            # a finished download that wasn't checked yet (the check failed to run) is checked, not fetched again
-            [ -f "$CACHED.unverified" ] || fetch "@@URL@@" "$CACHED.unverified" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
-                                        echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
-            verify "$CACHED.unverified" || exit 1
-            mv "$CACHED.unverified" "$CACHED"
-        fi
-        echo ">>> Copying @@NAME@@ from the image cache"
-        $SUDO cp "$CACHED" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
+ensure_base() {   # IMAGE → BASE, the copy of that system's image next to the disks
+    local cached
+    img_info "$1"; BASE="$IMGDIR/base-$1.img"; cached="$CACHE/$FILE"
+    $SUDO test -f "$BASE" && return 0
+    if [ -n "${LAB_IMAGE:-}" ] && [ "$1" = "$MAIN_IMAGE" ]; then
+        $SUDO cp "$LAB_IMAGE" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"; return
     fi
-fi
-OSI=@@OSINFO@@     # older virt-install doesn't know the newest systems: use a generic recent Linux then
-virt-install --osinfo list 2>/dev/null | grep -qw "$OSI" || OSI=linux2022
+    if [ ! -f "$cached" ]; then
+        [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
+        echo ">>> Downloading $NAME into the image cache (once). Ctrl+C is safe: running this again resumes."
+        # a finished download that wasn't checked yet (the check failed to run) is checked, not fetched again
+        [ -f "$cached.unverified" ] || fetch "$URL" "$cached.unverified" || { echo "The download keeps stalling. Get it yourself: $URL"
+                                    echo "and put it in the image cache as $cached"; exit 1; }
+        verify "$cached.unverified" || exit 1
+        mv "$cached.unverified" "$cached"
+    fi
+    echo ">>> Copying $NAME from the image cache"
+    $SUDO cp "$cached" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
+}
 $VIRSH net-info @@NET@@ >/dev/null 2>&1 || { $VIRSH net-define network.xml && $VIRSH net-autostart @@NET@@; }
 $VIRSH net-start @@NET@@ >/dev/null 2>&1 || true
-build_vm() {   # name, mac byte
-    local n=$1 mac=$2
+build_vm() {   # name
+    local n=$1 OSI
+    vm_of "$n"
     if $VIRSH dominfo "ll-$n" >/dev/null 2>&1; then
         [ "$($VIRSH domstate "ll-$n")" = running ] && echo "ll-$n is running" || { $VIRSH start "ll-$n" >/dev/null && echo "ll-$n started"; }
         return
     fi
+    ensure_base "$IMAGE"
+    OSI=$OSINFO     # older virt-install doesn't know the newest systems: use a generic recent Linux then
+    virt-install --osinfo list 2>/dev/null | grep -qw "$OSI" || OSI=linux2022
+    # a lab network made before this machine existed has no fixed address for it: add one
+    $VIRSH net-dumpxml @@NET@@ 2>/dev/null | grep -q "ip='$(ip_of "$n")'" || \
+        $VIRSH net-update @@NET@@ add ip-dhcp-host "<host mac='52:54:00:c1:01:$MAC' name='$n' ip='$(ip_of "$n")'/>" \
+            --live --config >/dev/null || { echo "Couldn't give $n its address in the lab network."; exit 1; }
     echo ">>> ll-$n"
     [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true   # a new VM, a new host key
     disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done
@@ -212,11 +242,11 @@ build_vm() {   # name, mac byte
     virt-install --connect qemu:///system --name "ll-$n" --memory @@RAM@@ --vcpus 2 --import \
         --disk "path=$(disk_path "ll-$n"),bus=virtio,$(disk_opts)" \
         --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" "${extra[@]}" \
-        --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo "$OSI" \
+        --network "network=@@NET@@,mac=52:54:00:c1:01:$MAC" --osinfo "$OSI" \
         --cloud-init "user-data=$ud" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole || { rm -f "$ud"; exit 1; }
     rm -f "$ud"
 }
-''' + builds + r'''
+for n in $WANT; do build_vm "$n"; done
 # virt-install's first-boot disc (cloud-init settings) is deleted once the VM is set up, but the running VM still
 # names it: a save point taken then couldn't be restored ("Cannot access storage file …cloudinit.iso"). Eject it.
 eject_seed() {
@@ -227,11 +257,13 @@ eject_seed() {
 }
 echo ">>> Waiting for the first boot (a minute or two; progress below)..."
 SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
-for n in $VMS; do
+for n in $WANT; do
     ip=$(ip_of "$n"); t0=$SECONDS; last=0; up=""
     while :; do
         el=$(( SECONDS - t0 )); mm=$(printf '%dm%02ds' $((el / 60)) $((el % 60)))
-        if st=$("${SSHL[@]}" "lab@$ip" "cloud-init status 2>/dev/null | sed -n 's/^status: //p'" 2>/dev/null); then
+        # as root when sudo works already: on Rocky, cloud-init status as a normal user fails once the VM has been
+        # up a while (/run/cloud-init isn't readable; test bed, 2026-12-24) — and a second run waited 25 minutes
+        if st=$("${SSHL[@]}" "lab@$ip" "{ sudo -n cloud-init status 2>/dev/null || cloud-init status 2>/dev/null; } | sed -n 's/^status: //p'" 2>/dev/null); then
             [ -z "$up" ] && { up=1; echo "    $n is up ($mm), finishing its first-boot setup…"; }
             case "$st" in
                 done) echo "    $n ready at $ip ($mm)"; eject_seed "$n"; break ;;
@@ -246,15 +278,22 @@ for n in $VMS; do
         sleep 5
     done
 done
+# VMs made before an extra machine existed don't know its name: add it to their /etc/hosts (once)
+for x in $EXTRA; do
+    case " $WANT " in *" $x "*) ;; *) continue ;; esac
+    for n in $VMS; do
+        "${SSHL[@]}" "lab@$(ip_of "$n")" "grep -q ' $x\$' /etc/hosts || echo '$(ip_of "$x") $x' | sudo tee -a /etc/hosts >/dev/null" 2>/dev/null \
+            || echo "    (couldn't add $x to $n's /etc/hosts — is $n running?)"
+    done
+done
 echo
-echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
+echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client$(case " $WANT " in *" rocky "*) echo ", rocky" ;; esac))    Password for everything: @@PW@@"
 '''
-    up = (up.replace("@@NAME@@", img["name"]).replace("@@URL@@", img["url"]).replace("@@OSINFO@@", img["osinfo"])
-          .replace("@@FILE@@", img["file"]).replace("@@UPFILE@@", img["url"].rsplit("/", 1)[1]).replace("@@SUMS@@", img["sums"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
+    up = (up.replace("@@IMGCASE@@", imgcase).replace("@@IMAGE@@", image)
           .replace("@@CACHE@@", q(cache)).replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb)))
           .replace("@@PW@@", PASSWORD))
     down = ("#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n"
-            "#   ./lab-down.sh              both VMs and the lab network (the image stays, for next time)\n"
+            "#   ./lab-down.sh              every lab VM and the lab network (the images stay, for next time)\n"
             "#   ./lab-down.sh client       just that VM (./lab-up.sh then builds a fresh one)\n"
             "#   ./lab-down.sh --all        also the copy of the system image next to the disks\n"
             "# The image cache is never touched: the app's 💿 OS Images page manages it.\n") + common + r'''
@@ -262,11 +301,12 @@ ALL=0; ONLY=""
 for a in "$@"; do
     case "$a" in
         --all) ALL=1 ;;
-        server|client) ONLY="$ONLY $a" ;;
-        *) echo "usage: ./lab-down.sh [--all] [server] [client]"; exit 1 ;;
+        server|client|rocky) ONLY="$ONLY $a" ;;
+        *) echo "usage: ./lab-down.sh [--all] [server] [client] [rocky]"; exit 1 ;;
     esac
 done
-for n in ${ONLY:-$VMS}; do
+for n in ${ONLY:-$ALLVMS}; do
+    [ -z "$ONLY" ] && ! $VIRSH dominfo "ll-$n" >/dev/null 2>&1 && [ "$n" = rocky ] && continue
     $VIRSH destroy "ll-$n" >/dev/null 2>&1 || true
     $VIRSH undefine "ll-$n" --snapshots-metadata --nvram >/dev/null 2>&1 || $VIRSH undefine "ll-$n" >/dev/null 2>&1 || true
     disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done
@@ -281,15 +321,15 @@ if [ -z "$ONLY" ]; then
     echo "The VMs are gone.$([ "$ALL" = 1 ] || echo ' (The system image next to them is kept — ./lab-down.sh --all removes it too.)')"
 fi
 '''.replace("@@NET@@", NET_NAME)
-    ssh = ("#!/usr/bin/env bash\n# log in to a practice VM:  ./lab-ssh.sh server|client [command]\n"
+    ssh = ("#!/usr/bin/env bash\n# log in to a practice VM:  ./lab-ssh.sh server|client|rocky [command]\n"
            'cd "$(dirname "$(readlink -f "$0")")"\n'
            f'ip=$(case "${{1:-server}}" in {ipcase} *) echo "" ;; esac)\n'
-           '[ -n "$ip" ] || { echo "usage: ./lab-ssh.sh server|client [command]"; exit 1; }\n'
+           '[ -n "$ip" ] || { echo "usage: ./lab-ssh.sh server|client|rocky [command]"; exit 1; }\n'
            'shift || true\n'
            'exec ssh -i id_lab -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR '
            '-t "lab@$ip" "$@"\n')
     files = {"lab-up.sh": up, "lab-down.sh": down, "lab-ssh.sh": ssh, "network.xml": network_xml()}
-    for vm in VMS:
+    for vm in ALL_VMS:
         files[f"user-data-{vm}.yaml"] = user_data(vm)
     return files
 

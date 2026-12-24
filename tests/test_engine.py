@@ -1,6 +1,7 @@
 """The parts without screens: lab scripts, images, the module catalog, installing/removing, progress."""
 import hashlib
 import json
+import os
 import re
 import shlex
 import shutil
@@ -27,13 +28,80 @@ def test_lab_scripts(kind, where, image):
     up = files["lab-up.sh"]
     assert "-C -" in up and "--speed-limit" in up and LL.PASSWORD in up
     assert "listen=127.0.0.1" in up and f"STORE_KIND={kind}" in up
-    assert LL.IMAGES[image]["url"] in up and LL.IMAGES[image]["file"] in up and f"base-{image}.img" in up
+    assert LL.IMAGES[image]["url"] in up and LL.IMAGES[image]["file"] in up and 'BASE="$IMGDIR/base-$1.img"' in up
+    assert f"MAIN_IMAGE={image}" in up and f"{image}) NAME=" in up
+    assert "rocky) MAC=1e; IMAGE=rocky-9" in up and "rocky-9) NAME=" in up    # Module 12's machine, its own system
+    # Rocky: cloud-init status as a normal user fails once the VM has been up a while (2026-12-24)
+    assert "sudo -n cloud-init status" in up
     assert "CACHE=/var/lib/libvirt/images/ll101-images" in up
     assert "%%PUBKEY%%" in files["user-data-server.yaml"] and "%%PW%%" in files["user-data-server.yaml"]
     assert 's|%%PUBKEY%%|$PUB|' in up and 's|%%PW%%|$PW|g' in up            # filled in when each VM is made
     assert "server|client" in files["lab-down.sh"]                           # one VM can be removed (rebuild)
     assert "serial=spare$i" in up and 'disk_data "ll-$n-data$i" 1' in up    # the server's extra disks (storage)
     assert 'for i in 1 2 3 4; do disk_rm "ll-$n-data$i"' in files["lab-down.sh"]
+
+
+FAKE_VIRT = r'''#!/bin/bash
+# a stand-in for virsh / virt-install / qemu-img: logs each call; "built" VMs are files in $STATE
+me=$(basename "$0"); echo "$me $*" >> "$LOG"
+[ "$me" = virsh ] && [ "${1:-}" = -c ] && shift 2
+case "$me ${1:-}" in
+    "virsh list") exit 0 ;;
+    "virsh dominfo"|"virsh domstate") [ -f "$STATE/$2" ] || exit 1; echo running ;;
+    "virsh net-info") exit 0 ;;
+    "virsh net-dumpxml") echo "<host mac='52:54:00:c1:01:0a' name='server' ip='192.168.124.10'/>"
+                         echo "<host mac='52:54:00:c1:01:14' name='client' ip='192.168.124.20'/>" ;;
+    "virt-install --osinfo") echo "rocky9 ubuntu24.04" ;;
+    virt-install*) n=$(printf '%s\n' "$@" | grep -A1 -x -- --name | tail -n 1); touch "$STATE/$n" ;;
+    "qemu-img create") for a; do :; done; f=$(printf '%s\n' "$@" | grep '\.qcow2$' | tail -n 1); touch "$f" ;;
+esac
+exit 0
+'''
+
+
+def test_lab_up_builds_rocky_only_when_asked(tmp_path):
+    """lab-up.sh, run for real with stand-ins for libvirt: the usual run builds server and client from the lab's
+    system; `./lab-up.sh rocky` builds Module 12's machine alone, from Rocky's own image, with its fixed address
+    added to a lab network made before it existed; a later plain run starts it with the others."""
+    lab, store, cache, state, bin_ = (tmp_path / x for x in ("lab", "store", "cache", "state", "bin"))
+    for d in (lab, store, cache, state, bin_):
+        d.mkdir()
+    for name, text in LL.lab_files("dir", str(store), 1536, "ubuntu-24.04", str(cache)).items():
+        (lab / name).write_text(text)
+    (cache / LL.IMAGES["ubuntu-24.04"]["file"]).write_text("u")
+    (cache / LL.IMAGES["rocky-9"]["file"]).write_text("r")
+    for t in ("virsh", "virt-install", "qemu-img"):
+        (bin_ / t).write_text(FAKE_VIRT)
+    (bin_ / "ssh").write_text("#!/bin/bash\necho done\n")
+    (bin_ / "curl").write_text("#!/bin/bash\nexit 1\n")
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    log = tmp_path / "log"
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "LOG": str(log), "STATE": str(state), "SUDO": ""}
+
+    def run(*args):
+        log.write_text("")
+        r = subprocess.run(["bash", "lab-up.sh", *args], cwd=lab, env=env, capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stdout + r.stderr
+        return r.stdout, log.read_text().splitlines()
+
+    out, calls = run()
+    installs = [c for c in calls if c.startswith("virt-install --connect")]
+    assert [c.split("--name ")[1].split()[0] for c in installs] == ["ll-server", "ll-client"]
+    assert (store / "base-ubuntu-24.04.img").exists() and not (store / "base-rocky-9.img").exists()
+    assert "rocky" not in out
+
+    out, calls = run("rocky")
+    installs = [c for c in calls if c.startswith("virt-install --connect")]
+    assert len(installs) == 1 and "--name ll-rocky" in installs[0] and "--osinfo rocky9" in installs[0]
+    assert "mac=52:54:00:c1:01:1e" in installs[0] and (store / "base-rocky-9.img").exists()
+    assert any("net-update ll101 add ip-dhcp-host" in c and "ip='192.168.124.30'" in c for c in calls)
+    assert not any("net-update" in c and "192.168.124.10" in c for c in calls)
+    assert "rocky" in out
+
+    out, calls = run()                     # built before: started with the others, nothing new made
+    assert not any(c.startswith("virt-install --connect") for c in calls)
+    assert all(any(f"dominfo ll-{vm}" in c for c in calls) for vm in ("server", "client", "rocky"))
 
 
 def test_parse_sums_formats():
@@ -299,12 +367,14 @@ def test_lab_up_checks_the_image_by_the_publishers_name(image, tmp_path):
     (Found on the first real build, 2026-12-20: "The checksum list doesn't mention ubuntu-24.04.img".)"""
     up = LL.lab_files("dir", str(tmp_path), 1536, image)["lab-up.sh"]
     verify = up[up.index("verify() {"):up.index("\n}\n", up.index("verify() {")) + 3]
+    info = up[up.index("img_info() {"):up.index("\n}\n", up.index("img_info() {")) + 3]
     img = tmp_path / "download"
     img.write_bytes(b"pretend image")
     good = hashlib.sha256(b"pretend image").hexdigest()
     pub = LL.IMAGES[image]["url"].rsplit("/", 1)[1]
     sums = f"{'0' * 64} *other.img\n{good} *{pub}\n"
-    script = f"curl() {{ printf '%s' {shlex.quote(sums)}; }}\n{verify}\nverify {shlex.quote(str(img))}"
+    script = (f"curl() {{ printf '%s' {shlex.quote(sums)}; }}\n{info}\n{verify}\nimg_info {image}\n"
+              f"verify {shlex.quote(str(img))}")
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert r.returncode == 0 and "matches" in r.stdout, r.stdout + r.stderr
     assert LL.parse_sums(sums, pub) is not None, "the app's own lookup finds it under the same name"

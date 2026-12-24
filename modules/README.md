@@ -29,6 +29,9 @@ systems = ["ubuntu-24.04", "ubuntu-26.04", "debian-13"]  # optional: the systems
                                   # 24.04). Add one only after check_the_checks AND a walk on it; a lesson warns
                                   # when the lab runs a system that isn't listed.
 requires = "2026.12.07.4"         # optional: the oldest learn-linux-101 that can run it
+machines = ["rocky"]              # optional: an extra machine the module needs (Module 12's Rocky Linux, .30). It's
+                                  # built only when the learner asks (./lab-up.sh rocky); checks, break, undo,
+                                  # catchup and watchers may then name it (vm = "rocky").
 labs = ["vm"]                     # optional, here or on an exercise: the kinds of lab it works in (default
                                   # both: "vm", "container"). VM-only = needs disks, netplan, a kernel module…
 vm_only = "why, in a few words"   # with labs = ["vm"]: what the container lab says instead of checking it.
@@ -97,7 +100,9 @@ client = '''…'''
 order = ["client", "server"]      # optional: which VM's catch-up runs first (default: server, then client)
 ```
 
-In any text or command, `{server_ip}`, `{client_ip}` and `{password}` are filled in.
+In any text or command, `{server_ip}`, `{client_ip}`, `{rocky_ip}` and `{password}` are filled in, and
+`{lab_dir}` — the lab's folder on the learner's own computer (where lab-up.sh is). A step done on the learner's own
+computer goes under a heading that starts `── On: your computer`: tools/walk_lesson.py skips it.
 
 ## Hints when the learner goes off track (👀, since 2026.12.20.2)
 

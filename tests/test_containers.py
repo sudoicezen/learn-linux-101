@@ -15,7 +15,14 @@ def bash_ok(script: str) -> bool:
 @pytest.mark.parametrize("image", list(LL.container_images()))
 def test_container_lab_scripts(image):
     files = LL.ct_lab_files(image)
-    assert set(files) == {"lab-up.sh", "lab-down.sh", "lab-ssh.sh", "lab-podman.sh", "Containerfile"}
+    assert set(files) == {"lab-up.sh", "lab-down.sh", "lab-ssh.sh", "lab-podman.sh", "Containerfile",
+                          "Containerfile.rocky"}
+    assert "FROM docker.io/rockylinux/rockylinux:9" in files["Containerfile.rocky"]
+    assert "90-cloud-init-users" in files["Containerfile.rocky"] and "systemctl enable sshd" in files["Containerfile.rocky"]
+    # found building it (2026-12-24): with Rocky's 0000 shadow every SSH login was refused in a rootless container
+    assert "chmod 0400 /etc/shadow" in files["Containerfile.rocky"] and "--allowerasing" in files["Containerfile.rocky"]
+    # …and logins collided in logind's session 1 (all share audit session id 1) and hung: no pam_systemd there
+    assert "/pam_systemd.so/d" in files["Containerfile.rocky"] and "/etc/pam.d/system-auth" in files["Containerfile.rocky"]
     for name, text in files.items():
         if name.endswith(".sh"):
             assert bash_ok(text), name
@@ -97,11 +104,24 @@ def test_lab_up_builds_the_image_then_the_two_containers(tmp_path):
     calls = log.read_text().splitlines()
     assert any(c.startswith("podman build --pull=missing -t localhost/ll101-ubuntu-24.04") for c in calls)
     assert any(c.startswith(f"podman network create --subnet {LL.NET}.0/24") for c in calls)
-    for vm, port in LL.CT_PORTS.items():
+    for vm in LL.VMS:
+        port = LL.CT_PORTS[vm]
         run = next(c for c in calls if c.startswith("podman run") and f"--name ll-{vm} " in c)
         assert f"--ip {LL.ip_of(vm)}" in run and f"-p 127.0.0.1:{port}:22" in run and "--no-hosts" in run
         assert any(c.startswith(f"podman exec -i ll-{vm} bash -c") for c in calls)
     assert (lab / "id_lab").exists() and "The lab is up" in r.stdout
+    assert not any(c.startswith(("podman run", "podman build")) and "rocky" in c for c in calls), \
+        "Module 12's machine only when asked"
+    # ./lab-up.sh rocky: its own image from its own file, then that one container alone
+    log.write_text("")
+    r = subprocess.run(["bash", "lab-up.sh", "rocky"], cwd=lab, env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = log.read_text().splitlines()
+    assert any(c.startswith("podman build --pull=missing -t localhost/ll101-rocky-9 -f Containerfile.rocky")
+               for c in calls)
+    runs = [c for c in calls if c.startswith("podman run")]
+    assert len(runs) == 1 and "--name ll-rocky " in runs[0] and f"--ip {LL.ip_of('rocky')}" in runs[0]
+    assert "-p 127.0.0.1:2230:22" in runs[0] and runs[0].rstrip().endswith("localhost/ll101-rocky-9")
 
 
 def test_lab_up_explains_when_the_computer_already_uses_the_labs_addresses(tmp_path):

@@ -102,7 +102,7 @@ def general_hints_ranked(entry: dict, vm: str, e: dict) -> list[tuple[int, str]]
         return []
     out, rc, cmd = [], entry["rc"], w[0]
     where = e.get("where", "")
-    if where in VMS and vm != where:
+    if where in ALL_VMS and vm != where:
         out.append((P_WRONG_VM, f"You typed “{short(entry['cmd'], 40)}” on the {vm}, but this exercise is on the {where}. "
                    f"Use a terminal on the {where} (its prompt says @{where})."))
     if cmd in SESSION_CMDS or (cmd == "sudo" and len(w) > 1 and (w[1] in ("-i", "-s", "su") or w[1] in SESSION_CMDS)):
@@ -188,7 +188,7 @@ class LessonWatch:
         self.installed: set[str] = set()
 
     def vms(self, e: dict) -> list[str]:
-        named = [v for v in VMS if v in e.get("where", "")] or ["server"]
+        named = [v for v in ALL_VMS if v in e.get("where", "")] or ["server"]   # rocky only when named
         return list(dict.fromkeys(named + [w.get("vm", "server") for w in e.get("watch", []) if w.get("run")]
                                   + list(VMS)))   # every VM's log: a command on the wrong one is worth a hint
 
@@ -243,10 +243,23 @@ START_VMS_HOW = "Start the lab's VMs: 🖥 Lab VMs › ▶▶ Start both."
 START_VMS = "The VMs aren't answering. " + START_VMS_HOW
 
 
+def extra_machine(e: dict | None) -> str:
+    """The extra machine an exercise is done on (Module 12's rocky), or ''."""
+    return next((v for v in EXTRA_VMS if v in (e or {}).get("where", "")), "")
+
+
+def EXTRA_HOW(vm: str) -> str:
+    return (f"Module 12 has a machine of its own. Build it (or start it) in a terminal on your own computer:  "
+            f"cd {fill('{lab_dir}')} && ./lab-up.sh {vm}")
+
+
 def not_answering(e: dict, start: str) -> str:
     """What to say when the checks can't reach a VM. Off → how to start it (start: the app's or the CLI's way).
     Running but silent → the learner may have locked SSH out (a firewall, sshd's settings): the exercise's own
     `unreachable` text says how to get back in. libvirt not answering → the old advice."""
+    x = extra_machine(e)
+    if x and vm_info(x)["state"] != "running":     # Module 12's machine isn't built or is off
+        return f"The {x} machine isn't {'running' if vm_info(x)['exists'] else 'built yet'}. {EXTRA_HOW(x)}"
     if lab_kind() == "container":    # checks use podman exec, not SSH: silent means a container isn't running
         off = [vm for vm in VMS if ct_info(vm)["state"] != "running"]
         return (f"The {' and '.join(off) or 'lab'} container{'s' if len(off) != 1 else ''} "

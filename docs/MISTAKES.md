@@ -26,6 +26,14 @@ impossible: then name the test in its place. Started 2026-12-20 from `LESSONS-FR
 - **A shell session's exit code read as the command's.** `su`, `sudo -i`, `bash`, `ssh` return the last exit code
   INSIDE the session. (Command-log rules skip them: test_watch.py `test_general_hints_stay_quiet`.)
 
+- **"server, client" written out where "every machine" was meant.** Module 12 added a third machine, and
+  check_the_checks's own script runner skipped its catch-up (every check "failed after the catch-up"). Loop over
+  `module_vms(m)` or the dict's own keys, never a hand-typed list (test_check_the_checks
+  `test_scripts_run_on_every_machine_they_name`).
+- **A save point older than the thing it should contain.** The test bed's `fresh` save points predated rocky, so
+  going back took the client's `rocky` line away. When the lab grows, renew the save points, and make the module's
+  catch-up repair what an older save point lacks.
+
 ## Modules and checks
 
 - **A check trusted because it's green.** Every lesson check must fail on a fresh VM, pass after the exercise, and

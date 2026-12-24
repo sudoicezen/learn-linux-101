@@ -52,7 +52,8 @@ def vm_info(vm: str, cfg: dict | None = None) -> dict:
 
 
 def lab_vms(cfg: dict | None = None) -> list[dict]:
-    return [vm_info(vm, cfg) for vm in VMS]
+    """server and client, and an extra machine (rocky) once it's built."""
+    return [vm_info(vm, cfg) for vm in VMS] + [i for i in (vm_info(vm, cfg) for vm in EXTRA_VMS) if i["exists"]]
 
 
 def network_state(cfg: dict | None = None) -> str:
@@ -237,7 +238,7 @@ def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
             say(f"Module {m['number']} — needs the VM lab, skipped")
             continue
         cu = m.get("catchup") or {}
-        for vm in dict.fromkeys([*(cu.get("order") or []), *VMS]):   # "order" first (e.g. the client), then the rest
+        for vm in dict.fromkeys([*(cu.get("order") or []), *module_vms(m)]):   # "order" first (e.g. the client), then the rest
             if cu.get(vm):
                 say(f"Module {m['number']} — {vm}…")
                 rc, out = run_on(vm, cu[vm], cfg, timeout=900)

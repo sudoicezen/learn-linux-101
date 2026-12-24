@@ -80,7 +80,7 @@ def _cli_terminal(vm: str, cfg: dict) -> None:
 
 def _cli_fault(e: dict, what: str, cfg: dict) -> bool:
     done_on = []
-    for vm in VMS:
+    for vm in ALL_VMS:
         if (e.get(what) or {}).get(vm):
             rc, out = run_on(vm, e[what][vm], cfg, timeout=120)
             if rc != 0:
@@ -183,7 +183,7 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
             if _yes("Show a solution? (Try it yourself first — it sticks much better.)"):
                 print(f"{C}{fill(e.get('solution') or '(No solution written for this one.)').rstrip()}{X}")
         elif k == "t":
-            _cli_terminal(e.get("where", "server") if e.get("where") in VMS else "server", cfg)
+            _cli_terminal(e.get("where", "server") if e.get("where") in ALL_VMS else "server", cfg)
         elif k == "c" and not e.get("check"):
             return "done"
         elif k == "n":
@@ -227,6 +227,10 @@ def _cli_start(want: str | None = None) -> int:
     if not all(reachable(vm, cfg) for vm in VMS):
         print(f"{Y}not answering.{X} Start them: ./learn-linux-101.py up")
         return 1
+    for vm in module_vms(m)[len(VMS):]:          # Module 12's rocky machine: built only for it
+        if not reachable(vm, cfg):
+            print(f"{Y}the {vm} machine isn't answering.{X} {EXTRA_HOW(vm)}")
+            return 1
     print(f"{G}ok{X}")
     t = prog["touched"].get(m["id"], {})
     behind_ids = {x["id"] for x in mods if x["number"] < m["number"] and x["id"] not in prog["modules"]} | {e["id"] for e in cached_catalog().get("modules", [])
@@ -259,7 +263,7 @@ def _cli_start(want: str | None = None) -> int:
         print(reflow(fill(m["intro"])) + "\n")
     print(f"{D}Work in a second terminal logged in to the VM; this one checks your work every few seconds and "
           f"moves on by itself.{X}")
-    _cli_terminal(m["exercise"][start].get("where", "server") if m["exercise"][start].get("where") in VMS
+    _cli_terminal(m["exercise"][start].get("where", "server") if m["exercise"][start].get("where") in ALL_VMS
                   else "server", cfg)
     order = list(range(start, len(m["exercise"]))) + list(range(0, start))
     try:

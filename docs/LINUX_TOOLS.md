@@ -189,3 +189,39 @@ server's four spare disks (serials spare…spare4) are there on each.
   user `nginx`.
 - **SELinux can't be practised in a container:** `getenforce` = Disabled, `ls -Z` shows `?`. SELinux belongs to
   the host's kernel, and Ubuntu's uses AppArmor. Only a Rocky/Alma VM has it.
+
+## The Rocky 9 VM (Module 12's machine, 2026-12-24, test bed, Rocky 9.9 GenericCloud image)
+- Starts with SELinux Enforcing, auditd running, chronyd, sshd. NOT installed: firewalld, nginx, nano, vim-enhanced
+  (only vim-minimal = vi), bash-completion, tmux. Installed: man-db, tar, curl, policycoreutils-python-utils,
+  setroubleshoot-server. Repos: appstream, baseos, extras. Boots in ~25 s on the lab's cloud-init.
+- `cloud-init status` as a normal user, once the VM has been up a while: a Python traceback, "PermissionError:
+  /run/cloud-init/cloud.cfg" (lab can't even list /run/cloud-init). `sudo -n cloud-init status` works → lab-up.sh.
+- dnf asks "Is this ok [y/N]: " (Enter = no). The first EPEL install asks a second time, to import the key
+  "Fedora (epel9) <epel@fedoraproject.org>". `dnf info --installed htop` → "From repo    : epel". `dnf history`
+  works as lab; `dnf history undo last` adds a line "history undo last" (Action Removed).
+- `useradd maria` makes the home (CREATE_HOME). `/etc/sudoers`: `%wheel  ALL=(ALL)  ALL`; `sudo -l -U maria` →
+  (ALL) ALL. passwd via a pipe printed no BAD PASSWORD for learnlinux (interactive: unverified).
+- firewalld: default zone public (eth0), services cockpit dhcpv6-client ssh; zones block dmz drop external home
+  internal nm-shared public trusted work. A blocked port: curl "(7) Failed to connect … after 0 ms: Couldn't
+  connect to server" at once (REJECT), where ufw's deny makes it wait. `--add-service` alone is gone after
+  `--reload`; `--permanent` alone does nothing until `--reload`.
+- nginx: not started on install; /etc/nginx has conf.d and default.d, no sites-*; pages /usr/share/nginx/html
+  (httpd_sys_content_t); workers run as nginx.
+- SELinux: a file made in ~ and `sudo mv`ed into /usr/share/nginx/html keeps user_home_t → 403, error.log "(13:
+  Permission denied)"; `ls -l` shows `-rw-r--r--.`. The AVC is in /var/log/audit/audit.log ("avc: denied { read }
+  … comm="nginx" … tcontext=…user_home_t"), but **`ausearch -m avc` said "<no matches>"** (with -ts recent and
+  today too) and setroubleshoot logged nothing: the lesson uses `grep denied` on the log. `restorecon -v` →
+  "Relabeled … to …httpd_sys_content_t". `semanage port -l` failed: "SELinux policy is not managed or store cannot
+  be accessed" (over ssh, sudo; not used). getsebool httpd_can_network_connect → off.
+- **The Rocky container (2026-12-24, rootless podman 4.9, rockylinux:9 image) — three things the VM doesn't have:**
+  1. The image has `curl-minimal`; `dnf install curl` conflicts ("cannot install the best candidate") — needs
+     `--allowerasing` to swap in the full curl the VM has.
+  2. /etc/shadow is mode 0000 (as on the VM), but in a rootless container the setuid helper `unix_chkpwd` can't read
+     it: every SSH login refused, "could not obtain user info (lab)" + "Access denied … by PAM account
+     configuration". Mode 0400 fixes it; useradd/chpasswd/userdel keep that mode.
+  3. Every process has audit session id 1 (`/proc/self/sessionid`), and systemd 252's logind names a login's
+     session after it: logins right after or beside another collide ("Couldn't move process … to
+     session-1.scope: No such file or directory", session-1.scope "Failed with result 'resources'") and `su -l`
+     hangs. Taking pam_systemd out of the PAM stacks: 6 parallel ssh logins + 3 quick `su -l` all fine.
+  firewalld in it: `firewall-cmd --state` running, services work, a blocked port is refused at once as on the VM.
+  podman's DNS answers for `rocky` inside the lab network, so the client resolves it without /etc/hosts.

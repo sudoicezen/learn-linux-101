@@ -267,6 +267,9 @@ class FakeApp:
     def reachable(self, vm, cfg):
         return self.up
 
+    def module_vms(self, m):
+        return list(self.VMS) + list(m.get("machines", []))
+
     def ip_of(self, vm):
         return f"192.0.2.{self.VMS[vm]}"
 
@@ -297,3 +300,12 @@ def test_main_asks_first_and_no_changes_nothing(lab, tmp_path, monkeypatch):
     monkeypatch.setattr(CC, "load_app", lambda: FakeApp(lab, [module()], tmp_path))
     monkeypatch.setattr("builtins.input", lambda prompt: "n")
     assert CC.main([]) == 1 and not lab.log and not (tmp_path / "check-the-checks.log").exists()
+
+
+def test_scripts_run_on_every_machine_they_name():
+    """Module 12's catch-up, break and undo are on rocky: the first real run skipped them (it only knew server and
+    client), and every check failed "after the catch-up" (test bed, 2026-12-24)."""
+    ran = []
+    ok, reached, _ = CC.run_script({"rocky": "true", "client": "true"}, lambda vm, s, t: (ran.append(vm), (0, ""))[1],
+                                    order=[])
+    assert ok and reached and ran == ["client", "rocky"]

@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_VERSION = "2026.12.23.5"  # shown in the title bar and by --version; bump on every release
+APP_VERSION = "2026.12.23.6"  # shown in the title bar and by --version; bump on every release
 if "--version" in sys.argv[1:]:
     print(f"learn-linux-101 {APP_VERSION}")
     sys.exit(0)
@@ -187,6 +187,11 @@ MODULES_DIR = DATA_DIR / "modules"            # the installed lab modules (one .
 LAB_DIR_DEFAULT = HOME / "learn-linux-101-lab"
 NET_NAME, NET = "ll101", "192.168.124"
 VMS = {"server": 10, "client": 20}             # name → last part of its address
+# Machines only a module that names them (`machines`) needs, built only then (./lab-up.sh rocky), always from
+# their own system: Module 12's Rocky Linux, to try the Red Hat family for real.
+EXTRA_VMS = {"rocky": 30}
+EXTRA_IMAGE = {"rocky": "rocky-9"}
+ALL_VMS = {**VMS, **EXTRA_VMS}
 PASSWORD = "learnlinux"                        # one simple password for the whole lab (reachable only from here)
 UPDATE_REPO, UPDATE_BRANCH, SCRIPT_NAME = "sudoicezen/learn-linux-101", "main", "learn-linux-101.py"
 UPDATE_CHECK_INTERVAL = 20 * 3600             # automatic update checks at most about once a day
@@ -194,7 +199,7 @@ OFFLINE = os.environ.get("LL101_OFFLINE") == "1"   # tests: never touch the netw
 
 
 def ip_of(vm: str) -> str:
-    return f"{NET}.{VMS[vm]}"
+    return f"{NET}.{ALL_VMS[vm]}"
 
 
 def _read_json(p: Path) -> dict | None:
@@ -409,15 +414,24 @@ def module_problems(m: dict) -> list[str]:
             out.append(f"exercise id '{e.get('id')}' is used twice")
         ids.add(e.get("id"))
         for c in e.get("check", []):
-            if c.get("vm") not in VMS or not c.get("run") or not c.get("says"):
-                out.append(f"exercise '{e.get('id')}': a check needs vm (server/client), run and says")
+            if c.get("vm") not in module_vms(m) or not c.get("run") or not c.get("says"):
+                out.append(f"exercise '{e.get('id')}': a check needs vm (server/client, or a machine the module "
+                           "lists in 'machines'), run and says")
         if e.get("kind") == "breakfix" and not (e.get("break") and e.get("undo")):
             out.append(f"exercise '{e.get('id')}': a break-fix needs 'break' and 'undo'")
+    if not isinstance(m.get("machines", []), list) or any(v not in EXTRA_VMS for v in m.get("machines", [])):
+        out.append(f"'machines' lists the extra machines a module needs: {', '.join(EXTRA_VMS)}")
     order = (m.get("catchup") or {}).get("order") if isinstance(m.get("catchup"), dict) else None
-    if order is not None and (not isinstance(order, list) or any(v not in VMS for v in order)
+    if order is not None and (not isinstance(order, list) or any(v not in module_vms(m) for v in order)
                               or len(set(order)) != len(order)):
         out.append("catchup.order must list VMs (server, client), each once")
     return out
+
+
+def module_vms(m: dict | None) -> list[str]:
+    """The machines a module uses: server and client, plus the extra ones it lists in `machines` (rocky)."""
+    extra = (m or {}).get("machines", [])
+    return [*VMS, *(v for v in extra if v in EXTRA_VMS)] if isinstance(extra, list) else list(VMS)
 
 
 def parse_module(data: bytes, name: str = "") -> tuple[dict | None, str]:
@@ -476,8 +490,11 @@ def system_warning(m: dict, cfg: dict) -> str:
 
 def fill(text: str) -> str:
     """Placeholders a module can use in its text and commands."""
-    for vm in VMS:
+    for vm in ALL_VMS:
         text = text.replace(f"{{{vm}_ip}}", ip_of(vm))
+    if "{lab_dir}" in text:                       # where lab-up.sh is, on the learner's own computer
+        text = text.replace("{lab_dir}", str(lab_dir()).replace(str(HOME), "~", 1)
+                            if str(lab_dir()).startswith(str(HOME) + "/") else str(lab_dir()))
     return text.replace("{password}", PASSWORD).replace("{net}", NET)
 
 
@@ -916,7 +933,7 @@ disk_data() {   # NAME SIZE_GB: a blank extra disk
 disk_rm() { if [ "$STORE_KIND" = zvol ]; then $SUDO zfs destroy -r "$STORE/$1" 2>/dev/null; else $SUDO rm -f "$STORE/$1.qcow2"; fi; return 0; }
 store_destroy() {   # removes the lab's OWN files only — the folder may be shared with other VMs or files
     local n i
-    for n in $VMS; do disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done; done
+    for n in $ALLVMS; do disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done; done
     $SUDO rm -f "$IMGDIR"/base-*.img "$IMGDIR"/base-*.img.part
     $SUDO rmdir "$IMGDIR" 2>/dev/null
     case "$STORE_KIND" in
@@ -973,7 +990,7 @@ def storage_options() -> list[dict]:
 
 
 def user_data(vm: str) -> str:
-    hosts = "\n".join(f"      {ip_of(n)} {n}" for n in VMS)
+    hosts = "\n".join(f"      {ip_of(n)} {n}" for n in ALL_VMS)
     return "\n".join([
         # prefer_fqdn_over_hostname: on Rocky/Alma cloud-init otherwise wants a full domain name, finds none for
         # "server" and names the VM "localhost" (seen on the test bed, Rocky 9.9, 2026-12-21)
@@ -990,7 +1007,7 @@ def user_data(vm: str) -> str:
 
 def network_xml() -> str:
     hosts = "".join(f"      <host mac='52:54:00:c1:01:{n:02x}' name='{vm}' ip='{NET}.{n}'/>\n"
-                    for vm, n in VMS.items())
+                    for vm, n in ALL_VMS.items())
     return (f"<network>\n  <name>{NET_NAME}</name>\n  <forward mode='nat'/>\n  <bridge name='virbr-{NET_NAME}' stp='on'/>\n"
             f"  <ip address='{NET}.1' netmask='255.255.255.0'>\n    <dhcp>\n      <range start='{NET}.100' "
             f"end='{NET}.200'/>\n{hosts}    </dhcp>\n  </ip>\n</network>\n")
@@ -1001,14 +1018,31 @@ def lab_files(store_kind: str, store: str, ram_mb: int = 1536, image: str = DEFA
     q = shlex.quote
     if store_kind not in ("dir", "zvol", "btrfs"):
         raise ValueError(f"unknown disk location kind: {store_kind!r}")
-    img = IMAGES.get(image) or IMAGES[DEFAULT_IMAGE]
+    image = image if image in IMAGES else DEFAULT_IMAGE
     imgdir = f"/var/lib/libvirt/images/{NET_NAME}-base" if store_kind == "zvol" else store
-    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
+    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in ALL_VMS)
+    # each machine: its MAC address byte and its system (the extra machines always have their own)
+    vmcase = " ".join(f"{vm}) MAC={n:02x}; IMAGE={EXTRA_IMAGE.get(vm, image)} ;;" for vm, n in ALL_VMS.items())
+    imgcase = "\n".join(
+        f"        {k}) NAME={q(IMAGES[k]['name'])}; URL={q(IMAGES[k]['url'])}; FILE={q(IMAGES[k]['file'])}; "
+        f"SUMS={q(IMAGES[k]['sums'])}; OSINFO={q(IMAGES[k]['osinfo'])} ;;"
+        for k in dict.fromkeys([image, *EXTRA_IMAGE.values()]))
     common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\nVIRSH="virsh -c qemu:///system"\n'
-              f'VMS="{" ".join(VMS)}"\nip_of() {{ case "$1" in {ipcase} esac; }}\n'
+              f'VMS="{" ".join(VMS)}"; EXTRA="{" ".join(EXTRA_VMS)}"; ALLVMS="$VMS $EXTRA"\n'
+              f'ip_of() {{ case "$1" in {ipcase} esac; }}\nvm_of() {{ case "$1" in {vmcase} esac; }}\n'
               f"STORE_KIND={store_kind}; STORE={q(store)}; IMGDIR={q(imgdir)}\n" + STORE_FUNCS)
-    builds = "\n".join(f"build_vm {vm} {n:02x}" for vm, n in VMS.items())
-    up = "#!/usr/bin/env bash\n# learn-linux-101: build the two practice VMs (or start them if they exist).\n" + common + r'''
+    up = ("#!/usr/bin/env bash\n# learn-linux-101: build the two practice VMs (or start them if they exist).\n"
+          "#   ./lab-up.sh            server and client (and starts rocky, if it was built)\n"
+          "#   ./lab-up.sh rocky      Module 12's Rocky Linux machine (built from its own system image)\n"
+          "#   ./lab-up.sh client     just that one\n") + common + r'''
+ONLY=""
+for a in "$@"; do
+    case " $ALLVMS " in *" $a "*) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-up.sh [server] [client] [rocky]"; exit 1 ;; esac
+done
+WANT=$ONLY
+if [ -z "$WANT" ]; then      # the usual two, and an extra machine only if it was built before
+    WANT=$VMS; for n in $EXTRA; do $VIRSH dominfo "ll-$n" >/dev/null 2>&1 && WANT="$WANT $n"; done
+fi
 for t in virsh virt-install qemu-img curl ssh-keygen ssh; do
     command -v "$t" >/dev/null || { echo "Missing: $t. Install: sudo apt install qemu-kvm libvirt-daemon-system virtinst qemu-utils curl"; exit 1; }
 done
@@ -1020,8 +1054,13 @@ store_prep || { echo "Couldn't prepare $STORE for the VMs' disks."; exit 1; }
 # The system image: from the image cache (the app's 💿 OS Images page fills it), downloaded into it if it isn't
 # there yet, then copied next to the disks — so refreshing the cache never touches VMs made from it.
 CACHE=@@CACHE@@
-CACHED="$CACHE/@@FILE@@"
-BASE="$IMGDIR/base-@@IMAGE@@.img"
+MAIN_IMAGE=@@IMAGE@@
+img_info() {   # an image's name, address, file, checksum list and virt-install system name
+    case "$1" in
+@@IMGCASE@@
+    esac
+    UPFILE=${URL##*/}
+}
 fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
     local s=""; [ -w "$(dirname "$2")" ] || s=sudo
     for ipv in "" -4 -4; do
@@ -1033,8 +1072,8 @@ fetch() {   # URL FILE (resumes; retries over IPv4 when IPv6 stalls)
 }
 verify() {   # FILE: does it match the publisher's checksum list? (a damaged or changed download is deleted)
     local sums file re want got
-    file=@@UPFILE@@; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
-    sums=$(curl -fsSL --retry 3 --connect-timeout 20 "@@SUMS@@") || { echo "Couldn't read the checksum list @@SUMS@@ — without it the download can't be checked."; return 1; }
+    file=$UPFILE; re=$(printf '%s' "$file" | sed 's/[.]/\\./g')
+    sums=$(curl -fsSL --retry 3 --connect-timeout 20 "$SUMS") || { echo "Couldn't read the checksum list $SUMS — without it the download can't be checked."; return 1; }
     want=$(printf '%s\n' "$sums" | grep -E "(^|[ *(/])$re([ )]|$)" | grep -oE '[0-9a-f]{128}|[0-9a-f]{64}' | head -n 1)
     case ${#want} in
         128) got=$(sha512sum < "$1" | cut -d' ' -f1) ;;
@@ -1046,33 +1085,41 @@ verify() {   # FILE: does it match the publisher's checksum list? (a damaged or 
     fi
     echo "    checked: it matches the publisher's checksum."
 }
-if ! $SUDO test -f "$BASE"; then
-    if [ -n "${LAB_IMAGE:-}" ]; then
-        $SUDO cp "$LAB_IMAGE" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
-    else
-        if [ ! -f "$CACHED" ]; then
-            [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
-            echo ">>> Downloading @@NAME@@ into the image cache (once). Ctrl+C is safe: running this again resumes."
-            # a finished download that wasn't checked yet (the check failed to run) is checked, not fetched again
-            [ -f "$CACHED.unverified" ] || fetch "@@URL@@" "$CACHED.unverified" || { echo "The download keeps stalling. Get it yourself: @@URL@@"
-                                        echo "then: LAB_IMAGE=/path/to/file ./lab-up.sh"; exit 1; }
-            verify "$CACHED.unverified" || exit 1
-            mv "$CACHED.unverified" "$CACHED"
-        fi
-        echo ">>> Copying @@NAME@@ from the image cache"
-        $SUDO cp "$CACHED" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
+ensure_base() {   # IMAGE → BASE, the copy of that system's image next to the disks
+    local cached
+    img_info "$1"; BASE="$IMGDIR/base-$1.img"; cached="$CACHE/$FILE"
+    $SUDO test -f "$BASE" && return 0
+    if [ -n "${LAB_IMAGE:-}" ] && [ "$1" = "$MAIN_IMAGE" ]; then
+        $SUDO cp "$LAB_IMAGE" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"; return
     fi
-fi
-OSI=@@OSINFO@@     # older virt-install doesn't know the newest systems: use a generic recent Linux then
-virt-install --osinfo list 2>/dev/null | grep -qw "$OSI" || OSI=linux2022
+    if [ ! -f "$cached" ]; then
+        [ -d "$CACHE" ] || sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 "$CACHE"
+        echo ">>> Downloading $NAME into the image cache (once). Ctrl+C is safe: running this again resumes."
+        # a finished download that wasn't checked yet (the check failed to run) is checked, not fetched again
+        [ -f "$cached.unverified" ] || fetch "$URL" "$cached.unverified" || { echo "The download keeps stalling. Get it yourself: $URL"
+                                    echo "and put it in the image cache as $cached"; exit 1; }
+        verify "$cached.unverified" || exit 1
+        mv "$cached.unverified" "$cached"
+    fi
+    echo ">>> Copying $NAME from the image cache"
+    $SUDO cp "$cached" "$BASE.part" && $SUDO mv "$BASE.part" "$BASE"
+}
 $VIRSH net-info @@NET@@ >/dev/null 2>&1 || { $VIRSH net-define network.xml && $VIRSH net-autostart @@NET@@; }
 $VIRSH net-start @@NET@@ >/dev/null 2>&1 || true
-build_vm() {   # name, mac byte
-    local n=$1 mac=$2
+build_vm() {   # name
+    local n=$1 OSI
+    vm_of "$n"
     if $VIRSH dominfo "ll-$n" >/dev/null 2>&1; then
         [ "$($VIRSH domstate "ll-$n")" = running ] && echo "ll-$n is running" || { $VIRSH start "ll-$n" >/dev/null && echo "ll-$n started"; }
         return
     fi
+    ensure_base "$IMAGE"
+    OSI=$OSINFO     # older virt-install doesn't know the newest systems: use a generic recent Linux then
+    virt-install --osinfo list 2>/dev/null | grep -qw "$OSI" || OSI=linux2022
+    # a lab network made before this machine existed has no fixed address for it: add one
+    $VIRSH net-dumpxml @@NET@@ 2>/dev/null | grep -q "ip='$(ip_of "$n")'" || \
+        $VIRSH net-update @@NET@@ add ip-dhcp-host "<host mac='52:54:00:c1:01:$MAC' name='$n' ip='$(ip_of "$n")'/>" \
+            --live --config >/dev/null || { echo "Couldn't give $n its address in the lab network."; exit 1; }
     echo ">>> ll-$n"
     [ -f known_hosts ] && ssh-keygen -q -f known_hosts -R "$(ip_of "$n")" >/dev/null 2>&1 || true   # a new VM, a new host key
     disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done
@@ -1091,11 +1138,11 @@ build_vm() {   # name, mac byte
     virt-install --connect qemu:///system --name "ll-$n" --memory @@RAM@@ --vcpus 2 --import \
         --disk "path=$(disk_path "ll-$n"),bus=virtio,$(disk_opts)" \
         --disk "path=$(disk_path "ll-$n-data1"),bus=virtio,serial=spare,$(disk_opts)" "${extra[@]}" \
-        --network "network=@@NET@@,mac=52:54:00:c1:01:$mac" --osinfo "$OSI" \
+        --network "network=@@NET@@,mac=52:54:00:c1:01:$MAC" --osinfo "$OSI" \
         --cloud-init "user-data=$ud" --graphics vnc,listen=127.0.0.1 --video virtio --noautoconsole || { rm -f "$ud"; exit 1; }
     rm -f "$ud"
 }
-''' + builds + r'''
+for n in $WANT; do build_vm "$n"; done
 # virt-install's first-boot disc (cloud-init settings) is deleted once the VM is set up, but the running VM still
 # names it: a save point taken then couldn't be restored ("Cannot access storage file …cloudinit.iso"). Eject it.
 eject_seed() {
@@ -1106,11 +1153,13 @@ eject_seed() {
 }
 echo ">>> Waiting for the first boot (a minute or two; progress below)..."
 SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
-for n in $VMS; do
+for n in $WANT; do
     ip=$(ip_of "$n"); t0=$SECONDS; last=0; up=""
     while :; do
         el=$(( SECONDS - t0 )); mm=$(printf '%dm%02ds' $((el / 60)) $((el % 60)))
-        if st=$("${SSHL[@]}" "lab@$ip" "cloud-init status 2>/dev/null | sed -n 's/^status: //p'" 2>/dev/null); then
+        # as root when sudo works already: on Rocky, cloud-init status as a normal user fails once the VM has been
+        # up a while (/run/cloud-init isn't readable; test bed, 2026-12-24) — and a second run waited 25 minutes
+        if st=$("${SSHL[@]}" "lab@$ip" "{ sudo -n cloud-init status 2>/dev/null || cloud-init status 2>/dev/null; } | sed -n 's/^status: //p'" 2>/dev/null); then
             [ -z "$up" ] && { up=1; echo "    $n is up ($mm), finishing its first-boot setup…"; }
             case "$st" in
                 done) echo "    $n ready at $ip ($mm)"; eject_seed "$n"; break ;;
@@ -1125,15 +1174,22 @@ for n in $VMS; do
         sleep 5
     done
 done
+# VMs made before an extra machine existed don't know its name: add it to their /etc/hosts (once)
+for x in $EXTRA; do
+    case " $WANT " in *" $x "*) ;; *) continue ;; esac
+    for n in $VMS; do
+        "${SSHL[@]}" "lab@$(ip_of "$n")" "grep -q ' $x\$' /etc/hosts || echo '$(ip_of "$x") $x' | sudo tee -a /etc/hosts >/dev/null" 2>/dev/null \
+            || echo "    (couldn't add $x to $n's /etc/hosts — is $n running?)"
+    done
+done
 echo
-echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
+echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client$(case " $WANT " in *" rocky "*) echo ", rocky" ;; esac))    Password for everything: @@PW@@"
 '''
-    up = (up.replace("@@NAME@@", img["name"]).replace("@@URL@@", img["url"]).replace("@@OSINFO@@", img["osinfo"])
-          .replace("@@FILE@@", img["file"]).replace("@@UPFILE@@", img["url"].rsplit("/", 1)[1]).replace("@@SUMS@@", img["sums"]).replace("@@IMAGE@@", image if image in IMAGES else DEFAULT_IMAGE)
+    up = (up.replace("@@IMGCASE@@", imgcase).replace("@@IMAGE@@", image)
           .replace("@@CACHE@@", q(cache)).replace("@@NET@@", NET_NAME).replace("@@RAM@@", str(int(ram_mb)))
           .replace("@@PW@@", PASSWORD))
     down = ("#!/usr/bin/env bash\n# learn-linux-101: remove the practice VMs, their disks and their network. Nothing else.\n"
-            "#   ./lab-down.sh              both VMs and the lab network (the image stays, for next time)\n"
+            "#   ./lab-down.sh              every lab VM and the lab network (the images stay, for next time)\n"
             "#   ./lab-down.sh client       just that VM (./lab-up.sh then builds a fresh one)\n"
             "#   ./lab-down.sh --all        also the copy of the system image next to the disks\n"
             "# The image cache is never touched: the app's 💿 OS Images page manages it.\n") + common + r'''
@@ -1141,11 +1197,12 @@ ALL=0; ONLY=""
 for a in "$@"; do
     case "$a" in
         --all) ALL=1 ;;
-        server|client) ONLY="$ONLY $a" ;;
-        *) echo "usage: ./lab-down.sh [--all] [server] [client]"; exit 1 ;;
+        server|client|rocky) ONLY="$ONLY $a" ;;
+        *) echo "usage: ./lab-down.sh [--all] [server] [client] [rocky]"; exit 1 ;;
     esac
 done
-for n in ${ONLY:-$VMS}; do
+for n in ${ONLY:-$ALLVMS}; do
+    [ -z "$ONLY" ] && ! $VIRSH dominfo "ll-$n" >/dev/null 2>&1 && [ "$n" = rocky ] && continue
     $VIRSH destroy "ll-$n" >/dev/null 2>&1 || true
     $VIRSH undefine "ll-$n" --snapshots-metadata --nvram >/dev/null 2>&1 || $VIRSH undefine "ll-$n" >/dev/null 2>&1 || true
     disk_rm "ll-$n"; for i in 1 2 3 4; do disk_rm "ll-$n-data$i"; done
@@ -1160,15 +1217,15 @@ if [ -z "$ONLY" ]; then
     echo "The VMs are gone.$([ "$ALL" = 1 ] || echo ' (The system image next to them is kept — ./lab-down.sh --all removes it too.)')"
 fi
 '''.replace("@@NET@@", NET_NAME)
-    ssh = ("#!/usr/bin/env bash\n# log in to a practice VM:  ./lab-ssh.sh server|client [command]\n"
+    ssh = ("#!/usr/bin/env bash\n# log in to a practice VM:  ./lab-ssh.sh server|client|rocky [command]\n"
            'cd "$(dirname "$(readlink -f "$0")")"\n'
            f'ip=$(case "${{1:-server}}" in {ipcase} *) echo "" ;; esac)\n'
-           '[ -n "$ip" ] || { echo "usage: ./lab-ssh.sh server|client [command]"; exit 1; }\n'
+           '[ -n "$ip" ] || { echo "usage: ./lab-ssh.sh server|client|rocky [command]"; exit 1; }\n'
            'shift || true\n'
            'exec ssh -i id_lab -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR '
            '-t "lab@$ip" "$@"\n')
     files = {"lab-up.sh": up, "lab-down.sh": down, "lab-ssh.sh": ssh, "network.xml": network_xml()}
-    for vm in VMS:
+    for vm in ALL_VMS:
         files[f"user-data-{vm}.yaml"] = user_data(vm)
     return files
 
@@ -1261,7 +1318,8 @@ def vm_info(vm: str, cfg: dict | None = None) -> dict:
 
 
 def lab_vms(cfg: dict | None = None) -> list[dict]:
-    return [vm_info(vm, cfg) for vm in VMS]
+    """server and client, and an extra machine (rocky) once it's built."""
+    return [vm_info(vm, cfg) for vm in VMS] + [i for i in (vm_info(vm, cfg) for vm in EXTRA_VMS) if i["exists"]]
 
 
 def network_state(cfg: dict | None = None) -> str:
@@ -1446,7 +1504,7 @@ def catch_up(mods: list[dict], cfg: dict, say=print) -> tuple[bool, str]:
             say(f"Module {m['number']} — needs the VM lab, skipped")
             continue
         cu = m.get("catchup") or {}
-        for vm in dict.fromkeys([*(cu.get("order") or []), *VMS]):   # "order" first (e.g. the client), then the rest
+        for vm in dict.fromkeys([*(cu.get("order") or []), *module_vms(m)]):   # "order" first (e.g. the client), then the rest
             if cu.get(vm):
                 say(f"Module {m['number']} — {vm}…")
                 rc, out = run_on(vm, cu[vm], cfg, timeout=900)
@@ -1504,7 +1562,9 @@ def open_screen(vm: str) -> bool:
 # reach no further than the learner's own user namespace. Only the lab's own containers are ever touched.
 LAB_KINDS = {"vm": "Two VMs (libvirt/KVM) — every module",
              "container": "Two containers (podman) — no KVM, no sudo; the disk and netplan exercises need the VMs"}
-CT_PORTS = {"server": 2210, "client": 2220}      # ssh into them on 127.0.0.1 only
+CT_PORTS = {"server": 2210, "client": 2220, "rocky": 2230}      # ssh into them on 127.0.0.1 only
+# Module 12's machine: Rocky Linux's own container image (no SELinux in a container: the host's kernel decides)
+EXTRA_CONTAINER = {"rocky-9": "docker.io/rockylinux/rockylinux:9"}
 CT_CAPS = "NET_ADMIN,NET_RAW,SYS_ADMIN"
 
 
@@ -1624,16 +1684,53 @@ def container_file(image: str) -> str:
         ""])
 
 
+def rocky_container_file(image: str = "rocky-9") -> str:
+    """The rocky machine's image: Rocky Linux's container image, made to behave like its cloud image in a VM."""
+    return "\n".join([
+        f"# learn-linux-101: the image Module 12's machine is made from ({IMAGES[image]['name']}).",
+        "# Made by lab-up.sh rocky (podman build). Plain text: read it, change it, build it yourself.",
+        f"FROM {EXTRA_CONTAINER[image]}",
+        "# A container image leaves out manual pages (tsflags=nodocs) and most tools: put back what the cloud image has",
+        "# (--allowerasing: its curl-minimal makes way for the full curl, as on the VM).",
+        "RUN sed -i '/^tsflags=nodocs/d' /etc/dnf/dnf.conf \\",
+        " && dnf -y -q install --allowerasing systemd openssh-server sudo passwd procps-ng iproute iputils hostname less \\",
+        "        vim-minimal man-db man-pages curl tar findutils which file >/dev/null \\",
+        " && dnf -q clean all \\",
+        " && useradd -m -s /bin/bash lab \\",
+        f" && echo 'lab:{PASSWORD}' | chpasswd \\",
+        "# as cloud-init leaves it on a Rocky VM",
+        " && echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/50-cloud-init.conf \\",
+        " && printf 'lab ALL=(ALL) NOPASSWD:ALL\\n' > /etc/sudoers.d/90-cloud-init-users \\",
+        " && chmod 440 /etc/sudoers.d/90-cloud-init-users \\",
+        " && systemctl enable sshd \\",
+        "# Rocky's /etc/shadow is mode 0000; in a rootless container the setuid helper unix_chkpwd can't read that,",
+        "# and every SSH login is refused (\"could not obtain user info\"). 0400: still root's alone.",
+        " && chmod 0400 /etc/shadow \\",
+        "# Every process in a rootless container has the same audit session id (1), and Rocky's systemd 252 names each",
+        "# login's logind session after it: a login right after or beside another collides (\"Couldn't move process",
+        "# … to session-1.scope\") and hangs. No logind sessions here (pam_systemd): logins work, side by side.",
+        " && sed -i '/pam_systemd.so/d' /etc/pam.d/system-auth /etc/pam.d/password-auth /etc/pam.d/runuser-l \\",
+        "        /etc/pam.d/smartcard-auth /etc/pam.d/fingerprint-auth \\",
+        " && rm -f /etc/machine-id && touch /etc/machine-id",
+        "STOPSIGNAL SIGRTMIN+3",
+        'CMD ["/sbin/init"]',
+        ""])
+
+
 def ct_lab_files(image: str = DEFAULT_IMAGE, store: str = "") -> dict[str, str]:
     """lab-up.sh, lab-down.sh, lab-ssh.sh and Containerfile for the container lab: plain files, no app needed."""
     image = image if image in container_images() else DEFAULT_IMAGE
     q = shlex.quote
-    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
-    portcase = " ".join(f"{vm}) echo {CT_PORTS[vm]} ;;" for vm in VMS)
+    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in ALL_VMS)
+    portcase = " ".join(f"{vm}) echo {CT_PORTS[vm]} ;;" for vm in ALL_VMS)
+    # each machine's image and the file it's made from (the extra machines have their own system)
+    imgcase = " ".join(f"{vm}) echo {q(ct_image(EXTRA_IMAGE[vm]))} Containerfile.{vm} ;;" for vm in EXTRA_VMS)
     hosts = "127.0.0.1 localhost\\n::1 localhost ip6-localhost ip6-loopback\\n" + \
-        "".join(f"{ip_of(vm)} {vm}\\n" for vm in VMS)
-    common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\nVMS="{" ".join(VMS)}"\n'
+        "".join(f"{ip_of(vm)} {vm}\\n" for vm in ALL_VMS)
+    common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\n'
+              f'VMS="{" ".join(VMS)}"; EXTRA="{" ".join(EXTRA_VMS)}"; ALLVMS="$VMS $EXTRA"\n'
               f'ip_of() {{ case "$1" in {ipcase} esac; }}\nport_of() {{ case "$1" in {portcase} esac; }}\n'
+              f'img_of() {{ case "$1" in {imgcase} *) echo "$IMG" Containerfile ;; esac; }}\n'
               f"IMG={q(ct_image(image))}\nNETNAME={NET_NAME}\n"
               "# the lab's OWN podman storage (not your own images): set in the app's Lab Setup\n"
               f'LAB_STORE=${{LAB_STORE:-{q(store) if store else '"$PWD/podman"'}}}\n'
@@ -1644,6 +1741,7 @@ def ct_lab_files(image: str = DEFAULT_IMAGE, store: str = "") -> dict[str, str]:
           "# no sudo, nothing outside your own user changes.\n"
           "#   ./lab-up.sh                      both\n"
           "#   ./lab-up.sh client               just that one\n"
+          "#   ./lab-up.sh rocky                Module 12's Rocky Linux machine (its own image)\n"
           "#   LAB_FROM=IMAGE ./lab-up.sh server make it again from IMAGE (going back to a save point does this)\n"
           ) + common + r'''type -P podman >/dev/null || { echo "Missing: podman. Install: sudo apt install podman"; exit 1; }
 if [ -d "$LAB_STORE" ] && [ ! -f "$LAB_STORE/@@MARK@@" ] && [ -n "$(ls -A "$LAB_STORE")" ]; then
@@ -1653,13 +1751,19 @@ mkdir -p "$LAB_STORE"; touch "$LAB_STORE/@@MARK@@"
 podman info >/dev/null 2>&1 || { echo "podman doesn't work for your user yet:"; podman info 2>&1 | tail -n 3; exit 1; }
 ONLY=""
 for a in "$@"; do
-    case "$a" in server|client) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-up.sh [server] [client]"; exit 1 ;; esac
+    case " $ALLVMS " in *" $a "*) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-up.sh [server] [client] [rocky]"; exit 1 ;; esac
 done
-[ -f id_lab ] || ssh-keygen -q -t ed25519 -N "" -C "learn-linux-101" -f id_lab
-if ! podman image exists "$IMG"; then
-    echo ">>> Making the lab's image (once: a few minutes — it downloads about 300 MB)"
-    podman build --pull=missing -t "$IMG" -f Containerfile . || { echo "Couldn't make the image (see above)."; exit 1; }
+WANT=$ONLY
+if [ -z "$WANT" ]; then      # the usual two, and an extra machine only if it was made before
+    WANT=$VMS; for n in $EXTRA; do podman container exists "ll-$n" && WANT="$WANT $n"; done
 fi
+[ -f id_lab ] || ssh-keygen -q -t ed25519 -N "" -C "learn-linux-101" -f id_lab
+for n in $WANT; do
+    read -r img cf < <(img_of "$n")
+    [ -n "${LAB_FROM:-}" ] || podman image exists "$img" && continue
+    echo ">>> Making the image for $n (once: a few minutes — it downloads about 300 MB)"
+    podman build --pull=missing -t "$img" -f "$cf" . || { echo "Couldn't make the image (see above)."; exit 1; }
+done
 if ! podman network exists "$NETNAME"; then
     # podman refuses a range the computer already uses — often the VM lab's own libvirt network (same addresses)
     if ! err=$(podman network create --subnet @@NET@@.0/24 --gateway @@NET@@.1 "$NETNAME" 2>&1 >/dev/null); then
@@ -1677,7 +1781,7 @@ if ! podman network exists "$NETNAME"; then
 fi
 build_ct() {   # name
     local n=$1 ip port from
-    ip=$(ip_of "$n"); port=$(port_of "$n"); from=${LAB_FROM:-$IMG}
+    ip=$(ip_of "$n"); port=$(port_of "$n"); read -r from _ < <(img_of "$n"); from=${LAB_FROM:-$from}
     if [ -z "${LAB_FROM:-}" ] && podman container exists "ll-$n"; then
         if [ "$(podman inspect -f '{{.State.Running}}' "ll-$n")" = true ]; then echo "ll-$n is running"
         else podman start "ll-$n" >/dev/null && echo "ll-$n started"; fi
@@ -1691,9 +1795,9 @@ build_ct() {   # name
         --network "$NETNAME" --ip "$ip" -p "127.0.0.1:$port:22" \
         --cap-add @@CAPS@@ --systemd=always --no-hosts "$from" >/dev/null
 }
-for n in ${ONLY:-$VMS}; do build_ct "$n"; done
+for n in $WANT; do build_ct "$n"; done
 # The first time: the lab's hosts file, the lab's key for lab (the app logs in with it), the marker file.
-for n in ${ONLY:-$VMS}; do
+for n in $WANT; do
     podman exec -i "ll-$n" bash -c 'set -e
         grep -q " server$" /etc/hosts 2>/dev/null || printf "@@HOSTS@@" > /etc/hosts
         chmod 644 /etc/hosts     # podman build leaves an empty 700 one where the image has none (Debian): lab must read it
@@ -1716,13 +1820,21 @@ if podman container exists ll-server && ! podman exec ll-server bash -c 'd=$(mkt
     echo "  storage\"), say /var/tmp/ll101-$(id -un), then ./lab-down.sh --all and ./lab-up.sh again."
 fi
 SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
-for n in ${ONLY:-$VMS}; do
+for n in $WANT; do
     for _ in $(seq 1 60); do "${SSHL[@]}" -p "$(port_of "$n")" lab@127.0.0.1 true 2>/dev/null && break; sleep 1; done
     "${SSHL[@]}" -p "$(port_of "$n")" lab@127.0.0.1 true 2>/dev/null && echo "    $n ready ($(ip_of "$n") inside the lab)" \
         || echo "    $n doesn't answer over SSH yet: podman logs ll-$n"
 done
+# containers made before an extra machine existed don't know its name: add it to their /etc/hosts (once)
+for x in $EXTRA; do
+    case " $WANT " in *" $x "*) ;; *) continue ;; esac
+    for n in $VMS; do
+        podman exec "ll-$n" sh -c "grep -q ' $x\$' /etc/hosts || echo '$(ip_of "$x") $x' >> /etc/hosts" 2>/dev/null \
+            || echo "    (couldn't add $x to $n's /etc/hosts — is ll-$n running?)"
+    done
+done
 echo
-echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
+echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client$(case " $WANT " in *" rocky "*) echo ", rocky" ;; esac))    Password for everything: @@PW@@"
 '''
     up = (up.replace("@@NET@@", NET).replace("@@CAPS@@", CT_CAPS).replace("@@HOSTS@@", hosts)
           .replace("@@PW@@", PASSWORD).replace("@@MARK@@", STORE_MARK))
@@ -1732,10 +1844,11 @@ echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for
             "#   ./lab-down.sh client       just that one (./lab-up.sh then makes a fresh one)\n"
             "#   ./lab-down.sh --all        also the lab's image\n") + common + r'''ALL=0; ONLY=""
 for a in "$@"; do
-    case "$a" in --all) ALL=1 ;; server|client) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-down.sh [--all] [server] [client]"; exit 1 ;; esac
+    case "$a" in --all) ALL=1 ;; server|client|rocky) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-down.sh [--all] [server] [client] [rocky]"; exit 1 ;; esac
 done
 type -P podman >/dev/null || { echo "podman isn't installed: there's nothing to remove."; exit 0; }
-for n in ${ONLY:-$VMS}; do
+for n in ${ONLY:-$ALLVMS}; do
+    [ -z "$ONLY" ] && [ "$n" = rocky ] && ! podman container exists "ll-$n" && continue
     podman rm -f -t 5 "ll-$n" >/dev/null 2>&1 || true
     for t in $(podman images --format '{{.Repository}}:{{.Tag}}' --filter "reference=@@SAVE@@$n" 2>/dev/null); do
         podman rmi "$t" >/dev/null 2>&1 || true
@@ -1750,16 +1863,16 @@ if [ -z "$ONLY" ]; then
             # only podman's own folder in it (its files belong to the containers' users: podman unshare)
             podman unshare rm -rf "$LAB_STORE/root" 2>/dev/null || rm -rf "$LAB_STORE/root" 2>/dev/null || true
             rm -f "$LAB_STORE/@@MARK@@"; rmdir "$LAB_STORE" 2>/dev/null || true
-        else podman rmi "$IMG" >/dev/null 2>&1 || true; fi
+        else for n in $ALLVMS; do read -r img _ < <(img_of "$n"); podman rmi "$img" >/dev/null 2>&1 || true; done; fi
     fi
     rm -f known_hosts
     echo "The containers are gone.$([ "$ALL" = 1 ] || echo ' (The lab image is kept — ./lab-down.sh --all removes it too.)')"
 fi
 '''.replace("@@SAVE@@", f"localhost/{NET_NAME}-save-").replace("@@MARK@@", STORE_MARK)
-    ssh = ("#!/usr/bin/env bash\n# log in to a practice container:  ./lab-ssh.sh server|client [command]\n"
+    ssh = ("#!/usr/bin/env bash\n# log in to a practice container:  ./lab-ssh.sh server|client|rocky [command]\n"
            'cd "$(dirname "$(readlink -f "$0")")"\n'
            f'port=$(case "${{1:-server}}" in {portcase} *) echo "" ;; esac)\n'
-           '[ -n "$port" ] || { echo "usage: ./lab-ssh.sh server|client [command]"; exit 1; }\n'
+           '[ -n "$port" ] || { echo "usage: ./lab-ssh.sh server|client|rocky [command]"; exit 1; }\n'
            'shift || true\n'
            'exec ssh -i id_lab -p "$port" -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=accept-new '
            '-o LogLevel=ERROR -t lab@127.0.0.1 "$@"\n')
@@ -1768,7 +1881,8 @@ fi
           + common.split("\n", 2)[2].replace('"$PWD/podman"', '"$(dirname "$(readlink -f "$0")")/podman"')
           + 'podman "$@"\n')
     return {"lab-up.sh": up, "lab-down.sh": down, "lab-ssh.sh": ssh, "lab-podman.sh": pm,
-            "Containerfile": container_file(image)}
+            "Containerfile": container_file(image),
+            **{f"Containerfile.{vm}": rocky_container_file(EXTRA_IMAGE[vm]) for vm in EXTRA_VMS}}
 
 
 # ----- the running containers -----
@@ -1997,7 +2111,7 @@ def general_hints_ranked(entry: dict, vm: str, e: dict) -> list[tuple[int, str]]
         return []
     out, rc, cmd = [], entry["rc"], w[0]
     where = e.get("where", "")
-    if where in VMS and vm != where:
+    if where in ALL_VMS and vm != where:
         out.append((P_WRONG_VM, f"You typed “{short(entry['cmd'], 40)}” on the {vm}, but this exercise is on the {where}. "
                    f"Use a terminal on the {where} (its prompt says @{where})."))
     if cmd in SESSION_CMDS or (cmd == "sudo" and len(w) > 1 and (w[1] in ("-i", "-s", "su") or w[1] in SESSION_CMDS)):
@@ -2083,7 +2197,7 @@ class LessonWatch:
         self.installed: set[str] = set()
 
     def vms(self, e: dict) -> list[str]:
-        named = [v for v in VMS if v in e.get("where", "")] or ["server"]
+        named = [v for v in ALL_VMS if v in e.get("where", "")] or ["server"]   # rocky only when named
         return list(dict.fromkeys(named + [w.get("vm", "server") for w in e.get("watch", []) if w.get("run")]
                                   + list(VMS)))   # every VM's log: a command on the wrong one is worth a hint
 
@@ -2138,10 +2252,23 @@ START_VMS_HOW = "Start the lab's VMs: 🖥 Lab VMs › ▶▶ Start both."
 START_VMS = "The VMs aren't answering. " + START_VMS_HOW
 
 
+def extra_machine(e: dict | None) -> str:
+    """The extra machine an exercise is done on (Module 12's rocky), or ''."""
+    return next((v for v in EXTRA_VMS if v in (e or {}).get("where", "")), "")
+
+
+def EXTRA_HOW(vm: str) -> str:
+    return (f"Module 12 has a machine of its own. Build it (or start it) in a terminal on your own computer:  "
+            f"cd {fill('{lab_dir}')} && ./lab-up.sh {vm}")
+
+
 def not_answering(e: dict, start: str) -> str:
     """What to say when the checks can't reach a VM. Off → how to start it (start: the app's or the CLI's way).
     Running but silent → the learner may have locked SSH out (a firewall, sshd's settings): the exercise's own
     `unreachable` text says how to get back in. libvirt not answering → the old advice."""
+    x = extra_machine(e)
+    if x and vm_info(x)["state"] != "running":     # Module 12's machine isn't built or is off
+        return f"The {x} machine isn't {'running' if vm_info(x)['exists'] else 'built yet'}. {EXTRA_HOW(x)}"
     if lab_kind() == "container":    # checks use podman exec, not SSH: silent means a container isn't running
         off = [vm for vm in VMS if ct_info(vm)["state"] != "running"]
         return (f"The {' and '.join(off) or 'lab'} container{'s' if len(off) != 1 else ''} "
@@ -2671,7 +2798,7 @@ def _cli_terminal(vm: str, cfg: dict) -> None:
 
 def _cli_fault(e: dict, what: str, cfg: dict) -> bool:
     done_on = []
-    for vm in VMS:
+    for vm in ALL_VMS:
         if (e.get(what) or {}).get(vm):
             rc, out = run_on(vm, e[what][vm], cfg, timeout=120)
             if rc != 0:
@@ -2774,7 +2901,7 @@ def _cli_exercise(m: dict, i: int, cfg: dict, prog: dict) -> str:
             if _yes("Show a solution? (Try it yourself first — it sticks much better.)"):
                 print(f"{C}{fill(e.get('solution') or '(No solution written for this one.)').rstrip()}{X}")
         elif k == "t":
-            _cli_terminal(e.get("where", "server") if e.get("where") in VMS else "server", cfg)
+            _cli_terminal(e.get("where", "server") if e.get("where") in ALL_VMS else "server", cfg)
         elif k == "c" and not e.get("check"):
             return "done"
         elif k == "n":
@@ -2818,6 +2945,10 @@ def _cli_start(want: str | None = None) -> int:
     if not all(reachable(vm, cfg) for vm in VMS):
         print(f"{Y}not answering.{X} Start them: ./learn-linux-101.py up")
         return 1
+    for vm in module_vms(m)[len(VMS):]:          # Module 12's rocky machine: built only for it
+        if not reachable(vm, cfg):
+            print(f"{Y}the {vm} machine isn't answering.{X} {EXTRA_HOW(vm)}")
+            return 1
     print(f"{G}ok{X}")
     t = prog["touched"].get(m["id"], {})
     behind_ids = {x["id"] for x in mods if x["number"] < m["number"] and x["id"] not in prog["modules"]} | {e["id"] for e in cached_catalog().get("modules", [])
@@ -2850,7 +2981,7 @@ def _cli_start(want: str | None = None) -> int:
         print(reflow(fill(m["intro"])) + "\n")
     print(f"{D}Work in a second terminal logged in to the VM; this one checks your work every few seconds and "
           f"moves on by itself.{X}")
-    _cli_terminal(m["exercise"][start].get("where", "server") if m["exercise"][start].get("where") in VMS
+    _cli_terminal(m["exercise"][start].get("where", "server") if m["exercise"][start].get("where") in ALL_VMS
                   else "server", cfg)
     order = list(range(start, len(m["exercise"]))) + list(range(0, start))
     try:
@@ -3437,6 +3568,8 @@ class LearnLinuxApp(App):
         t.append(f"{tag}: {e['title']}", style="bold")
         t.append("   ✅ done" if done else "", style="green")
         t.append(f"\n🖥 Do this on: {e.get('where', 'server')}", style="bold yellow")
+        self.query_one("#lesson-term-server", Button).label = \
+            f"🖥 {(extra_machine(e) or 'server').capitalize()} terminal"
         warn = system_warning(m, self.cfg)
         if warn:
             t.append(f"\n⚠ {warn}", style="yellow")
@@ -3691,7 +3824,7 @@ class LearnLinuxApp(App):
     def lesson_fault_worker(self, m: dict, e: dict, what: str) -> None:
         errors, done_on = [], []
         try:
-            for vm in VMS:
+            for vm in module_vms(m):
                 if (e.get(what) or {}).get(vm):
                     rc, out = run_on(vm, e[what][vm], self.cfg, timeout=120)
                     if rc != 0:
@@ -3724,7 +3857,7 @@ class LearnLinuxApp(App):
         self.render_lesson()
 
     def do_lesson_term_server(self) -> None:
-        self.ssh_into("server")
+        self.ssh_into(extra_machine(self.lesson_ex()) or "server")   # Module 12: the rocky machine instead
 
     def do_lesson_term_client(self) -> None:
         self.ssh_into("client")

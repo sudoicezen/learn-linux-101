@@ -9,7 +9,9 @@
 # reach no further than the learner's own user namespace. Only the lab's own containers are ever touched.
 LAB_KINDS = {"vm": "Two VMs (libvirt/KVM) — every module",
              "container": "Two containers (podman) — no KVM, no sudo; the disk and netplan exercises need the VMs"}
-CT_PORTS = {"server": 2210, "client": 2220}      # ssh into them on 127.0.0.1 only
+CT_PORTS = {"server": 2210, "client": 2220, "rocky": 2230}      # ssh into them on 127.0.0.1 only
+# Module 12's machine: Rocky Linux's own container image (no SELinux in a container: the host's kernel decides)
+EXTRA_CONTAINER = {"rocky-9": "docker.io/rockylinux/rockylinux:9"}
 CT_CAPS = "NET_ADMIN,NET_RAW,SYS_ADMIN"
 
 
@@ -129,16 +131,53 @@ def container_file(image: str) -> str:
         ""])
 
 
+def rocky_container_file(image: str = "rocky-9") -> str:
+    """The rocky machine's image: Rocky Linux's container image, made to behave like its cloud image in a VM."""
+    return "\n".join([
+        f"# learn-linux-101: the image Module 12's machine is made from ({IMAGES[image]['name']}).",
+        "# Made by lab-up.sh rocky (podman build). Plain text: read it, change it, build it yourself.",
+        f"FROM {EXTRA_CONTAINER[image]}",
+        "# A container image leaves out manual pages (tsflags=nodocs) and most tools: put back what the cloud image has",
+        "# (--allowerasing: its curl-minimal makes way for the full curl, as on the VM).",
+        "RUN sed -i '/^tsflags=nodocs/d' /etc/dnf/dnf.conf \\",
+        " && dnf -y -q install --allowerasing systemd openssh-server sudo passwd procps-ng iproute iputils hostname less \\",
+        "        vim-minimal man-db man-pages curl tar findutils which file >/dev/null \\",
+        " && dnf -q clean all \\",
+        " && useradd -m -s /bin/bash lab \\",
+        f" && echo 'lab:{PASSWORD}' | chpasswd \\",
+        "# as cloud-init leaves it on a Rocky VM",
+        " && echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/50-cloud-init.conf \\",
+        " && printf 'lab ALL=(ALL) NOPASSWD:ALL\\n' > /etc/sudoers.d/90-cloud-init-users \\",
+        " && chmod 440 /etc/sudoers.d/90-cloud-init-users \\",
+        " && systemctl enable sshd \\",
+        "# Rocky's /etc/shadow is mode 0000; in a rootless container the setuid helper unix_chkpwd can't read that,",
+        "# and every SSH login is refused (\"could not obtain user info\"). 0400: still root's alone.",
+        " && chmod 0400 /etc/shadow \\",
+        "# Every process in a rootless container has the same audit session id (1), and Rocky's systemd 252 names each",
+        "# login's logind session after it: a login right after or beside another collides (\"Couldn't move process",
+        "# … to session-1.scope\") and hangs. No logind sessions here (pam_systemd): logins work, side by side.",
+        " && sed -i '/pam_systemd.so/d' /etc/pam.d/system-auth /etc/pam.d/password-auth /etc/pam.d/runuser-l \\",
+        "        /etc/pam.d/smartcard-auth /etc/pam.d/fingerprint-auth \\",
+        " && rm -f /etc/machine-id && touch /etc/machine-id",
+        "STOPSIGNAL SIGRTMIN+3",
+        'CMD ["/sbin/init"]',
+        ""])
+
+
 def ct_lab_files(image: str = DEFAULT_IMAGE, store: str = "") -> dict[str, str]:
     """lab-up.sh, lab-down.sh, lab-ssh.sh and Containerfile for the container lab: plain files, no app needed."""
     image = image if image in container_images() else DEFAULT_IMAGE
     q = shlex.quote
-    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in VMS)
-    portcase = " ".join(f"{vm}) echo {CT_PORTS[vm]} ;;" for vm in VMS)
+    ipcase = " ".join(f"{vm}) echo {ip_of(vm)} ;;" for vm in ALL_VMS)
+    portcase = " ".join(f"{vm}) echo {CT_PORTS[vm]} ;;" for vm in ALL_VMS)
+    # each machine's image and the file it's made from (the extra machines have their own system)
+    imgcase = " ".join(f"{vm}) echo {q(ct_image(EXTRA_IMAGE[vm]))} Containerfile.{vm} ;;" for vm in EXTRA_VMS)
     hosts = "127.0.0.1 localhost\\n::1 localhost ip6-localhost ip6-loopback\\n" + \
-        "".join(f"{ip_of(vm)} {vm}\\n" for vm in VMS)
-    common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\nVMS="{" ".join(VMS)}"\n'
+        "".join(f"{ip_of(vm)} {vm}\\n" for vm in ALL_VMS)
+    common = (f'set -euo pipefail\ncd "$(dirname "$(readlink -f "$0")")"\n'
+              f'VMS="{" ".join(VMS)}"; EXTRA="{" ".join(EXTRA_VMS)}"; ALLVMS="$VMS $EXTRA"\n'
               f'ip_of() {{ case "$1" in {ipcase} esac; }}\nport_of() {{ case "$1" in {portcase} esac; }}\n'
+              f'img_of() {{ case "$1" in {imgcase} *) echo "$IMG" Containerfile ;; esac; }}\n'
               f"IMG={q(ct_image(image))}\nNETNAME={NET_NAME}\n"
               "# the lab's OWN podman storage (not your own images): set in the app's Lab Setup\n"
               f'LAB_STORE=${{LAB_STORE:-{q(store) if store else '"$PWD/podman"'}}}\n'
@@ -149,6 +188,7 @@ def ct_lab_files(image: str = DEFAULT_IMAGE, store: str = "") -> dict[str, str]:
           "# no sudo, nothing outside your own user changes.\n"
           "#   ./lab-up.sh                      both\n"
           "#   ./lab-up.sh client               just that one\n"
+          "#   ./lab-up.sh rocky                Module 12's Rocky Linux machine (its own image)\n"
           "#   LAB_FROM=IMAGE ./lab-up.sh server make it again from IMAGE (going back to a save point does this)\n"
           ) + common + r'''type -P podman >/dev/null || { echo "Missing: podman. Install: sudo apt install podman"; exit 1; }
 if [ -d "$LAB_STORE" ] && [ ! -f "$LAB_STORE/@@MARK@@" ] && [ -n "$(ls -A "$LAB_STORE")" ]; then
@@ -158,13 +198,19 @@ mkdir -p "$LAB_STORE"; touch "$LAB_STORE/@@MARK@@"
 podman info >/dev/null 2>&1 || { echo "podman doesn't work for your user yet:"; podman info 2>&1 | tail -n 3; exit 1; }
 ONLY=""
 for a in "$@"; do
-    case "$a" in server|client) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-up.sh [server] [client]"; exit 1 ;; esac
+    case " $ALLVMS " in *" $a "*) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-up.sh [server] [client] [rocky]"; exit 1 ;; esac
 done
-[ -f id_lab ] || ssh-keygen -q -t ed25519 -N "" -C "learn-linux-101" -f id_lab
-if ! podman image exists "$IMG"; then
-    echo ">>> Making the lab's image (once: a few minutes — it downloads about 300 MB)"
-    podman build --pull=missing -t "$IMG" -f Containerfile . || { echo "Couldn't make the image (see above)."; exit 1; }
+WANT=$ONLY
+if [ -z "$WANT" ]; then      # the usual two, and an extra machine only if it was made before
+    WANT=$VMS; for n in $EXTRA; do podman container exists "ll-$n" && WANT="$WANT $n"; done
 fi
+[ -f id_lab ] || ssh-keygen -q -t ed25519 -N "" -C "learn-linux-101" -f id_lab
+for n in $WANT; do
+    read -r img cf < <(img_of "$n")
+    [ -n "${LAB_FROM:-}" ] || podman image exists "$img" && continue
+    echo ">>> Making the image for $n (once: a few minutes — it downloads about 300 MB)"
+    podman build --pull=missing -t "$img" -f "$cf" . || { echo "Couldn't make the image (see above)."; exit 1; }
+done
 if ! podman network exists "$NETNAME"; then
     # podman refuses a range the computer already uses — often the VM lab's own libvirt network (same addresses)
     if ! err=$(podman network create --subnet @@NET@@.0/24 --gateway @@NET@@.1 "$NETNAME" 2>&1 >/dev/null); then
@@ -182,7 +228,7 @@ if ! podman network exists "$NETNAME"; then
 fi
 build_ct() {   # name
     local n=$1 ip port from
-    ip=$(ip_of "$n"); port=$(port_of "$n"); from=${LAB_FROM:-$IMG}
+    ip=$(ip_of "$n"); port=$(port_of "$n"); read -r from _ < <(img_of "$n"); from=${LAB_FROM:-$from}
     if [ -z "${LAB_FROM:-}" ] && podman container exists "ll-$n"; then
         if [ "$(podman inspect -f '{{.State.Running}}' "ll-$n")" = true ]; then echo "ll-$n is running"
         else podman start "ll-$n" >/dev/null && echo "ll-$n started"; fi
@@ -196,9 +242,9 @@ build_ct() {   # name
         --network "$NETNAME" --ip "$ip" -p "127.0.0.1:$port:22" \
         --cap-add @@CAPS@@ --systemd=always --no-hosts "$from" >/dev/null
 }
-for n in ${ONLY:-$VMS}; do build_ct "$n"; done
+for n in $WANT; do build_ct "$n"; done
 # The first time: the lab's hosts file, the lab's key for lab (the app logs in with it), the marker file.
-for n in ${ONLY:-$VMS}; do
+for n in $WANT; do
     podman exec -i "ll-$n" bash -c 'set -e
         grep -q " server$" /etc/hosts 2>/dev/null || printf "@@HOSTS@@" > /etc/hosts
         chmod 644 /etc/hosts     # podman build leaves an empty 700 one where the image has none (Debian): lab must read it
@@ -221,13 +267,21 @@ if podman container exists ll-server && ! podman exec ll-server bash -c 'd=$(mkt
     echo "  storage\"), say /var/tmp/ll101-$(id -un), then ./lab-down.sh --all and ./lab-up.sh again."
 fi
 SSHL=(ssh -i id_lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR)
-for n in ${ONLY:-$VMS}; do
+for n in $WANT; do
     for _ in $(seq 1 60); do "${SSHL[@]}" -p "$(port_of "$n")" lab@127.0.0.1 true 2>/dev/null && break; sleep 1; done
     "${SSHL[@]}" -p "$(port_of "$n")" lab@127.0.0.1 true 2>/dev/null && echo "    $n ready ($(ip_of "$n") inside the lab)" \
         || echo "    $n doesn't answer over SSH yet: podman logs ll-$n"
 done
+# containers made before an extra machine existed don't know its name: add it to their /etc/hosts (once)
+for x in $EXTRA; do
+    case " $WANT " in *" $x "*) ;; *) continue ;; esac
+    for n in $VMS; do
+        podman exec "ll-$n" sh -c "grep -q ' $x\$' /etc/hosts || echo '$(ip_of "$x") $x' >> /etc/hosts" 2>/dev/null \
+            || echo "    (couldn't add $x to $n's /etc/hosts — is ll-$n running?)"
+    done
+done
 echo
-echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for everything: @@PW@@"
+echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client$(case " $WANT " in *" rocky "*) echo ", rocky" ;; esac))    Password for everything: @@PW@@"
 '''
     up = (up.replace("@@NET@@", NET).replace("@@CAPS@@", CT_CAPS).replace("@@HOSTS@@", hosts)
           .replace("@@PW@@", PASSWORD).replace("@@MARK@@", STORE_MARK))
@@ -237,10 +291,11 @@ echo "The lab is up.  Log in:  ./lab-ssh.sh server   (or client)    Password for
             "#   ./lab-down.sh client       just that one (./lab-up.sh then makes a fresh one)\n"
             "#   ./lab-down.sh --all        also the lab's image\n") + common + r'''ALL=0; ONLY=""
 for a in "$@"; do
-    case "$a" in --all) ALL=1 ;; server|client) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-down.sh [--all] [server] [client]"; exit 1 ;; esac
+    case "$a" in --all) ALL=1 ;; server|client|rocky) ONLY="$ONLY $a" ;; *) echo "usage: ./lab-down.sh [--all] [server] [client] [rocky]"; exit 1 ;; esac
 done
 type -P podman >/dev/null || { echo "podman isn't installed: there's nothing to remove."; exit 0; }
-for n in ${ONLY:-$VMS}; do
+for n in ${ONLY:-$ALLVMS}; do
+    [ -z "$ONLY" ] && [ "$n" = rocky ] && ! podman container exists "ll-$n" && continue
     podman rm -f -t 5 "ll-$n" >/dev/null 2>&1 || true
     for t in $(podman images --format '{{.Repository}}:{{.Tag}}' --filter "reference=@@SAVE@@$n" 2>/dev/null); do
         podman rmi "$t" >/dev/null 2>&1 || true
@@ -255,16 +310,16 @@ if [ -z "$ONLY" ]; then
             # only podman's own folder in it (its files belong to the containers' users: podman unshare)
             podman unshare rm -rf "$LAB_STORE/root" 2>/dev/null || rm -rf "$LAB_STORE/root" 2>/dev/null || true
             rm -f "$LAB_STORE/@@MARK@@"; rmdir "$LAB_STORE" 2>/dev/null || true
-        else podman rmi "$IMG" >/dev/null 2>&1 || true; fi
+        else for n in $ALLVMS; do read -r img _ < <(img_of "$n"); podman rmi "$img" >/dev/null 2>&1 || true; done; fi
     fi
     rm -f known_hosts
     echo "The containers are gone.$([ "$ALL" = 1 ] || echo ' (The lab image is kept — ./lab-down.sh --all removes it too.)')"
 fi
 '''.replace("@@SAVE@@", f"localhost/{NET_NAME}-save-").replace("@@MARK@@", STORE_MARK)
-    ssh = ("#!/usr/bin/env bash\n# log in to a practice container:  ./lab-ssh.sh server|client [command]\n"
+    ssh = ("#!/usr/bin/env bash\n# log in to a practice container:  ./lab-ssh.sh server|client|rocky [command]\n"
            'cd "$(dirname "$(readlink -f "$0")")"\n'
            f'port=$(case "${{1:-server}}" in {portcase} *) echo "" ;; esac)\n'
-           '[ -n "$port" ] || { echo "usage: ./lab-ssh.sh server|client [command]"; exit 1; }\n'
+           '[ -n "$port" ] || { echo "usage: ./lab-ssh.sh server|client|rocky [command]"; exit 1; }\n'
            'shift || true\n'
            'exec ssh -i id_lab -p "$port" -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=accept-new '
            '-o LogLevel=ERROR -t lab@127.0.0.1 "$@"\n')
@@ -273,7 +328,8 @@ fi
           + common.split("\n", 2)[2].replace('"$PWD/podman"', '"$(dirname "$(readlink -f "$0")")/podman"')
           + 'podman "$@"\n')
     return {"lab-up.sh": up, "lab-down.sh": down, "lab-ssh.sh": ssh, "lab-podman.sh": pm,
-            "Containerfile": container_file(image)}
+            "Containerfile": container_file(image),
+            **{f"Containerfile.{vm}": rocky_container_file(EXTRA_IMAGE[vm]) for vm in EXTRA_VMS}}
 
 
 # ----- the running containers -----

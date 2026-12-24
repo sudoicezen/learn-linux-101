@@ -22,7 +22,9 @@ Read this first after a break (yours or Claude's). Update it at the end of every
 1. Walk a module again after every lesson change (walk_lesson.py N --out …), and read the record.
 2. ✅ 2026-12-22: every module checked and walked on Ubuntu 26.04 and on Debian 13 ("On Debian" notes,
    DECISIONS 2026-12-22). Rocky/Alma: owner said not now (DECISIONS 2026-12-23) — mentions only, added
-   2026-12-23. Roadmap idea: a Rocky container (podman) for trying dnf for real.
+   2026-12-23. → Built as bonus Module 12 (owner's choice, 2026-12-23): a third machine `rocky`, VM or container
+   (DECISIONS 2026-12-23). Checked and walked on the test bed's VMs and in containers here (LAB-RUNS 2026-12-24).
+   Not yet: Module 12 in the container lab on the laptop (only here so far).
 3. From the backupmanager lessons — ✅ 2026-12-22: the shuffled run (5 seeds) and each file alone, the messy-home
    run (also from a learner-like home), the bubblewrap sandbox (every escape planted and blocked), the weekly
    GitHub run (run once on GitHub with practice = true on 2026-12-22: both test steps passed, issue #1

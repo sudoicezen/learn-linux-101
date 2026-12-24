@@ -350,3 +350,40 @@ def test_a_vm_only_exercise_is_a_note_in_the_container_lab(app_env):
             assert LL.ex_key(m6, m6["exercise"][0]) in LL.load_progress()["done"]
             assert not app.screen_stack[1:]                               # no "Skip this exercise?" window
     run(go())
+
+
+def test_module_12_works_on_the_rocky_machine(app_env):
+    """Module 12's exercises are on rocky: the lesson's first terminal button logs in there (its label says so),
+    break and undo run on rocky, and an exercise on server goes back to the server terminal."""
+    async def go():
+        app = LL.LearnLinuxApp()
+        async with app.run_test(size=(170, 50)) as pilot:
+            await settle(app, pilot)
+            await close_modals(app, pilot)
+            m = next(x for x in app.mods if x["id"] == "12-red-hat-family")
+            app.lesson_mod, app.lesson_idx = m, 1           # dnf: on rocky
+            app.go("view-lesson")
+            app.render_lesson()
+            await settle(app, pilot)
+            assert "Rocky terminal" in str(app.query_one("#lesson-term-server").label)
+            app_env.clear()
+            app.do_lesson_term_server()
+            await settle(app, pilot)
+            app.lesson_idx = len(m["exercise"]) - 1          # the break-fix: break and undo on rocky
+            app.render_lesson()
+            app.lesson_fault_worker(m, m["exercise"][-1], "break")
+            await settle(app, pilot)
+            assert [vm for vm, s in app_env if vm != "terminal"][-1:] == ["rocky"]
+            m1 = app.mods[0]
+            app.lesson_mod, app.lesson_idx = m1, 0
+            app.render_lesson()
+            await settle(app, pilot)
+            assert "Server terminal" in str(app.query_one("#lesson-term-server").label)
+    opened = []
+    orig = LL.open_terminal
+    LL.open_terminal = lambda cmd, title="": (opened.append(cmd), True)[1]
+    try:
+        run(go())
+    finally:
+        LL.open_terminal = orig
+    assert opened and opened[0][-1] == "rocky", opened

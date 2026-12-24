@@ -119,6 +119,21 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.23.6
+- **New: bonus Module 12, the Red Hat family.** A third machine, `rocky` (Rocky Linux 9 at 192.168.124.30), built
+  only when you reach the module: `./lab-up.sh rocky` in the lab's folder. On it you install with dnf and rpm,
+  undo an install with `dnf history undo`, switch on EPEL, give a user sudo through the wheel group, run nginx the
+  Red Hat way, set up firewalld (zones, runtime vs permanent) and fix an SELinux 403 with `restorecon`, instead
+  of switching SELinux off. Break-fix: http allowed in the wrong firewalld zone.
+- **Both kinds of lab:** in the VM lab, rocky is a VM made from Rocky's own cloud image, whatever system the
+  other two run. In the container lab, it's a container made from Rocky's container image. SELinux can't run in a
+  container (it belongs to your computer's kernel), so that exercise is a note to read there.
+- lab-up.sh adds `rocky` to the server's and client's `/etc/hosts`. A plain `./lab-up.sh` starts rocky too once
+  it's built, and `./lab-down.sh` removes it with the others.
+- **Fix for labs built from Rocky or Alma:** running lab-up.sh again waited 25 minutes for VMs that were long
+  ready. On Rocky, `cloud-init status` fails for a normal user once the VM has been up a while, so lab-up.sh now
+  asks as root.
+
 ### 2026.12.23.5
 - **Checks see what you see:** the checks that do what you do by name — the client opening `http://server` or
   `http://shop.lab`, looking up `www` — now run as you (the user lab), not as root. As root they could pass while

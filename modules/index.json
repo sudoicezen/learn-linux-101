@@ -176,6 +176,22 @@
       "exercises": 2,
       "file": "11-capstone.toml",
       "sha256": "6df96f00142a2883feb4a73c53f8f11b74fa4f500773ba797ecda739c8a09126"
+    },
+    {
+      "id": "12-red-hat-family",
+      "number": 12,
+      "title": "Bonus: the Red Hat family — Rocky Linux, dnf, firewalld and SELinux",
+      "time": "1–2 hours",
+      "about": "A third machine running Rocky Linux: dnf and rpm, undoing an install, EPEL, the wheel group, nginx the Red Hat way, firewalld's zones and permanent rules, and an SELinux 403.",
+      "systems": [
+        "ubuntu-24.04",
+        "ubuntu-26.04",
+        "debian-13"
+      ],
+      "requires": "2026.12.23.6",
+      "exercises": 9,
+      "file": "12-red-hat-family.toml",
+      "sha256": "0f31201765903499f7ed157c9d6682c2f0cab2106ca0182bd0221210da901914"
     }
   ]
 }

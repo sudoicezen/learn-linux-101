@@ -941,7 +941,7 @@ You'll install a web server, nginx. It's a SERVICE: a program that runs in the b
 for visitors. (Module 2 reads its logs.)
 
 On Rocky, Alma and Fedora (the Red Hat family) the same job is done by dnf:  sudo dnf install nginx .
-Module 4 shows both.
+Module 4 shows both, and bonus Module 12 lets you try dnf on a real Rocky machine.
 '''
 steps = '''
 ── On: server · as: lab ──────────────────────────────────────────────────────

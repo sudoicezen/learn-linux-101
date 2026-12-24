@@ -14,7 +14,8 @@ into a service that starts at boot and restarts itself when it crashes.
 You'll edit system files with sudoedit and vim (module 3).
 
 The Red Hat family (Rocky, Alma, Fedora) does the same jobs with different package tools; the "On Rocky/Alma"
-notes show the matching commands. systemctl and journalctl are the same everywhere.
+notes show the matching commands. systemctl and journalctl are the same everywhere. Bonus Module 12 builds a
+Rocky machine where you run them for real.
 
 Every password in this lab is: {password}
 '''

@@ -15,7 +15,7 @@
       "requires": "",
       "exercises": 9,
       "file": "01-introduction.toml",
-      "sha256": "e5013c25351e25fd17c357f839e18fca347cf5a122832b703b4fd424f1da7c83"
+      "sha256": "c275aa5642e0b5984d164ba1fd642e32564d9e84b3c4e52c4734a9816e98f65a"
     },
     {
       "id": "02-files-and-text",
@@ -63,7 +63,7 @@
       "requires": "",
       "exercises": 7,
       "file": "04-software-and-services.toml",
-      "sha256": "29d3abb45d50b6b3c9cda2ed9d060db2383ed09b7a3813c2b30cb38bbdc0d755"
+      "sha256": "b703a088b9bdde9aba14dc6b9a2919c99dd5836f3c86b2293d1ac48ea8b2e6d1"
     },
     {
       "id": "05-users-and-security",
@@ -79,7 +79,7 @@
       "requires": "",
       "exercises": 7,
       "file": "05-users-and-security.toml",
-      "sha256": "88e1aea4818808b188e8fa7dfce5677b29b880de2b908c71336610bf47782dad"
+      "sha256": "dacb4b8e5ccf37b8d5f6e74eedc62bf1d885754f8cad849c960e9153b55551f9"
     },
     {
       "id": "06-storage",
@@ -111,7 +111,7 @@
       "requires": "",
       "exercises": 7,
       "file": "07-networking.toml",
-      "sha256": "5a6591215162b72e74af5c63614b64b55da9d63b6a74c4deb88ed409218390cb"
+      "sha256": "7de0107f6d01c55a58fecb0c7373086ef1c49a9a1582e5d9f56eb7cd7db327d5"
     },
     {
       "id": "08-processes-and-scheduling",
@@ -159,7 +159,7 @@
       "requires": "",
       "exercises": 6,
       "file": "10-web-server.toml",
-      "sha256": "0fb46da2409e44f19a81feacdf10d9c1b3b3401f86ae072979e6de4bd294d99e"
+      "sha256": "28c9a7604bb57545dc9d0ac124a446d0659d2ef05baa60abf4a3fde792a5942a"
     },
     {
       "id": "11-capstone",
@@ -175,7 +175,7 @@
       "requires": "",
       "exercises": 2,
       "file": "11-capstone.toml",
-      "sha256": "6df96f00142a2883feb4a73c53f8f11b74fa4f500773ba797ecda739c8a09126"
+      "sha256": "cf3fa2505ae25646215d7c109deaf4b28d7f94f603486e23934d9cdeb71a66f2"
     },
     {
       "id": "12-red-hat-family",

@@ -119,6 +119,13 @@ CI runs Module 1's checks against a real Ubuntu.
 
 ## Changelog
 
+### 2026.12.24.1
+
+- **The "On Rocky/Alma" notes now point to bonus Module 12.** Modules 1, 4, 5, 7 and 10 say where the Red Hat
+  family differs; each of those notes now adds that Module 12 lets you try it for real on a Rocky machine (dnf,
+  firewalld, SELinux's restorecon). Module 11's goodbye says the same. Only text changed: no command, check or
+  hint did.
+
 ### 2026.12.23.6
 - **New: bonus Module 12, the Red Hat family.** A third machine, `rocky` (Rocky Linux 9 at 192.168.124.30), built
   only when you reach the module: `./lab-up.sh rocky` in the lab's folder. On it you install with dnf and rpm,

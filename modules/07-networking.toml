@@ -459,7 +459,7 @@ steps = '''
      → the page again. From any other address it would still be blocked.
 
 On Rocky/Alma: firewalld — sudo firewall-cmd --add-service=http --permanent, then sudo firewall-cmd --reload.
-SSH is allowed there by default.
+SSH is allowed there by default. Bonus Module 12 practises firewalld on a Rocky machine.
 '''
 hint = "ufw rules are read top to bottom. sudo ufw status numbered lists them; sudo ufw delete N removes rule N."
 solution = '''

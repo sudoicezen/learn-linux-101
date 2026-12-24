@@ -605,7 +605,7 @@ steps = '''
 
 On Rocky/Alma the same job is done by SELinux: getenforce says Enforcing; ls -Z shows each file's label. When
 something works as root but is still "Permission denied", SELinux is the first suspect — fix the label
-(restorecon), don't switch SELinux off.
+(restorecon), don't switch SELinux off. Bonus Module 12 shows that on a Rocky VM.
 '''
 hint = "find / -xdev -type f -perm -4000 2>/dev/null > ~/practice/setuid.txt — /usr/bin/passwd must be in it."
 solution = '''

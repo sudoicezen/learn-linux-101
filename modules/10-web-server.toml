@@ -387,7 +387,7 @@ steps = '''
         curl -H "Host: shop.lab" http://localhost/reports/
 
 On Rocky/Alma, a 403 with all the right permissions is usually SELinux: files need the label httpd_sys_content_t.
-ls -Z shows it, sudo restorecon -Rv /var/www fixes it.
+ls -Z shows it, sudo restorecon -Rv /var/www fixes it. Bonus Module 12 has you fix exactly that.
 '''
 hint = "/var/www/shop/reports must be 755 (sudo chmod 755 /var/www/shop/reports) so www-data can go in. namei -l shows every folder's permissions."
 solution = '''

@@ -20,7 +20,8 @@ Every password in this lab is: {password}
 summary = '''
 That's the course. You can find your way around a Linux server, manage its users, software, services, storage,
 network, processes and backups, run a web server — and, most of all, find out what's wrong when something breaks.
-Keep the lab: break things on purpose, try the "On Rocky/Alma" notes on a Rocky VM, and read the man pages.
+Keep the lab: break things on purpose, try the "On Rocky/Alma" notes in bonus Module 12
+(a Rocky machine of its own), and read the man pages.
 '''
 
 [[exercise]]

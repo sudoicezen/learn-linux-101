@@ -51,6 +51,8 @@ Ubuntu 26.04.1 (2026-12-22): check_the_checks clean for 1–11 and every module 
   /etc/shadow 0400 (unix_chkpwd refused every SSH login at 0000) and no pam_systemd (every login shares audit
   session 1: logins collided and `su -l` hung — the first container walk lost its terminal at once).
   check_the_checks 12 clean; walk 16/16, SELinux a 📦 note.
+- **Container lab on the laptop** (Ubuntu 26.04 server/client, storage /var/tmp/ll101-podman; VMs and their
+  network stopped meanwhile, started again after): check_the_checks 12 clean; walk 16/16, no flags.
 
 ### 2026-12-23 (night) — checks as lab, the walk's error flag (Ubuntu 24.04 VMs, app 2026.12.23.5 before release)
 - 17 checks/watchers that look up a lab name now run as lab (runuser). check_the_checks 1, 2, 4, 7, 10, 11: clean.
